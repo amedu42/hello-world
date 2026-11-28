@@ -9,9 +9,9 @@ const GRACE_DAYS = 3; // keep a paid plan this long after a renewal is due, whil
  * AI features: summaries (report summaries), programmes (AI programme generator), programme_pdf (read PDF programmes),
  * notes (fill reports from site notes), insights (AI project insights).
  */
-const NO_AI = { summaries: false, programmes: false, programme_pdf: false, notes: false, insights: false, progress_reports: false, white_label: false };
+const NO_AI = { summaries: false, programmes: false, programme_pdf: false, notes: false, insights: false, progress_reports: false, white_label: false, client_portal: false };
 const STARTER_AI = { ...NO_AI, summaries: true, programmes: true, programme_pdf: true };
-const ALL_AI = { summaries: true, programmes: true, programme_pdf: true, notes: true, insights: true, progress_reports: true, white_label: true }; // white_label: PDFs without Proj4D branding
+const ALL_AI = { summaries: true, programmes: true, programme_pdf: true, notes: true, insights: true, progress_reports: true, white_label: true, client_portal: true }; // white_label: PDFs without Proj4D branding
 export const AI_FEATURE_NAMES = {
   summaries: 'AI report summaries',
   programmes: 'The AI work programme generator',
@@ -21,10 +21,10 @@ export const AI_FEATURE_NAMES = {
   progress_reports: 'Weekly, monthly, status and milestone reports',
 };
 export const PLANS = {
-  free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_day: 0, blurb: 'For small teams getting started' },
-  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_day: 5, blurb: 'AI report summaries and work programmes' },
-  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_day: 20, blurb: 'Client reports, AI from site notes and insights' },
-  business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: ALL_AI, programmes_per_day: 50, blurb: 'For larger contractors, with priority support' },
+  free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_day: 0, client_seats: 0, blurb: 'For small teams getting started' },
+  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_day: 5, client_seats: 0, blurb: 'AI report summaries and work programmes' },
+  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_day: 20, client_seats: 5, blurb: 'Client reports, AI from site notes and insights' },
+  business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: ALL_AI, programmes_per_day: 50, client_seats: null, blurb: 'For larger contractors, with priority support' },
 };
 /** The cheapest plan that includes an AI feature (for upgrade messages). */
 export const planWith = (feature) => Object.values(PLANS).sort((a, b) => a.rank - b.rank).find((p) => p.features[feature]);

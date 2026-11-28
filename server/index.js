@@ -15,6 +15,7 @@ import { renderLanding, renderPricing } from './landing.js';
 import { generatorFiles, programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { progressReportFiles, progressReportsRouter } from './progressReports.js';
+import { portalAdminRouter, portalRouter, setDailyReportRenderer } from './portal.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, companyProject, assertActivityAccess, assertReportAccess, photoForCompany } from './auth.js';
@@ -59,6 +60,7 @@ app.use(sameOrigin);
 app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
 app.use('/api/public', publicRouter); // homepage forms (no login)
+app.use('/api/portal', portalRouter); // client portal: its own login, separate from company users
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
@@ -342,6 +344,11 @@ app.delete('/api/projects/:id/activities', (req, res) => {
 
 function loadReport(req, rid) {
   assertReportAccess(req, rid);
+  return loadReportData(rid);
+}
+
+/** A daily report with its items, photos and registers (no access check: callers check first). */
+function loadReportData(rid) {
   const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(rid);
   if (!row) throw new HttpError(404, 'Report not found');
   const report = decodeReport(row);
@@ -513,6 +520,15 @@ app.delete('/api/reports/:rid', (req, res) => {
   res.json({ ok: true });
 });
 
+// The client portal renders shared daily reports with the same PDF.
+setDailyReportRenderer((rid, project, branding, res, inline) => {
+  const data = loadReportData(rid);
+  const safe = (project.code || project.name).replace(/[^\w-]+/g, '_').slice(0, 40);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${safe}_Daily_Report_${data.report.report_date}.pdf"`);
+  renderReportPdf({ project, ...data, branding }, res);
+});
+
 app.get('/api/reports/:rid/pdf', (req, res) => {
   const data = loadReport(req, req.params.rid);
   const project = getProject(req, data.report.project_id);
@@ -637,6 +653,7 @@ app.post(
 
 app.use('/api', programmeGenRouter);
 app.use('/api', progressReportsRouter);
+app.use('/api', portalAdminRouter);
 app.use('/api', attendanceRouter);
 app.use('/api', materialsRouter);
 app.use('/api/push', pushRouter);

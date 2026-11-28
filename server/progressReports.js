@@ -13,6 +13,7 @@ import { planOf, planWith } from './plans.js';
 import { periodRegisterData } from './attendancePdf.js';
 import { materialsPeriodData } from './materialsPdf.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
+import { appEvents } from './events.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -449,7 +450,7 @@ function load(req, rid) {
   return loadById(ok.id);
 }
 
-function loadById(id) {
+export function loadById(id) {
   const r = db.prepare('SELECT * FROM progress_reports WHERE id = ?').get(id);
   if (!r) return null;
   const parse = (s, d) => {
@@ -488,7 +489,7 @@ export function progressReportFiles(projectId) {
 
 const reportCode = (r) => `${TYPES[r.type].short}-${String(r.number).padStart(3, '0')}`;
 
-function view(r) {
+export function view(r) {
   return {
     id: r.id,
     project_id: r.project_id,
@@ -743,6 +744,7 @@ progressReportsRouter.post('/progress-reports/:rid/publish', (req, res) => {
   const r = load(req, req.params.rid);
   editable(req, r);
   save(r.id, { status: 'published', published_at: new Date().toISOString(), published_by: req.user.name, error: null });
+  appEvents.emit('progress-report:published', { reportId: r.id, projectId: r.project_id, byUser: req.user.name });
   res.json(full(req, load(req, r.id)));
 });
 

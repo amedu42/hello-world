@@ -90,7 +90,7 @@ export function hashPassword(pw) {
   return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
 }
 
-function verifyPassword(pw, stored) {
+export function verifyPassword(pw, stored) {
   const [alg, salt, key] = String(stored).split('$');
   if (alg !== 'scrypt' || !salt || !key) return false;
   const expected = Buffer.from(key, 'base64');

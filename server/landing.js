@@ -67,6 +67,7 @@ const FAQ = [
   ['Do I need to install anything?', 'No. Proj4D runs in any modern browser on phones, tablets and computers. You can also install it as an app on Android, iPhone and desktop so it opens from its own icon and sends notifications.'],
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
+  ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients and stakeholders to a project’s client portal. They log in to see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. You choose whether to also share daily reports, site issues, attendance or materials.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
 ];
@@ -657,8 +658,8 @@ const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur ==
 const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Reports without Proj4D branding (your logo only)'],
-  business: ['Everything in Professional', 'Priority support'],
+  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support'],
 };
 
 const PRICING_FAQ = [
@@ -745,6 +746,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['Project status (WIP) reports', (p) => has(p, 'progress_reports')],
       ['Milestone tracking reports', (p) => has(p, 'progress_reports')],
       ['No Proj4D branding on PDFs', (p) => has(p, 'white_label')],
+      ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : p.client_seats) : no)],
     ]],
     ['Support', [
       ['Email and WhatsApp support', () => yes],

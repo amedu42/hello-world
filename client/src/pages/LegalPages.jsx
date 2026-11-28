@@ -169,6 +169,10 @@ export function PrivacyPage() {
             </li>
             <li><b>Technical data:</b> a login session cookie, your IP address (used to protect sign-in from abuse and recorded in our hosting provider's logs), and the date of your last login.</li>
             <li><b>On your device:</b> an unfinished daily report may be saved in your browser's local storage until you submit it. It is not sent to us until then.</li>
+            <li>
+              <b>Client portal:</b> when a company invites a client to follow a project, we store the client's name, email address, a hashed password and when
+              they last logged in or viewed the project. Clients see only the projects they were invited to, and only what the company chooses to share.
+            </li>
             <li><b>Notifications:</b> if you turn notifications on, we store your device's push address and your notification settings (types, reminder times, working days and time zone). You can turn them off at any time on the Notifications page or in your device settings.</li>
           </ul>
 

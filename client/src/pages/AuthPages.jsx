@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { ErrorNote, Field } from '../components/ui.jsx';
 import { LegalFooter } from './LegalPages.jsx';
 
-function AuthShell({ title, sub, children, footer }) {
+export function AuthShell({ title, sub, children, footer }) {
   return (
     <div className="auth-wrap">
       <div className="auth-card card">
