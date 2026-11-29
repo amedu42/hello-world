@@ -949,3 +949,18 @@ tr.editing td { vertical-align: middle; }
   .phase-row .pbar { grid-column: 1 / -1; grid-row: 2; }
   .client-list li { flex-wrap: wrap; }
 }
+
+/* Remote PM team */
+.pm-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pm-grid .card { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.pm-price b { font-size: 34px; font-weight: 800; color: var(--brand); letter-spacing: -.02em; }
+.pm-price span { color: var(--muted); font-weight: 600; }
+.pm-offer h3 { margin: 6px 0 0; font-size: 16px; }
+.pm-offer .ticks { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.pm-status h2 { margin: 4px 0 0; }
+.pm-status .status-tag { align-self: flex-start; }
+.pm-notes { margin: 0; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; white-space: pre-wrap; font-size: 14px; color: var(--ink-2); }
+.pm-notes-cell { max-width: 320px; white-space: pre-wrap; }
+.managed-tag { color: var(--good) !important; }
+.managed-note { margin-bottom: 10px; }
+@media (max-width: 860px) { .pm-grid { grid-template-columns: minmax(0, 1fr); } }

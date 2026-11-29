@@ -322,6 +322,7 @@ export function AdminPage() {
             )}
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
+          <PmRequests />
           <PriceEditor />
           <DemoRequests />
         </>
@@ -452,6 +453,15 @@ function PriceEditor() {
                 )))}
               </tr>
             ))}
+            <tr>
+              <td><b>Remote PM team</b><div className="muted small">per project</div></td>
+              {['NGN', 'USD'].map((c) => (
+                <td key={c} className="num" colSpan={2}>
+                  <input className="price-input" type="number" min="1" value={val('pm_service', c, 'monthly')} aria-label={`PM team ${c} monthly`}
+                    onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key('pm_service', c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
+                </td>
+              ))}
+            </tr>
           </tbody>
         </table>
       </div>
@@ -459,6 +469,77 @@ function PriceEditor() {
         {saved && <span className="muted small">Prices saved.</span>}
         <button className="btn primary sm" disabled={!Object.keys(draft).length} onClick={save}>Save prices</button>
       </div>
+    </section>
+  );
+}
+
+const PM_STATUS = { requested: ['risk', 'New request'], approved: ['active', 'Approved, awaiting payment'], active: ['ahead', 'Active'], cancelled: ['risk', 'Cancelled (ending)'], ended: ['', 'Ended'], declined: ['behind', 'Declined'] };
+
+/** Remote PM team requests and services (platform admin). */
+function PmRequests() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api.get('/api/admin/pm-services').then((d) => setRows(d.services)).catch((e) => setError(e.message)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const act = async (s, action, question, askMessage) => {
+    if (question && !confirm(question)) return;
+    let message = '';
+    if (askMessage) {
+      message = prompt(askMessage, '');
+      if (message === null) return;
+    }
+    try {
+      await api.put(`/api/admin/pm-services/${s.id}`, { action, message });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  if (!rows) return error ? <ErrorNote error={error} /> : null;
+  const fresh = rows.filter((r) => r.status === 'requested').length;
+  return (
+    <section className="card">
+      <h2 className="no-margin">Remote PM team {fresh > 0 && <span className="status-tag behind">{fresh} new</span>}</h2>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {rows.length === 0 ? (
+        <p className="muted">No requests yet. Business customers request the PM team from a project's More menu.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table stack-mobile">
+            <thead><tr><th>Project</th><th>Requested by</th><th>Notes</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const [cls, label] = PM_STATUS[r.status] || ['', r.status];
+                return (
+                  <tr key={r.id}>
+                    <td className="cell-title"><b>{r.project_name}</b><div className="muted small">{r.company_name}</div></td>
+                    <td data-label="Requested by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">{fmtDateTime(r.requested_at)}</div></td>
+                    <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
+                    <td data-label="Status">
+                      <span className={`status-tag ${cls}`}>{label}</span>
+                      {r.current_period_end && ['active', 'cancelled'].includes(r.status) && <div className="muted small">Paid to {fmtDateTime(r.current_period_end).split(',')[0]}{r.currency ? ` · ${r.currency}` : ''}</div>}
+                      {r.subscription_status === 'attention' && <div className="bad-text small">Payment failed</div>}
+                    </td>
+                    <td className="right nowrap">
+                      {r.status === 'requested' && (
+                        <>
+                          <button className="btn primary sm" onClick={() => act(r, 'approve', null, 'Approve: optional message to the customer (scope agreed, start date…)')}>Approve</button>{' '}
+                          <button className="btn ghost sm" onClick={() => act(r, 'decline', null, 'Decline: optional message to the customer')}>Decline</button>
+                        </>
+                      )}
+                      {['approved', 'active', 'cancelled'].includes(r.status) && (
+                        <button className="btn ghost sm danger-text" onClick={() => act(r, 'end', `End the PM team service for ${r.project_name} now? Your team loses access immediately and Paystack billing stops.`)}>End now</button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

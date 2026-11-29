@@ -124,7 +124,7 @@ export function buildPortalView(project, company, settings, mode) {
           daily: (rid) => `/api/portal/daily-reports/${rid}/pdf`,
         }
       : {
-          logo: '/api/company/logo',
+          logo: `/api/projects/${project.id}/logo`,
           report: (rid) => `/api/progress-reports/${rid}/pdf`,
           photo: (rid, f) => `/api/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
           daily: (rid) => `/api/reports/${rid}/pdf`,
@@ -457,8 +457,10 @@ function staffProject(req) {
   const p = companyProject(req, req.params.id);
   return p;
 }
-const requirePortal = (req) => {
-  if (!planOf(req.company.id).features.client_portal) throw new HttpError(402, 'The client portal is included in the Professional and Business plans. Upgrade on the Plan & billing page.');
+/** The company that owns a project (its plan, seats and branding apply, also when the PM team works on it). */
+const ownerOf = (p) => db.prepare('SELECT * FROM companies WHERE id = ?').get(p.company_id);
+const requirePortal = (p) => {
+  if (!planOf(p.company_id).features.client_portal) throw new HttpError(402, 'The client portal is included in the Professional and Business plans. Upgrade on the Plan & billing page.');
 };
 
 function clientsOf(projectId) {
@@ -472,10 +474,10 @@ function clientsOf(projectId) {
 }
 
 function adminView(req, p) {
-  const seats = seatsFor(req.company.id);
+  const seats = seatsFor(p.company_id);
   const clients = clientsOf(p.id);
   return {
-    access: Boolean(planOf(req.company.id).features.client_portal),
+    access: Boolean(planOf(p.company_id).features.client_portal),
     seats, // null = unlimited
     clients: clients.map((c, i) => ({ ...c, paused: seats != null && i >= seats })),
     settings: portalSettings(p),
@@ -494,12 +496,12 @@ portalAdminRouter.post(
   '/projects/:id/clients',
   wrap(async (req, res) => {
     const p = staffProject(req);
-    requirePortal(req);
+    requirePortal(p);
     const name = String(req.body?.name || '').trim().slice(0, 120);
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (!name) throw new HttpError(400, "Enter the client's name.");
     if (!isEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
-    const seats = seatsFor(req.company.id);
+    const seats = seatsFor(p.company_id);
     const count = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ?').get(p.id).n;
     if (seats != null && count >= seats) throw new HttpError(402, `Your plan allows ${seats} clients per project. Upgrade to Business for unlimited clients, or remove someone first.`);
     let client = db.prepare('SELECT * FROM client_users WHERE email = ?').get(email);
@@ -511,7 +513,7 @@ portalAdminRouter.post(
     db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by) VALUES (?,?,?)').run(p.id, client.id, req.user.name);
     let emailed = false;
     try {
-      emailed = await sendInvite(req, client, p, req.company);
+      emailed = await sendInvite(req, client, p, ownerOf(p));
     } catch (e) {
       console.error('Client invite email failed:', e.message);
     }
@@ -523,13 +525,13 @@ portalAdminRouter.post(
   '/projects/:id/clients/:cid/resend',
   wrap(async (req, res) => {
     const p = staffProject(req);
-    requirePortal(req);
+    requirePortal(p);
     const client = db
       .prepare('SELECT cu.* FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.id = ?')
       .get(p.id, req.params.cid);
     if (!client) throw new HttpError(404, 'Client not found');
     rateLimit(`presend:${p.id}:${client.id}`, 5, 60 * 60000);
-    const emailed = await sendInvite(req, client, p, req.company).catch(() => false);
+    const emailed = await sendInvite(req, client, p, ownerOf(p)).catch(() => false);
     res.json({ ...adminView(req, p), emailed, invite_link: emailed ? null : client.password_hash ? `${baseUrl(req)}/portal` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000) });
   })
 );
@@ -542,16 +544,24 @@ portalAdminRouter.delete('/projects/:id/clients/:cid', (req, res) => {
 
 portalAdminRouter.put('/projects/:id/portal-settings', (req, res) => {
   const p = staffProject(req);
-  requirePortal(req);
+  requirePortal(p);
   const cur = portalSettings(p);
   for (const k of Object.keys(SHARE_OPTIONS)) if (typeof req.body?.[k] === 'boolean') cur[k] = req.body[k];
   db.prepare('UPDATE projects SET portal_settings = ? WHERE id = ?').run(JSON.stringify(cur), p.id);
   res.json(adminView(req, { ...p, portal_settings: JSON.stringify(cur) }));
 });
 
+// The project owner's logo (for the preview; the PM team's own company may differ).
+portalAdminRouter.get('/projects/:id/logo', (req, res) => {
+  const owner = ownerOf(staffProject(req));
+  if (!owner?.logo_filename) throw new HttpError(404, 'No logo');
+  res.set('Cache-Control', 'private, max-age=86400');
+  res.sendFile(path.join(UPLOAD_DIR, owner.logo_filename));
+});
+
 // "View as client": exactly what invited clients see.
 portalAdminRouter.get('/projects/:id/portal-preview', (req, res) => {
   const p = staffProject(req);
-  requirePortal(req);
-  res.json(buildPortalView(p, req.company, portalSettings(p), 'staff'));
+  requirePortal(p);
+  res.json(buildPortalView(p, ownerOf(p), portalSettings(p), 'staff'));
 });

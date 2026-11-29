@@ -13,6 +13,7 @@ import ProjectDashboard from './pages/ProjectDashboard.jsx';
 import ProgrammeGeneratorPage from './pages/ProgrammeGeneratorPage.jsx';
 import BillingPage from './pages/BillingPage.jsx';
 import ClientPortalPage from './pages/ClientPortalPage.jsx';
+import PmServicePage from './pages/PmServicePage.jsx';
 import ProgressReportsPage from './pages/ProgressReportsPage.jsx';
 import ProgressReportEditor from './pages/ProgressReportEditor.jsx';
 import ReportForm from './pages/ReportForm.jsx';
@@ -184,6 +185,7 @@ export default function App() {
               <Route path="/projects/:id/programme-generator" element={<ProgrammeGeneratorPage />} />
               <Route path="/projects/:id/progress-reports" element={<ProgressReportsPage />} />
               <Route path="/projects/:id/clients" element={<ClientPortalPage />} />
+              <Route path="/projects/:id/pm-service" element={<PmServicePage />} />
               <Route path="/progress-reports/:rid" element={<ProgressReportEditor />} />
               <Route path="/reports/:rid" element={<ReportView />} />
               <Route path="/reports/:rid/edit" element={<ReportForm />} />

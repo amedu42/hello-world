@@ -92,6 +92,8 @@ export function migrateBilling() {
   // The platform owner's own company always has every feature, free of charge.
   const owner = (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
   if (owner) db.prepare("UPDATE companies SET plan_override = 'business' WHERE plan_override IS NULL AND id IN (SELECT company_id FROM users WHERE email = ?)").run(owner);
+  // Remote PM team add-on (Business plan), per project per month.
+  db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES ('pm_service', 'NGN', 'monthly', 450000), ('pm_service', 'USD', 'monthly', 750)").run();
   const ins = db.prepare('INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?,?,?,?)');
   for (const [plan, byCur] of Object.entries(DEFAULT_MONTHLY)) {
     for (const [cur, monthly] of Object.entries(byCur)) {

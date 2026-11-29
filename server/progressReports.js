@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, decodeReport, UPLOAD_DIR } from './db.js';
-import { companyProject, isPlatformAdmin, photoForCompany } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, photoForCompany, projectScope } from './auth.js';
 import { aiEnabled, describeAIError, generateProgressNarrative } from './ai.js';
 import { planOf, planWith } from './plans.js';
 import { periodRegisterData } from './attendancePdf.js';
@@ -444,8 +444,8 @@ function narrativeInput(type, d) {
 
 function load(req, rid) {
   const ok = db
-    .prepare('SELECT pr.id FROM progress_reports pr JOIN projects p ON p.id = pr.project_id WHERE pr.id = ? AND p.company_id = ?')
-    .get(rid, req.company.id);
+    .prepare(`SELECT pr.id FROM progress_reports pr JOIN projects p ON p.id = pr.project_id WHERE pr.id = ? AND ${projectScope(req).sql}`)
+    .get(rid, ...projectScope(req).params);
   if (!ok) throw new HttpError(404, 'Report not found');
   return loadById(ok.id);
 }
@@ -776,12 +776,11 @@ progressReportsRouter.get('/progress-reports/:rid/pdf', (req, res) => {
   const r = load(req, req.params.rid);
   if (r.status === 'generating') throw new HttpError(409, 'The narrative is still being written. Please wait a moment.');
   const p = companyProject(req, r.project_id);
-  const c = req.company;
   const name = `${(p.name || 'Project').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_${reportCode(r)}${r.status === 'published' ? '' : '_DRAFT'}.pdf`;
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${name}"`);
   renderProgressReportPdf(
-    { project: p, report: view(r), branding: { name: c.name, color: c.primary_color, logoPath: c.logo_filename ? path.join(UPLOAD_DIR, c.logo_filename) : null, white_label: planOf(c.id).features.white_label } },
+    { project: p, report: view(r), branding: brandingForProject(p) },
     res
   );
 });

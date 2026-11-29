@@ -38,6 +38,9 @@ export default function ProjectDashboard() {
   return (
     <>
       <nav className="crumbs"><Link to="/">Projects</Link> / <span>{p.name}</span></nav>
+      {p.company_id !== me.company.id && (
+        <div className="note info managed-note"><span><b>Managed project.</b> You're working on this project for its owner as part of the remote PM team service. PDFs carry the owner's branding.</span></div>
+      )}
       <div className="page-head">
         <div>
           {p.code && <div className="eyebrow">{p.code}</div>}
@@ -52,6 +55,11 @@ export default function ProjectDashboard() {
             <div className="menu-list">
               <button onClick={() => setModal('edit')}>Edit project details</button>
               <button onClick={() => setModal('programme')}>Upload work programme</button>
+              {p.company_id === me.company.id && (
+                <button onClick={() => navigate(`/projects/${p.id}/pm-service`)}>
+                  Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
+                </button>
+              )}
               <button onClick={() => navigate(`/projects/${p.id}/clients`)}>
                 Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Pro</span>}
               </button>

@@ -659,7 +659,7 @@ const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
   professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
-  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support'],
+  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 
 const PRICING_FAQ = [
@@ -670,6 +670,7 @@ const PRICING_FAQ = [
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade.'],
   ['What counts as a team member?', 'Anyone in your company who can log in to Proj4D: admins and members. Clients don’t need an account to receive your PDF reports.'],
   ['What is the daily AI programme limit?', 'The number of work programmes your company can generate with AI each day: 5 on Starter, 20 on Professional and 50 on Business. Editing and downloading a programme doesn’t count.'],
+  ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
 ];
 
@@ -680,6 +681,8 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
+  const pm = prices.pm_service || {};
+  const pmPrice = pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
   const priceAttrs = (key) =>
     ['NGN', 'USD']
       .flatMap((c) =>
@@ -751,6 +754,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['Support', [
       ['Email and WhatsApp support', () => yes],
       ['Priority support', (p) => (p.key === 'business' ? yes : no)],
+      ['Remote project management team (optional add-on)', (p) => (p.key === 'business' ? `${pmPrice} / project / month` : no)],
     ]],
   ];
   const table = `<table class="compare">

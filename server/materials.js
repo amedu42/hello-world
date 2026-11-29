@@ -3,7 +3,7 @@ import express from 'express';
 import { planOf } from './plans.js';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { companyProject } from './auth.js';
+import { brandingForProject, companyProject, projectScope } from './auth.js';
 import { notifyLowStock } from './notifications.js';
 import { materialsPeriodData, renderMaterialsPdf } from './materialsPdf.js';
 
@@ -58,15 +58,15 @@ const r3 = (n) => Math.round(n * 1000) / 1000;
 
 function materialFor(req, mid) {
   const m = db
-    .prepare('SELECT m.* FROM materials m JOIN projects p ON p.id = m.project_id WHERE m.id = ? AND p.company_id = ?')
-    .get(mid, req.company.id);
+    .prepare(`SELECT m.* FROM materials m JOIN projects p ON p.id = m.project_id WHERE m.id = ? AND ${projectScope(req).sql}`)
+    .get(mid, ...projectScope(req).params);
   if (!m) throw new HttpError(404, 'Material not found');
   return { ...m };
 }
 function movementFor(req, id) {
   const m = db
-    .prepare('SELECT mm.* FROM material_movements mm JOIN projects p ON p.id = mm.project_id WHERE mm.id = ? AND p.company_id = ?')
-    .get(id, req.company.id);
+    .prepare(`SELECT mm.* FROM material_movements mm JOIN projects p ON p.id = mm.project_id WHERE mm.id = ? AND ${projectScope(req).sql}`)
+    .get(id, ...projectScope(req).params);
   if (!m) throw new HttpError(404, 'Entry not found');
   return { ...m };
 }
@@ -362,12 +362,7 @@ materialsRouter.get('/projects/:id/materials-pdf', (req, res) => {
   if (!isDate(from) || !isDate(to)) throw new HttpError(400, 'Choose a start and end date.');
   if (from > to) throw new HttpError(400, 'The start date must be before the end date.');
   if ((Date.parse(to) - Date.parse(from)) / 86400000 + 1 > 92) throw new HttpError(400, 'Choose a period of up to 92 days.');
-  const branding = {
-    name: req.company.name,
-    color: req.company.primary_color,
-    logoPath: req.company.logo_filename ? path.join(UPLOAD_DIR, req.company.logo_filename) : null,
-    white_label: planOf(req.company.id).features.white_label, // no "Made with Proj4D" footer
-  };
+  const branding = brandingForProject(p);
   const safe = (p.code || p.name).replace(/[^\w-]+/g, '_').slice(0, 40);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${safe}_Materials_${from === to ? from : `${from}_to_${to}`}.pdf"`);
