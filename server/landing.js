@@ -26,6 +26,9 @@ const ICONS = {
   shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  portal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="12" cy="14.5" r="2.5"/>',
+  pm: '<circle cx="9" cy="7" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><path d="M15 15h4M15 18h3"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
 };
 const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const ticks = (items) => `<ul class="ticks">${items.map((t) => `<li>${icon('check')}<span>${t}</span></li>`).join('')}</ul>`;
@@ -33,7 +36,7 @@ const ticks = (items) => `<ul class="ticks">${items.map((t) => `<li>${icon('chec
 const STAGES = [
   ['gantt', 'Plan', 'AI drafts the work programme from your drawings and BOQ. Or upload the one you already have.', '#plan'],
   ['report', 'Track', 'Daily site reports, attendance and materials registers, filed from any phone.', '#track'],
-  ['pdf', 'Report', 'Weekly, monthly, status and milestone reports, written up for you and ready to publish.', '#report'],
+  ['pdf', 'Report', 'Weekly, monthly, status and milestone reports, published to your clients’ own portal.', '#report'],
   ['progress', 'Decide', 'Live progress against plan, slippage warnings, AI insights and alerts.', '#decide'],
 ];
 
@@ -50,12 +53,16 @@ const FEATURES = [
   ['pdf', 'Branded PDF reports', 'Every report in your logo and colours. On higher plans, your brand only, with no Proj4D footer.'],
   ['bell', 'Reminders and alerts', 'Push notifications for the register, the daily report, high-severity issues, low stock and slippage.'],
   ['team', 'Company accounts', 'Admins and members, private to your company, with everyone working from the same live data.'],
+  ['portal', 'Client portal', 'Clients follow their project in your branding: progress, milestones, reports and photos. Nothing else.'],
+  ['pm', 'Remote PM team', 'On the Business plan, add our experienced project managers to run a project with your site team.'],
+  ['phone', 'Install on any device', 'Android, iPhone and desktop, straight from the browser, with reminders as notifications.'],
+  ['shield', 'Private and secure', 'Each company’s data is private, logins are protected and every connection is encrypted.'],
 ];
 
 const STEPS = [
   ['Set up the project', 'Create the project, then generate the programme with AI or upload your own. Add your crew and materials.'],
   ['Report from site every day', 'The supervisor takes the morning register and files the daily report from their phone each evening.'],
-  ['Publish client reports', 'At the end of the week or month, generate the report, review and edit it, then publish the PDF.'],
+  ['Publish to your clients', 'Generate the weekly or monthly report, review it and publish: clients get an email and see it in their portal.'],
   ['Act on what you see', 'Progress, attendance and stock update instantly, with alerts and insights when something needs attention.'],
 ];
 
@@ -68,6 +75,7 @@ const FAQ = [
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
   ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients and stakeholders to a project’s client portal. They log in to see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. You choose whether to also share daily reports, site issues, attendance or materials.'],
+  ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
 ];
@@ -196,6 +204,19 @@ h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; margin: 0 0 14px; l
 .report-media .card-shot { width: 88%; }
 .paper { position: absolute; right: 0; bottom: 0; width: 44%; max-width: 300px; box-shadow: 0 30px 60px -20px rgba(8,20,35,.5); border: 1px solid var(--line); transform: rotate(2deg); background: #fff; }
 
+/* client portal */
+.portal-media { position: relative; width: 100%; padding: 0 0 36px 0; }
+.portal-media .card-shot { width: 86%; }
+.phone-float { position: absolute; right: 0; bottom: 0; width: 30%; max-width: 190px; }
+/* remote PM team band */
+.pm-band { background: linear-gradient(170deg, var(--navy-2), var(--navy)); color: #fff; }
+.pm-band .lead { color: #d5deea; }
+.pm-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 52px; align-items: center; }
+.pm-list { list-style: none; margin: 0; padding: 26px; display: grid; gap: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; }
+.pm-list li { display: flex; gap: 12px; align-items: flex-start; color: #d5deea; }
+.pm-list b { color: #fff; }
+.pm-list .ico { color: var(--amber); width: 22px; height: 22px; margin-top: 2px; stroke-width: 2.4; }
+
 /* features grid */
 .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .feature { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; transition: border-color .15s, box-shadow .15s; }
@@ -266,7 +287,7 @@ footer a:hover { color: #fff; }
   .nav-links { gap: 16px; }
 }
 @media (max-width: 960px) {
-  .hero-grid, .showcase, .install-grid, .demo-grid, .start-card { grid-template-columns: 1fr; }
+  .hero-grid, .showcase, .install-grid, .demo-grid, .start-card, .pm-grid { grid-template-columns: 1fr; }
   .showcase.flip .show-text { order: 0; }
   .feature-grid { grid-template-columns: 1fr 1fr; }
   .stages { grid-template-columns: 1fr 1fr; }
@@ -299,6 +320,8 @@ footer a:hover { color: #fff; }
   .start-card { padding: 24px 20px; margin-top: -30px; }
   .paper { width: 48%; }
   .report-media .card-shot { width: 100%; }
+  .portal-media .card-shot { width: 100%; }
+  .phone-float { width: 34%; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn:hover, .stage:hover .go { transform: none; } }
 `;
@@ -310,7 +333,7 @@ const navHtml = (app, onHome = true) => {
   <div class="wrap">
     <a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="32" height="32" />Proj4D</a>
     <nav class="nav-links" aria-label="Main">
-      <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#features">Features</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a>
+      <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a>
     </nav>
     <div class="nav-cta">
       <a class="nav-login" href="${app('/login')}">Log in</a>
@@ -319,7 +342,7 @@ const navHtml = (app, onHome = true) => {
     <button class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
   <div class="mobile-menu" id="mobile-menu">
-    <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#features">Features</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a href="${app('/login')}">Log in</a>
+    <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a href="${app('/login')}">Log in</a>
     <a class="btn btn-primary" href="${app('/signup')}">Start free trial</a>
   </div>
 </header>`;
@@ -359,7 +382,7 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
   const year = new Date().getFullYear();
   const title = 'Proj4D – AI construction project management: programmes, site reports and progress';
   const desc =
-    'Proj4D drafts your work programme from drawings and a BOQ with AI, records daily site progress, attendance and materials from any phone, and produces weekly, monthly, status and milestone reports your clients trust. Free 7-day trial.';
+    'Proj4D drafts your work programme from drawings and a BOQ with AI, records daily site progress, attendance and materials from any phone, produces weekly, monthly, status and milestone reports, and gives your clients their own project portal. Free 7-day trial.';
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -405,7 +428,7 @@ ${navHtml(app)}
       <div>
         <span class="pill">${icon('ai')} AI-powered construction project management</span>
         <h1>From drawings to handover, <em>every project on track.</em></h1>
-        <p class="lead">Generate your work programme from drawings and a BOQ, record progress from site every day, and send weekly, monthly and milestone reports your clients trust. One app, on any phone.</p>
+        <p class="lead">Generate your work programme from drawings and a BOQ, record progress from site every day, send reports your clients trust, and give them their own portal to follow the job. One app, on any phone.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="${app('/signup')}">Start your 7-day free trial</a>
           <a class="btn btn-ghost" href="#demo">Book a demo</a>
@@ -510,6 +533,31 @@ ${navHtml(app)}
   </div>
 </section>
 
+<section id="portal">
+  <div class="wrap">
+    <div class="showcase flip">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('portal')} Client portal</span>
+        <h3>Give clients their own window on the project</h3>
+        <p>Invite your client and other stakeholders to a project. They log in to a portal in your logo and colours and see exactly what you choose to share, for that project only.</p>
+        ${ticks([
+          'Progress against the programme, phases and milestones',
+          'Published weekly, monthly, status and milestone reports, with photos',
+          'An email to every client the moment you publish a report',
+          'Optional: daily reports, site issues, attendance and materials',
+          'Drafts, your other projects and internal records stay private',
+        ])}
+      </div>
+      <div class="show-media">
+        <div class="portal-media">
+          <div class="card-shot"><img src="/home/client-portal.webp" width="1400" height="926" alt="Client portal in the contractor's branding showing overall progress, planned versus actual and the progress curve" loading="lazy" /></div>
+          <div class="phone-solo phone-float"><img src="/home/phone-portal.webp" width="600" height="1022" alt="The client portal on a client's phone" loading="lazy" /></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="decide">
   <div class="wrap">
     <div class="showcase flip">
@@ -524,6 +572,28 @@ ${navHtml(app)}
         <div class="card-shot"><img src="/home/materials-panel.webp" width="1200" height="242" alt="Materials panel showing deliveries, usage and low stock" loading="lazy" /></div>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="pm-band" id="pm-team">
+  <div class="wrap pm-grid">
+    <div>
+      <span class="eyebrow">${icon('pm')} Remote PM team · Business plan</span>
+      <h2>Short on project managers? We’ll run it with you</h2>
+      <p class="lead">Add our experienced remote project managers to any project on the Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#demo">Talk to us</a>
+        <a class="btn btn-ghost" href="/pricing">See the Business plan</a>
+      </div>
+    </div>
+    <ul class="pm-list">
+      <li>${icon('check')}<span><b>A dedicated project manager</b> for the project</span></li>
+      <li>${icon('check')}<span><b>Programme set-up and updates</b>, including AI-generated programmes</span></li>
+      <li>${icon('check')}<span><b>Daily report review</b> and follow-up with your site team</span></li>
+      <li>${icon('check')}<span><b>Weekly and monthly client reports</b>, prepared and published</span></li>
+      <li>${icon('check')}<span><b>Milestone tracking</b>, early warnings and recovery plans</span></li>
+      <li>${icon('check')}<span><b>A weekly progress call</b> with your team</span></li>
+    </ul>
   </div>
 </section>
 
