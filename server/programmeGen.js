@@ -8,7 +8,7 @@ import path from 'node:path';
 import ExcelJS from 'exceljs';
 import Papa from 'papaparse';
 import { db, UPLOAD_DIR } from './db.js';
-import { companyProject, isPlatformAdmin } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin } from './auth.js';
 import { aiEnabled, describeAIError, generateProgrammePlan } from './ai.js';
 import { renderProgrammePdf } from './programmePdf.js';
 import { planOf } from './plans.js';
@@ -735,7 +735,6 @@ programmeGenRouter.get(`${base}/xml`, (req, res) => {
 
 programmeGenRouter.get(`${base}/pdf`, (req, res) => {
   const { p, d, schedule } = scheduledOrThrow(req);
-  const c = req.company;
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${fileSafe(p.name)}_Work_Programme.pdf"`);
   renderProgrammePdf(
@@ -743,7 +742,7 @@ programmeGenRouter.get(`${base}/pdf`, (req, res) => {
       project: p,
       schedule,
       inputs: d.inputs,
-      branding: { name: c.name, color: c.primary_color, logoPath: c.logo_filename ? path.join(UPLOAD_DIR, c.logo_filename) : null, white_label: planOf(c.id).features.white_label },
+      branding: brandingForProject(p),
     },
     res
   );

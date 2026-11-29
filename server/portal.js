@@ -1,0 +1,567 @@
+// Client portal: a contractor invites a project's clients/stakeholders, who see a curated, read-only view of
+// that project only (progress against plan, milestones, published reports and photos, plus anything the
+// contractor chooses to share). Client accounts are separate from company team members, have their own
+// login cookie, and can follow projects from more than one contractor.
+import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { db, decodeReport, computeOverall, UPLOAD_DIR } from './db.js';
+import { companyProject, hashPassword, verifyPassword } from './auth.js';
+import { appUrl, clientInviteEmail, clientReportEmail, clientResetEmail, sendMail } from './mail.js';
+import { planOf } from './plans.js';
+import { computeReportData, loadById, view as reportView } from './progressReports.js';
+import { renderProgressReportPdf } from './progressReportPdf.js';
+import { attendanceOverview } from './attendance.js';
+import { materialsPeriodData } from './materialsPdf.js';
+import { appEvents } from './events.js';
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS client_users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  password_hash TEXT,                 -- null until they accept the invitation
+  created_at TEXT DEFAULT (datetime('now')),
+  last_login TEXT
+);
+CREATE TABLE IF NOT EXISTS client_sessions (
+  token_hash TEXT PRIMARY KEY,
+  client_user_id INTEGER NOT NULL REFERENCES client_users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS client_tokens (
+  token_hash TEXT PRIMARY KEY,
+  client_user_id INTEGER NOT NULL REFERENCES client_users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,              -- invite | reset
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  client_user_id INTEGER NOT NULL REFERENCES client_users(id) ON DELETE CASCADE,
+  invited_by TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  last_viewed_at TEXT,
+  UNIQUE(project_id, client_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_clients_client ON project_clients(client_user_id);
+`);
+const projectCols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
+if (!projectCols.includes('portal_settings')) db.exec('ALTER TABLE projects ADD COLUMN portal_settings TEXT');
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || '');
+const today = () => new Date().toISOString().slice(0, 10);
+const COOKIE = 'sp_client';
+const SESSION_DAYS = 30;
+const INVITE_DAYS = 7;
+const RESET_MINUTES = 60;
+
+const attempts = new Map();
+function rateLimit(key, max = 10, windowMs = 15 * 60000) {
+  const now = Date.now();
+  const rec = attempts.get(key);
+  if (!rec || rec.reset < now) return attempts.set(key, { n: 1, reset: now + windowMs });
+  if (++rec.n > max) throw new HttpError(429, `Too many attempts. Please wait ${Math.ceil((rec.reset - now) / 60000)} minutes and try again.`);
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of attempts) if (v.reset < now) attempts.delete(k);
+  db.prepare('DELETE FROM client_sessions WHERE expires_at < ?').run(new Date().toISOString());
+  db.prepare('DELETE FROM client_tokens WHERE expires_at < ?').run(new Date().toISOString());
+}, 30 * 60000).unref();
+
+// ------------------------------------------------------------------ what clients can see
+
+export const SHARE_OPTIONS = {
+  schedule: { label: 'Progress against the programme', hint: 'Planned vs actual progress, the S-curve, progress by phase and milestones', default: true },
+  daily_reports: { label: 'Daily site reports', hint: 'The list of daily reports, with their PDFs', default: false },
+  issues: { label: 'Site issues', hint: 'Issues recorded in daily reports in the last 30 days', default: false },
+  attendance: { label: 'Attendance', hint: 'Headcount on site over the last 14 days', default: false },
+  materials: { label: 'Materials stock', hint: 'Materials on site and low-stock items', default: false },
+};
+
+export function portalSettings(project) {
+  let saved = {};
+  try {
+    saved = project.portal_settings ? JSON.parse(project.portal_settings) : {};
+  } catch {}
+  return Object.fromEntries(Object.entries(SHARE_OPTIONS).map(([k, o]) => [k, typeof saved[k] === 'boolean' ? saved[k] : o.default]));
+}
+
+/** Client seats a project's company may use (null = unlimited, 0 = no portal). */
+const seatsFor = (companyId) => {
+  const plan = planOf(companyId);
+  return plan.features.client_portal ? plan.client_seats : 0;
+};
+
+// Set by index.js: renders a daily report PDF (the code lives with the rest of the daily report logic).
+let renderDailyReport = null;
+export function setDailyReportRenderer(fn) {
+  renderDailyReport = fn;
+}
+
+/**
+ * The curated project view, for clients (mode 'client') and for the contractor's preview ('staff').
+ * Links point at the portal endpoints for clients and at the normal app endpoints for the preview.
+ */
+export function buildPortalView(project, company, settings, mode) {
+  const L =
+    mode === 'client'
+      ? {
+          logo: `/api/portal/projects/${project.id}/logo`,
+          report: (rid) => `/api/portal/progress-reports/${rid}/pdf`,
+          photo: (rid, f) => `/api/portal/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
+          daily: (rid) => `/api/portal/daily-reports/${rid}/pdf`,
+        }
+      : {
+          logo: `/api/projects/${project.id}/logo`,
+          report: (rid) => `/api/progress-reports/${rid}/pdf`,
+          photo: (rid, f) => `/api/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
+          daily: (rid) => `/api/reports/${rid}/pdf`,
+        };
+  const asOf = today();
+  const data = computeReportData(project, 'milestone', null, asOf);
+  const lastReport = db.prepare('SELECT report_date FROM reports WHERE project_id = ? ORDER BY report_date DESC LIMIT 1').get(project.id);
+
+  const published = db
+    .prepare("SELECT id FROM progress_reports WHERE project_id = ? AND status = 'published' ORDER BY published_at DESC, id DESC")
+    .all(project.id)
+    .map((r) => reportView(loadById(r.id)));
+  const photos = [];
+  for (const r of published) {
+    for (const p of r.content.photos || []) {
+      if (photos.length >= 24) break;
+      if (fs.existsSync(path.join(UPLOAD_DIR, p.filename))) photos.push({ url: L.photo(r.id, p.filename), caption: p.caption || '', report: r.code, date: r.period_to });
+    }
+  }
+
+  const out = {
+    project: { id: project.id, name: project.name, code: project.code, client: project.client, location: project.location, contractor: project.contractor, start_date: project.start_date, end_date: project.end_date, description: project.description },
+    company: { name: company.name, color: company.primary_color || null, logo: company.logo_filename ? L.logo : null },
+    settings,
+    as_of: asOf,
+    last_site_update: lastReport?.report_date || null,
+    overall: { actual: computeOverall(project.id) },
+    reports: published.map((r) => ({ id: r.id, code: r.code, type: r.type, type_name: r.type_name, title: r.title, period_from: r.period_from, period_to: r.period_to, published_at: r.published_at, pdf: L.report(r.id) })),
+    photos,
+  };
+  if (settings.schedule) {
+    out.overall = { ...out.overall, planned: data.overall.planned, variance: data.overall.variance, forecast_finish: data.overall.forecast_finish };
+    // The app's progress chart wants planned and actual at each report date.
+    const planned = (data.curve.planned || []).filter((x) => x.pct != null);
+    const plannedAt = (d) => {
+      if (!planned.length) return null;
+      if (d <= planned[0].date) return planned[0].pct;
+      for (let i = 1; i < planned.length; i++) {
+        if (d <= planned[i].date) {
+          const a = planned[i - 1], b = planned[i];
+          const t = (Date.parse(d) - Date.parse(a.date)) / Math.max(1, Date.parse(b.date) - Date.parse(a.date));
+          return Math.round((a.pct + (b.pct - a.pct) * t) * 10) / 10;
+        }
+      }
+      return planned[planned.length - 1].pct;
+    };
+    out.curve = (data.curve.actual || []).map((a) => ({ date: a.date, actual: a.pct, planned: plannedAt(a.date) }));
+    out.phases = data.sections.map((s) => ({ name: s.name, actual: s.actual, planned: s.planned, planned_finish: s.planned_finish, actual_finish: s.actual_finish }));
+    out.milestones = (data.milestones || []).map(({ name, planned, actual, forecast, status }) => ({ name, planned, actual, forecast, status }));
+  }
+  if (settings.daily_reports) {
+    out.daily_reports = db
+      .prepare('SELECT id, report_date, overall_progress, summary FROM reports WHERE project_id = ? ORDER BY report_date DESC LIMIT 60')
+      .all(project.id)
+      .map((r) => ({ id: r.id, date: r.report_date, overall: r.overall_progress, summary: r.summary ? String(r.summary).slice(0, 280) : null, pdf: L.daily(r.id) }));
+  }
+  if (settings.issues) {
+    const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    out.issues = db
+      .prepare('SELECT report_date, issues FROM reports WHERE project_id = ? AND report_date >= ? ORDER BY report_date DESC')
+      .all(project.id, since)
+      .flatMap((r) => (decodeReport(r).issues || []).map((i) => ({ date: r.report_date, category: i.category, severity: i.severity, description: i.description, action: i.action })))
+      .slice(0, 40);
+  }
+  if (settings.attendance) {
+    const a = attendanceOverview(project.id, asOf, 14);
+    out.attendance = { history: a.history, active_workers: a.active_workers };
+  }
+  if (settings.materials) {
+    const m = materialsPeriodData(project.id, '2000-01-01', asOf);
+    out.materials = m.rows.filter((r) => r.active).map((r) => ({ name: r.name, unit: r.unit, in_stock: r.closing, low: r.low }));
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ client sessions
+
+function parseCookies(header = '') {
+  const out = {};
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+function setCookie(req, res, token, maxAge) {
+  res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${req.secure ? '; Secure' : ''}`);
+}
+function startSession(req, res, clientId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO client_sessions (token_hash, client_user_id, expires_at) VALUES (?,?,?)').run(sha256(token), clientId, new Date(Date.now() + SESSION_DAYS * 86400000).toISOString());
+  db.prepare("UPDATE client_users SET last_login = datetime('now') WHERE id = ?").run(clientId);
+  setCookie(req, res, token, SESSION_DAYS * 86400);
+}
+function loadClient(req, _res, next) {
+  const token = parseCookies(req.headers.cookie)[COOKIE];
+  if (token) {
+    const row = db
+      .prepare('SELECT cu.*, s.token_hash FROM client_sessions s JOIN client_users cu ON cu.id = s.client_user_id WHERE s.token_hash = ? AND s.expires_at > ?')
+      .get(sha256(token), new Date().toISOString());
+    if (row) {
+      req.portalClient = { ...row };
+      req.portalSession = row.token_hash;
+    }
+  }
+  next();
+}
+const requireClient = (req, _res, next) => (req.portalClient ? next() : next(new HttpError(401, 'Please log in to the client portal.')));
+
+/**
+ * The project, if this client may see it right now: invited to it, the company is active, its plan includes
+ * the portal, and the client is within the plan's seats (earliest invitations keep access after a downgrade).
+ */
+function clientProject(req, projectId) {
+  const row = db
+    .prepare(
+      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
+       FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
+       WHERE pc.client_user_id = ? AND p.id = ?`
+    )
+    .get(req.portalClient.id, projectId);
+  if (!row) throw new HttpError(404, 'Project not found');
+  const unavailable = availability(row);
+  if (unavailable) throw new HttpError(403, unavailable);
+  return { ...row };
+}
+
+function availability(row) {
+  if (row.company_status !== 'active') return `${row.company_name}'s portal is not available at the moment.`;
+  const seats = seatsFor(row.company_id);
+  if (seats === 0) return `The client portal for this project is not available at the moment. Please contact ${row.company_name}.`;
+  if (seats != null) {
+    const rank = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ? AND (created_at < ? OR (created_at = ? AND id <= ?))').get(row.id, row.pc_created, row.pc_created, row.pc_id).n;
+    if (rank > seats) return `Your access to this project is paused. Please contact ${row.company_name}.`;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ links and emails
+
+const baseUrl = (req) => appUrl(req) || (req ? `${req.protocol}://${req.get('host')}` : (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''));
+
+function tokenLink(req, clientId, purpose, ms) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('DELETE FROM client_tokens WHERE client_user_id = ? AND purpose = ?').run(clientId, purpose);
+  db.prepare('INSERT INTO client_tokens (token_hash, client_user_id, purpose, expires_at) VALUES (?,?,?,?)').run(sha256(token), clientId, purpose, new Date(Date.now() + ms).toISOString());
+  return `${baseUrl(req)}/portal/set-password?token=${token}`;
+}
+
+async function sendInvite(req, client, project, company) {
+  const existing = Boolean(client.password_hash);
+  const link = existing ? `${baseUrl(req)}/portal/projects/${project.id}` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000);
+  return sendMail({ to: client.email, ...clientInviteEmail({ clientName: client.name, company: company.name, project: project.name, link, days: INVITE_DAYS, existing }) });
+}
+
+// Tell a project's clients when a progress report is published.
+appEvents.on('progress-report:published', ({ reportId, projectId }) => {
+  const project = db.prepare('SELECT p.*, c.name AS company_name, c.status AS company_status FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(projectId);
+  if (!project || project.company_status !== 'active' || !seatsFor(project.company_id)) return;
+  const r = reportView(loadById(reportId));
+  const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+  const period = r.period_from ? `${fmt(r.period_from)} – ${fmt(r.period_to)}` : `As of ${fmt(r.period_to)}`;
+  const base = baseUrl(null);
+  const clients = db
+    .prepare('SELECT cu.*, pc.id AS pc_id, pc.created_at AS pc_created FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.password_hash IS NOT NULL')
+    .all(projectId);
+  for (const c of clients) {
+    if (availability({ ...project, id: projectId, pc_id: c.pc_id, pc_created: c.pc_created })) continue;
+    sendMail({
+      to: c.email,
+      ...clientReportEmail({ clientName: c.name, company: project.company_name, project: project.name, typeName: r.type_name, title: r.title, period, link: `${base}/portal/projects/${projectId}` }),
+    }).catch((e) => console.error('Client report email failed:', e.message));
+  }
+});
+
+// ================================================================== client-facing API (/api/portal)
+
+export const portalRouter = express.Router();
+portalRouter.use(loadClient);
+
+portalRouter.post(
+  '/login',
+  wrap((req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    rateLimit(`plogin:${req.ip}`, 30);
+    rateLimit(`plogin:${email}`, 10);
+    const c = db.prepare('SELECT * FROM client_users WHERE email = ?').get(email);
+    if (!c || !c.password_hash || !verifyPassword(String(req.body?.password || ''), c.password_hash)) throw new HttpError(401, 'Incorrect email or password.');
+    startSession(req, res, c.id);
+    res.json({ ok: true });
+  })
+);
+
+portalRouter.post('/logout', (req, res) => {
+  if (req.portalSession) db.prepare('DELETE FROM client_sessions WHERE token_hash = ?').run(req.portalSession);
+  setCookie(req, res, '', 0);
+  res.json({ ok: true });
+});
+
+// Accept an invitation or finish a password reset: set the password and log in.
+portalRouter.post(
+  '/set-password',
+  wrap((req, res) => {
+    rateLimit(`pset:${req.ip}`, 20);
+    const { token, password, name } = req.body || {};
+    if (typeof password !== 'string' || password.length < 8) throw new HttpError(400, 'Password must be at least 8 characters.');
+    if (password.length > 200) throw new HttpError(400, 'Password is too long.');
+    const row = db.prepare('SELECT * FROM client_tokens WHERE token_hash = ? AND expires_at > ?').get(sha256(String(token || '')), new Date().toISOString());
+    if (!row) throw new HttpError(400, 'This link is invalid or has expired. Ask the contractor to resend your invitation, or use "Forgot password".');
+    db.prepare('UPDATE client_users SET password_hash = ? WHERE id = ?').run(hashPassword(password), row.client_user_id);
+    if (typeof name === 'string' && name.trim()) db.prepare('UPDATE client_users SET name = ? WHERE id = ?').run(name.trim().slice(0, 120), row.client_user_id);
+    db.prepare('DELETE FROM client_tokens WHERE client_user_id = ?').run(row.client_user_id);
+    db.prepare('DELETE FROM client_sessions WHERE client_user_id = ?').run(row.client_user_id);
+    startSession(req, res, row.client_user_id);
+    res.json({ ok: true });
+  })
+);
+
+portalRouter.get('/token-info', (req, res) => {
+  const row = db
+    .prepare('SELECT t.purpose, cu.name, cu.email FROM client_tokens t JOIN client_users cu ON cu.id = t.client_user_id WHERE t.token_hash = ? AND t.expires_at > ?')
+    .get(sha256(String(req.query.token || '')), new Date().toISOString());
+  if (!row) throw new HttpError(404, 'This link is invalid or has expired.');
+  res.json({ ...row });
+});
+
+portalRouter.post(
+  '/forgot',
+  wrap(async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    rateLimit(`pforgot:${req.ip}`, 10, 60 * 60000);
+    rateLimit(`pforgot:${email}`, 3, 60 * 60000);
+    if (!isEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
+    const c = db.prepare('SELECT * FROM client_users WHERE email = ?').get(email);
+    if (c) {
+      const link = tokenLink(req, c.id, c.password_hash ? 'reset' : 'invite', c.password_hash ? RESET_MINUTES * 60000 : INVITE_DAYS * 86400000);
+      sendMail({ to: c.email, ...clientResetEmail({ clientName: c.name, link, minutes: c.password_hash ? RESET_MINUTES : INVITE_DAYS * 24 * 60 }) }).catch((e) => console.error('Client reset email failed:', e.message));
+    }
+    res.json({ ok: true }); // same answer either way
+  })
+);
+
+portalRouter.get('/me', requireClient, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
+       FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
+       WHERE pc.client_user_id = ? ORDER BY lower(c.name), lower(p.name)`
+    )
+    .all(req.portalClient.id);
+  res.json({
+    client: { id: req.portalClient.id, name: req.portalClient.name, email: req.portalClient.email },
+    projects: rows.map((r) => {
+      const unavailable = availability(r);
+      return {
+        id: r.id,
+        name: r.name,
+        location: r.location,
+        company: r.company_name,
+        company_color: r.primary_color || null,
+        logo: r.logo_filename && !unavailable ? `/api/portal/projects/${r.id}/logo` : null,
+        overall: unavailable ? null : computeOverall(r.id),
+        unavailable,
+      };
+    }),
+  });
+});
+
+portalRouter.get('/projects/:id', requireClient, (req, res) => {
+  const p = clientProject(req, req.params.id);
+  db.prepare("UPDATE project_clients SET last_viewed_at = datetime('now') WHERE id = ?").run(p.pc_id);
+  const company = { name: p.company_name, primary_color: p.primary_color, logo_filename: p.logo_filename };
+  res.json(buildPortalView(p, company, portalSettings(p), 'client'));
+});
+
+portalRouter.get('/projects/:id/logo', requireClient, (req, res) => {
+  const p = clientProject(req, req.params.id);
+  if (!p.logo_filename) throw new HttpError(404, 'No logo');
+  res.set('Cache-Control', 'private, max-age=86400');
+  res.sendFile(path.join(UPLOAD_DIR, p.logo_filename));
+});
+
+/** A published progress report on a project this client may see. */
+function publishedReport(req, rid) {
+  const r = loadById(Number(rid));
+  if (!r || r.status !== 'published') throw new HttpError(404, 'Report not found');
+  const p = clientProject(req, r.project_id);
+  return { r, p };
+}
+
+portalRouter.get('/progress-reports/:rid/pdf', requireClient, (req, res) => {
+  const { r, p } = publishedReport(req, req.params.rid);
+  const v = reportView(r);
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${String(p.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_${v.code}.pdf"`);
+  renderProgressReportPdf(
+    {
+      project: p,
+      report: v,
+      branding: { name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label },
+    },
+    res
+  );
+});
+
+portalRouter.get('/progress-reports/:rid/photo/:file', requireClient, (req, res) => {
+  const { r } = publishedReport(req, req.params.rid);
+  const ph = (r.content.photos || []).find((x) => x.filename === req.params.file);
+  if (!ph) throw new HttpError(404, 'Not found');
+  res.set('Cache-Control', 'private, max-age=604800');
+  res.sendFile(path.join(UPLOAD_DIR, ph.filename));
+});
+
+portalRouter.get('/daily-reports/:rid/pdf', requireClient, (req, res) => {
+  const row = db.prepare('SELECT project_id FROM reports WHERE id = ?').get(req.params.rid);
+  if (!row) throw new HttpError(404, 'Report not found');
+  const p = clientProject(req, row.project_id);
+  if (!portalSettings(p).daily_reports) throw new HttpError(404, 'Report not found');
+  const branding = { name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label };
+  renderDailyReport(Number(req.params.rid), p, branding, res, Boolean(req.query.inline));
+});
+
+portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
+
+// ================================================================== contractor-facing API (inside the app)
+
+export const portalAdminRouter = express.Router();
+
+function staffProject(req) {
+  const p = companyProject(req, req.params.id);
+  return p;
+}
+/** The company that owns a project (its plan, seats and branding apply, also when the PM team works on it). */
+const ownerOf = (p) => db.prepare('SELECT * FROM companies WHERE id = ?').get(p.company_id);
+const requirePortal = (p) => {
+  if (!planOf(p.company_id).features.client_portal) throw new HttpError(402, 'The client portal is included in the Professional and Business plans. Upgrade on the Plan & billing page.');
+};
+
+function clientsOf(projectId) {
+  return db
+    .prepare(
+      `SELECT cu.id, cu.name, cu.email, cu.password_hash IS NOT NULL AS active, cu.last_login, pc.created_at AS added_at, pc.last_viewed_at, pc.invited_by
+       FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? ORDER BY pc.created_at, pc.id`
+    )
+    .all(projectId)
+    .map((c) => ({ ...c, active: Boolean(c.active) }));
+}
+
+function adminView(req, p) {
+  const seats = seatsFor(p.company_id);
+  const clients = clientsOf(p.id);
+  return {
+    access: Boolean(planOf(p.company_id).features.client_portal),
+    seats, // null = unlimited
+    clients: clients.map((c, i) => ({ ...c, paused: seats != null && i >= seats })),
+    settings: portalSettings(p),
+    options: Object.entries(SHARE_OPTIONS).map(([key, o]) => ({ key, label: o.label, hint: o.hint })),
+    project: { id: p.id, name: p.name },
+    portal_url: `${baseUrl(req)}/portal`,
+  };
+}
+
+portalAdminRouter.get('/projects/:id/clients', (req, res) => {
+  const p = staffProject(req);
+  res.json(adminView(req, p));
+});
+
+portalAdminRouter.post(
+  '/projects/:id/clients',
+  wrap(async (req, res) => {
+    const p = staffProject(req);
+    requirePortal(p);
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!name) throw new HttpError(400, "Enter the client's name.");
+    if (!isEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
+    const seats = seatsFor(p.company_id);
+    const count = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ?').get(p.id).n;
+    if (seats != null && count >= seats) throw new HttpError(402, `Your plan allows ${seats} clients per project. Upgrade to Business for unlimited clients, or remove someone first.`);
+    let client = db.prepare('SELECT * FROM client_users WHERE email = ?').get(email);
+    if (!client) {
+      const id = db.prepare('INSERT INTO client_users (email, name) VALUES (?, ?)').run(email, name).lastInsertRowid;
+      client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
+    }
+    if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by) VALUES (?,?,?)').run(p.id, client.id, req.user.name);
+    let emailed = false;
+    try {
+      emailed = await sendInvite(req, client, p, ownerOf(p));
+    } catch (e) {
+      console.error('Client invite email failed:', e.message);
+    }
+    res.status(201).json({ ...adminView(req, p), emailed, invite_link: emailed ? null : client.password_hash ? `${baseUrl(req)}/portal` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000) });
+  })
+);
+
+portalAdminRouter.post(
+  '/projects/:id/clients/:cid/resend',
+  wrap(async (req, res) => {
+    const p = staffProject(req);
+    requirePortal(p);
+    const client = db
+      .prepare('SELECT cu.* FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.id = ?')
+      .get(p.id, req.params.cid);
+    if (!client) throw new HttpError(404, 'Client not found');
+    rateLimit(`presend:${p.id}:${client.id}`, 5, 60 * 60000);
+    const emailed = await sendInvite(req, client, p, ownerOf(p)).catch(() => false);
+    res.json({ ...adminView(req, p), emailed, invite_link: emailed ? null : client.password_hash ? `${baseUrl(req)}/portal` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000) });
+  })
+);
+
+portalAdminRouter.delete('/projects/:id/clients/:cid', (req, res) => {
+  const p = staffProject(req);
+  db.prepare('DELETE FROM project_clients WHERE project_id = ? AND client_user_id = ?').run(p.id, req.params.cid);
+  res.json(adminView(req, p));
+});
+
+portalAdminRouter.put('/projects/:id/portal-settings', (req, res) => {
+  const p = staffProject(req);
+  requirePortal(p);
+  const cur = portalSettings(p);
+  for (const k of Object.keys(SHARE_OPTIONS)) if (typeof req.body?.[k] === 'boolean') cur[k] = req.body[k];
+  db.prepare('UPDATE projects SET portal_settings = ? WHERE id = ?').run(JSON.stringify(cur), p.id);
+  res.json(adminView(req, { ...p, portal_settings: JSON.stringify(cur) }));
+});
+
+// The project owner's logo (for the preview; the PM team's own company may differ).
+portalAdminRouter.get('/projects/:id/logo', (req, res) => {
+  const owner = ownerOf(staffProject(req));
+  if (!owner?.logo_filename) throw new HttpError(404, 'No logo');
+  res.set('Cache-Control', 'private, max-age=86400');
+  res.sendFile(path.join(UPLOAD_DIR, owner.logo_filename));
+});
+
+// "View as client": exactly what invited clients see.
+portalAdminRouter.get('/projects/:id/portal-preview', (req, res) => {
+  const p = staffProject(req);
+  requirePortal(p);
+  res.json(buildPortalView(p, ownerOf(p), portalSettings(p), 'staff'));
+});

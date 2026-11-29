@@ -8,8 +8,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 const FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Reports without Proj4D branding (your logo only)'],
-  business: ['Everything in Professional', 'Priority support'],
+  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 const limitText = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
 
@@ -257,7 +257,7 @@ export default function BillingPage() {
                 {data.payments.map((p) => (
                   <tr key={p.reference}>
                     <td className="nowrap">{fmtDate((p.paid_at || '').slice(0, 10))}</td>
-                    <td data-label="Plan">{data.plans.find((x) => x.key === p.plan)?.name || p.plan} ({p.interval === 'annually' ? 'yearly' : 'monthly'})</td>
+                    <td data-label="Plan">{p.plan === 'pm_service' ? 'Remote PM team' : data.plans.find((x) => x.key === p.plan)?.name || p.plan} ({p.interval === 'annually' ? 'yearly' : 'monthly'})</td>
                     <td className="num" data-label="Amount">{money(p.amount, p.currency)}</td>
                     <td data-label="Method">{p.channel || '—'}</td>
                     <td className="muted small break" data-label="Reference">{p.reference}</td>

@@ -106,6 +106,10 @@ export function TermsPage() {
             <li>When you change to a different paid plan, the new plan starts immediately and is charged in full; unused time on the previous plan is not refunded.</li>
             <li>If a renewal payment fails we retry for a few days, then move the company to the Free plan. If the company is over the Free plan's limits, nothing is deleted: extra members are paused until the plan is upgraded.</li>
             <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
+            <li>
+              Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
+              renews monthly until cancelled, and while it runs our team can work on that project (and only that project) in your account.
+            </li>
           </ul>
 
           <h2>7. Availability and backups</h2>
@@ -169,6 +173,10 @@ export function PrivacyPage() {
             </li>
             <li><b>Technical data:</b> a login session cookie, your IP address (used to protect sign-in from abuse and recorded in our hosting provider's logs), and the date of your last login.</li>
             <li><b>On your device:</b> an unfinished daily report may be saved in your browser's local storage until you submit it. It is not sent to us until then.</li>
+            <li>
+              <b>Client portal:</b> when a company invites a client to follow a project, we store the client's name, email address, a hashed password and when
+              they last logged in or viewed the project. Clients see only the projects they were invited to, and only what the company chooses to share.
+            </li>
             <li><b>Notifications:</b> if you turn notifications on, we store your device's push address and your notification settings (types, reminder times, working days and time zone). You can turn them off at any time on the Notifications page or in your device settings.</li>
           </ul>
 
@@ -180,6 +188,10 @@ export function PrivacyPage() {
             <li>to support you when you ask for help.</li>
           </ul>
           <p>We do not sell personal data or use it for advertising.</p>
+          <p>
+            If your company adds our remote project management team to a project, the members of our team can view and work on that project's data (and only that
+            project) for as long as the service runs. Their access ends automatically when it stops.
+          </p>
 
           <h2>3. Cookies</h2>
           <p>

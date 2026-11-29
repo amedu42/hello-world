@@ -15,9 +15,11 @@ import { renderLanding, renderPricing } from './landing.js';
 import { generatorFiles, programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { progressReportFiles, progressReportsRouter } from './progressReports.js';
+import { portalAdminRouter, portalRouter, setDailyReportRenderer } from './portal.js';
+import { pmAdminRouter, pmRouter } from './pmService.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
-import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, companyProject, assertActivityAccess, assertReportAccess, photoForCompany } from './auth.js';
+import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -59,6 +61,7 @@ app.use(sameOrigin);
 app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
 app.use('/api/public', publicRouter); // homepage forms (no login)
+app.use('/api/portal', portalRouter); // client portal: its own login, separate from company users
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
@@ -150,11 +153,15 @@ app.get('/api/projects', (req, res) => {
       `SELECT p.*,
         (SELECT COUNT(*) FROM activities a WHERE a.project_id = p.id) AS activity_count,
         (SELECT COUNT(*) FROM reports r WHERE r.project_id = p.id) AS report_count,
-        (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report
-       FROM projects p WHERE p.company_id = ? ORDER BY p.created_at DESC, p.id DESC`
+        (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report,
+        c.name AS owner_company
+       FROM projects p JOIN companies c ON c.id = p.company_id
+       WHERE p.company_id = ? OR p.id IN (SELECT value FROM json_each(?))
+       ORDER BY (p.company_id = ?) ASC, p.created_at DESC, p.id DESC`
     )
-    .all(req.company.id);
-  res.json(rows.map((p) => ({ ...p, overall_progress: computeOverall(p.id) })));
+    .all(req.company.id, JSON.stringify(req.managedProjectIds || []), req.company.id);
+  // Projects the platform team manages for customers are marked with the customer's name.
+  res.json(rows.map((p) => ({ ...p, managed_for: p.company_id === req.company.id ? null : p.owner_company, owner_company: undefined, overall_progress: computeOverall(p.id) })));
 });
 
 const PROJECT_FIELDS = ['name', 'code', 'client', 'location', 'contractor', 'supervisor', 'start_date', 'end_date', 'description'];
@@ -209,8 +216,9 @@ app.put('/api/projects/:id', (req, res) => {
 });
 
 app.delete('/api/projects/:id', (req, res) => {
-  getProject(req, req.params.id);
+  const owned = getProject(req, req.params.id);
   requireCompanyAdmin(req);
+  if (owned.company_id !== req.company.id) throw new HttpError(403, "Only the company that owns this project can delete it.");
   const files = db
     .prepare('SELECT ph.filename FROM photos ph JOIN reports r ON r.id = ph.report_id WHERE r.project_id = ?')
     .all(req.params.id)
@@ -342,6 +350,11 @@ app.delete('/api/projects/:id/activities', (req, res) => {
 
 function loadReport(req, rid) {
   assertReportAccess(req, rid);
+  return loadReportData(rid);
+}
+
+/** A daily report with its items, photos and registers (no access check: callers check first). */
+function loadReportData(rid) {
   const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(rid);
   if (!row) throw new HttpError(404, 'Report not found');
   const report = decodeReport(row);
@@ -513,18 +526,22 @@ app.delete('/api/reports/:rid', (req, res) => {
   res.json({ ok: true });
 });
 
+// The client portal renders shared daily reports with the same PDF.
+setDailyReportRenderer((rid, project, branding, res, inline) => {
+  const data = loadReportData(rid);
+  const safe = (project.code || project.name).replace(/[^\w-]+/g, '_').slice(0, 40);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${safe}_Daily_Report_${data.report.report_date}.pdf"`);
+  renderReportPdf({ project, ...data, branding }, res);
+});
+
 app.get('/api/reports/:rid/pdf', (req, res) => {
   const data = loadReport(req, req.params.rid);
   const project = getProject(req, data.report.project_id);
   const safe = (project.code || project.name).replace(/[^\w-]+/g, '_').slice(0, 40);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${safe}_Daily_Report_${data.report.report_date}.pdf"`);
-  const branding = {
-    name: req.company.name,
-    color: req.company.primary_color,
-    logoPath: req.company.logo_filename ? path.join(UPLOAD_DIR, req.company.logo_filename) : null,
-    white_label: planOf(req.company.id).features.white_label, // no "Made with Proj4D" footer
-  };
+  const branding = brandingForProject(project);
   renderReportPdf({ project, ...data, branding }, res);
 });
 
@@ -637,6 +654,9 @@ app.post(
 
 app.use('/api', programmeGenRouter);
 app.use('/api', progressReportsRouter);
+app.use('/api', portalAdminRouter);
+app.use('/api', pmRouter);
+app.use('/api/admin/pm-services', pmAdminRouter);
 app.use('/api', attendanceRouter);
 app.use('/api', materialsRouter);
 app.use('/api/push', pushRouter);

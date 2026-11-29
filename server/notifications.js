@@ -48,8 +48,7 @@ const KEYS = loadKeys();
 const SUBJECT =
   process.env.VAPID_SUBJECT ||
   (process.env.PLATFORM_ADMIN_EMAIL ? `mailto:${process.env.PLATFORM_ADMIN_EMAIL}` : null) ||
-  process.env.APP_URL ||
-  process.env.RENDER_EXTERNAL_URL ||
+  [process.env.APP_URL, process.env.RENDER_EXTERNAL_URL].find((u) => /^https:\/\//.test(u || '')) || // web-push accepts only https: or mailto:
   'mailto:admin@example.com';
 webpush.setVapidDetails(SUBJECT, KEYS.publicKey, KEYS.privateKey);
 

@@ -19,7 +19,7 @@ class HttpError extends Error {
   }
 }
 
-async function paystack(method, path, body) {
+export async function paystack(method, path, body) {
   let res;
   try {
     res = await fetch(BASE + path, {
@@ -40,8 +40,8 @@ async function paystack(method, path, body) {
 
 // ------------------------------------------------------------------ helpers
 
-const toMinor = (amount) => Math.round(amount * 100); // kobo / cents
-const addInterval = (fromMs, interval) => {
+export const toMinor = (amount) => Math.round(amount * 100); // kobo / cents
+export const addInterval = (fromMs, interval) => {
   const d = new Date(fromMs);
   if (interval === 'annually') d.setUTCFullYear(d.getUTCFullYear() + 1);
   else d.setUTCMonth(d.getUTCMonth() + 1);
@@ -85,7 +85,7 @@ function recordPayment(companyId, t, { plan, interval }) {
 const alreadyApplied = (reference) => db.prepare("SELECT 1 FROM payments WHERE reference = ? AND status = 'success'").get(reference);
 
 /** Looks up the subscription Paystack created for this customer and plan (it is created just after the first charge). */
-async function findSubscription(customerId, code) {
+export async function findSubscription(customerId, code) {
   if (!customerId) return null;
   try {
     const subs = await paystack('GET', `/subscription?customer=${encodeURIComponent(customerId)}&perPage=50`);
@@ -97,7 +97,7 @@ async function findSubscription(customerId, code) {
   }
 }
 
-async function disableSubscription(code, token) {
+export async function disableSubscription(code, token) {
   if (!code || !token) return;
   try {
     await paystack('POST', '/subscription/disable', { code, token });
@@ -135,6 +135,11 @@ async function activateFromTransaction(companyId, t) {
   }
 }
 
+// Other paid services (e.g. the PM team add-on) handle their own Paystack events. A handler returns true
+// when the event was theirs.
+const webhookHandlers = [];
+export const onPaystackEvent = (fn) => webhookHandlers.push(fn);
+
 // ------------------------------------------------------------------ routes
 
 export const billingRouter = express.Router();
@@ -159,6 +164,7 @@ billingRouter.post(
     logEvent(event, companyId, data);
 
     try {
+      for (const h of webhookHandlers) if (await h(event, data)) return res.json({ ok: true });
       if (event === 'charge.success' && companyId) {
         if (data.metadata?.company_id) {
           await activateFromTransaction(companyId, data); // first payment (if the browser didn't confirm it already)
@@ -306,7 +312,8 @@ billingRouter.put('/admin/prices', requirePlatformAdmin, (req, res) => {
   const upd = db.prepare('UPDATE plan_prices SET amount = ?, paystack_plan_code = NULL WHERE plan = ? AND currency = ? AND interval = ? AND amount != ?');
   for (const r of rows) {
     const amount = Math.round(Number(r.amount) * 100) / 100;
-    if (!PAID.includes(r.plan) || !CURRENCIES.includes(r.currency) || !INTERVALS.includes(r.interval) || !(amount > 0)) throw new HttpError(400, 'Every price must be more than 0.');
+    const ok = PAID.includes(r.plan) || (r.plan === 'pm_service' && r.interval === 'monthly');
+    if (!ok || !CURRENCIES.includes(r.currency) || !INTERVALS.includes(r.interval) || !(amount > 0)) throw new HttpError(400, 'Every price must be more than 0.');
     upd.run(amount, r.plan, r.currency, r.interval, amount); // a new Paystack plan is created at the next checkout; existing subscribers keep their price
   }
   res.json({ prices: priceList() });

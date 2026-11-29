@@ -78,6 +78,32 @@ CREATE TABLE IF NOT EXISTS photos (
   caption TEXT
 );
 
+-- Remote project management team (Business add-on): one row per request; 'active' grants the platform
+-- company's team access to that project until current_period_end.
+CREATE TABLE IF NOT EXISTS pm_services (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  company_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested',  -- requested | approved | active | cancelled | ended | declined
+  notes TEXT,
+  contact_phone TEXT,
+  requested_by TEXT,
+  requested_by_email TEXT,
+  requested_at TEXT DEFAULT (datetime('now')),
+  decided_at TEXT,
+  admin_message TEXT,
+  currency TEXT,
+  paystack_plan_code TEXT,
+  paystack_subscription_code TEXT,
+  paystack_email_token TEXT,
+  paystack_customer_code TEXT,
+  subscription_status TEXT,
+  current_period_end TEXT,
+  activated_at TEXT,
+  cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pm_services_project ON pm_services(project_id);
+
 CREATE INDEX IF NOT EXISTS idx_act_project ON activities(project_id);
 CREATE INDEX IF NOT EXISTS idx_rep_project ON reports(project_id, report_date);
 CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);

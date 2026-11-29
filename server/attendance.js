@@ -3,7 +3,7 @@ import express from 'express';
 import { planOf } from './plans.js';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { companyProject } from './auth.js';
+import { brandingForProject, companyProject, projectScope } from './auth.js';
 import { notifyRegisterSubmitted } from './notifications.js';
 import { dayRegisterData, periodRegisterData, renderDayRegisterPdf, renderPeriodRegisterPdf } from './attendancePdf.js';
 
@@ -57,8 +57,8 @@ const clean = (v, max = 120) => (v == null ? null : String(v).trim().slice(0, ma
 
 function workerFor(req, wid) {
   const w = db
-    .prepare('SELECT w.* FROM workers w JOIN projects p ON p.id = w.project_id WHERE w.id = ? AND p.company_id = ?')
-    .get(wid, req.company.id);
+    .prepare(`SELECT w.* FROM workers w JOIN projects p ON p.id = w.project_id WHERE w.id = ? AND ${projectScope(req).sql}`)
+    .get(wid, ...projectScope(req).params);
   if (!w) throw new HttpError(404, 'Worker not found');
   return { ...w };
 }
@@ -309,7 +309,7 @@ attendanceRouter.get('/projects/:id/attendance/:date/pdf', (req, res) => {
   if (!data) throw new HttpError(404, 'No register was taken on this day.');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${fileSafe(p)}_Attendance_${date}.pdf"`);
-  renderDayRegisterPdf({ project: p, data, branding: brandingFor(req) }, res);
+  renderDayRegisterPdf({ project: p, data, branding: brandingForProject(p) }, res);
 });
 
 /** Landscape sheet: workers down the side, dates across (max 31 days). */
@@ -323,5 +323,5 @@ attendanceRouter.get('/projects/:id/attendance-pdf', (req, res) => {
   const data = periodRegisterData(p.id, from, to);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${fileSafe(p)}_Attendance_${from}_to_${to}.pdf"`);
-  renderPeriodRegisterPdf({ project: p, from, to, data, branding: brandingFor(req) }, res);
+  renderPeriodRegisterPdf({ project: p, from, to, data, branding: brandingForProject(p) }, res);
 });

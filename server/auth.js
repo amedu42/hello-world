@@ -1,7 +1,8 @@
 // Companies, users, sessions and access control.
 import express from 'express';
 import crypto from 'node:crypto';
-import { db, tx } from './db.js';
+import path from 'node:path';
+import { db, tx, UPLOAD_DIR } from './db.js';
 import { EventEmitter } from 'node:events';
 import { appUrl, mailEnabled, resetEmail, sendMail, verifyEmail, welcomeEmail } from './mail.js';
 import { PLANS, TRIAL_DAYS, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
@@ -90,7 +91,7 @@ export function hashPassword(pw) {
   return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
 }
 
-function verifyPassword(pw, stored) {
+export function verifyPassword(pw, stored) {
   const [alg, salt, key] = String(stored).split('$');
   if (alg !== 'scrypt' || !salt || !key) return false;
   const expected = Buffer.from(key, 'base64');
@@ -190,6 +191,8 @@ export function loadSession(req, _res, next) {
       req.user = { ...row };
       req.company = { id: row.company_id, name: row.company_name, logo_filename: row.logo_filename, primary_color: row.primary_color };
       req.sessionHash = row.token_hash;
+      // The platform owner's team also works on customers' projects that have an active PM team service.
+      req.managedProjectIds = row.company_id === platformCompanyId() ? activeManagedProjectIds() : [];
     }
   }
   next();
@@ -231,24 +234,62 @@ const requirePlatformAdmin = (req, _res, next) => (isPlatformAdmin(req.user) ? n
 
 // ------------------------------------------------------------------ access checks used by the API
 
+/** The platform owner's company (the one PLATFORM_ADMIN_EMAIL belongs to), or null. */
+export function platformCompanyId() {
+  if (!PLATFORM_ADMIN_EMAIL) return null;
+  return db.prepare('SELECT company_id FROM users WHERE email = ?').get(PLATFORM_ADMIN_EMAIL)?.company_id ?? null;
+}
+
+/** Projects whose remote PM team service is running (paid period not over, with 3 days' grace). */
+export function activeManagedProjectIds() {
+  const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
+  return db
+    .prepare("SELECT DISTINCT project_id FROM pm_services WHERE status IN ('active', 'cancelled') AND current_period_end IS NOT NULL AND current_period_end > ?")
+    .all(cutoff)
+    .map((r) => r.project_id);
+}
+
+/**
+ * SQL condition (and its parameters) for "a project this request may work on": its company's own projects,
+ * plus, for the platform team, projects it manages. `alias` is the projects table alias in the query.
+ */
+export function projectScope(req, alias = 'p') {
+  return {
+    sql: `(${alias}.company_id = ? OR ${alias}.id IN (SELECT value FROM json_each(?)))`,
+    params: [req.company.id, JSON.stringify(req.managedProjectIds || [])],
+  };
+}
+
 export function companyProject(req, projectId) {
-  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND company_id = ?').get(projectId, req.company.id);
+  const sc = projectScope(req, 'p');
+  const p = db.prepare(`SELECT p.* FROM projects p WHERE p.id = ? AND ${sc.sql}`).get(projectId, ...sc.params);
   if (!p) throw new AuthError(404, 'Project not found');
   return { ...p };
 }
 
+/** Branding for a project's PDFs: always the company that owns the project (also when the PM team makes them). */
+export function brandingForProject(project) {
+  const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(project.company_id) || {};
+  return {
+    name: c.name,
+    color: c.primary_color,
+    logoPath: c.logo_filename ? path.join(UPLOAD_DIR, c.logo_filename) : null,
+    white_label: Boolean(c.id && planOf(c.id).features.white_label), // no "Made with Proj4D" footer
+  };
+}
+
 export function assertActivityAccess(req, activityId) {
   const a = db
-    .prepare('SELECT a.* FROM activities a JOIN projects p ON p.id = a.project_id WHERE a.id = ? AND p.company_id = ?')
-    .get(activityId, req.company.id);
+    .prepare(`SELECT a.* FROM activities a JOIN projects p ON p.id = a.project_id WHERE a.id = ? AND ${projectScope(req).sql}`)
+    .get(activityId, ...projectScope(req).params);
   if (!a) throw new AuthError(404, 'Activity not found');
   return { ...a };
 }
 
 export function assertReportAccess(req, reportId) {
   const r = db
-    .prepare('SELECT r.id FROM reports r JOIN projects p ON p.id = r.project_id WHERE r.id = ? AND p.company_id = ?')
-    .get(reportId, req.company.id);
+    .prepare(`SELECT r.id FROM reports r JOIN projects p ON p.id = r.project_id WHERE r.id = ? AND ${projectScope(req).sql}`)
+    .get(reportId, ...projectScope(req).params);
   if (!r) throw new AuthError(404, 'Report not found');
 }
 
@@ -256,9 +297,9 @@ export function photoForCompany(req, filename) {
   return db
     .prepare(
       `SELECT ph.* FROM photos ph JOIN reports r ON r.id = ph.report_id JOIN projects p ON p.id = r.project_id
-       WHERE ph.filename = ? AND p.company_id = ?`
+       WHERE ph.filename = ? AND ${projectScope(req).sql}`
     )
-    .get(filename, req.company.id);
+    .get(filename, ...projectScope(req).params);
 }
 
 // ------------------------------------------------------------------ routes

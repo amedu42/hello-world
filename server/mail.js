@@ -144,3 +144,111 @@ ${adminLink ? `Platform admin: ${adminLink}` : ''}`;
   ${adminLink ? `<p style="margin-bottom:0">${button(adminLink, 'Open platform admin')}</p>` : ''}`, 'You get this because you are the Proj4D platform admin.');
   return { subject: `New Proj4D signup: ${company}`, text, html };
 }
+
+// ------------------------------------------------------------------ client portal emails
+
+export function clientInviteEmail({ clientName, company, project, link, days, existing }) {
+  const subject = `${company} invited you to follow ${project} on Proj4D`;
+  const intro = `${company} has given you access to the client portal for ${project}, where you can follow progress against the programme, milestones and published progress reports.`;
+  const action = existing ? 'Open the portal' : 'Set up your access';
+  const text = `Hi ${clientName},
+
+${intro}
+
+${existing ? 'Log in with your existing Proj4D client account:' : `Choose a password to get started (this link works for ${days} days):`}
+${link}
+
+If you weren't expecting this, you can ignore this email.
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(clientName)},</p>
+  <p>${esc(intro)}</p>
+  <p style="margin:24px 0">${button(link, action)}</p>
+  ${existing ? '' : `<p style="color:#687384;font-size:13px">The link works for ${days} days. Or copy it into your browser:<br><span style="word-break:break-all">${esc(link)}</span></p>`}
+  <p style="color:#687384;font-size:13px">If you weren't expecting this, you can ignore this email.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject, text, html };
+}
+
+export function clientResetEmail({ clientName, link, minutes }) {
+  const text = `Hi ${clientName},
+
+Use this link within ${minutes} minutes to choose a new password for your Proj4D client portal:
+
+${link}
+
+If you didn't ask for this, you can ignore this email.`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(clientName)},</p>
+  <p>Use the button below within ${minutes} minutes to choose a new password for your Proj4D client portal.</p>
+  <p style="margin:24px 0">${button(link, 'Choose a new password')}</p>
+  <p style="color:#687384;font-size:13px">If you didn't ask for this, you can ignore this email.</p>`);
+  return { subject: 'Reset your Proj4D client portal password', text, html };
+}
+
+export function clientReportEmail({ clientName, company, project, typeName, title, period, link }) {
+  const text = `Hi ${clientName},
+
+${company} has published a new ${typeName} for ${project}: ${title} (${period}).
+
+Read it in the client portal: ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(clientName)},</p>
+  <p><b>${esc(company)}</b> has published a new <b>${esc(typeName)}</b> for <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(title)}</b><br><span style="color:#687384">${esc(period)}</span></div>
+  <p style="margin:22px 0">${button(link, 'Read the report')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `New ${typeName} for ${project}`, text, html };
+}
+
+// ------------------------------------------------------------------ remote PM team service
+
+export function pmRequestAlertEmail({ company, project, requester, email, phone, notes, adminLink }) {
+  const text = `New PM team request
+
+Company: ${company}
+Project: ${project}
+Requested by: ${requester} (${email})${phone ? `\nPhone: ${phone}` : ''}
+${notes ? `\nNotes:\n${notes}\n` : ''}
+Review it in Platform admin: ${adminLink}`;
+  const row = (k, v) => `<tr><td style="padding:4px 12px 4px 0;color:#687384;vertical-align:top">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`;
+  const html = layout(`<p style="margin-top:0;font-size:18px;font-weight:800">New PM team request</p>
+  <table style="border-collapse:collapse;font-size:15px">${row('Company', company)}${row('Project', project)}${row('Requested by', `${requester} (${email})`)}${phone ? row('Phone', phone) : ''}</table>
+  ${notes ? `<div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0;white-space:pre-wrap">${esc(notes)}</div>` : ''}
+  ${adminLink ? `<p>${button(adminLink, 'Review in Platform admin')}</p>` : ''}`, 'You get this because you are the Proj4D platform admin.');
+  return { subject: `PM team request: ${project} (${company})`, text, html };
+}
+
+export function pmDecisionEmail({ name, project, approved, message, price, link }) {
+  const subject = approved ? `Your PM team request for ${project} is approved` : `About your PM team request for ${project}`;
+  const lead = approved
+    ? `Good news: our project management team is ready to take on ${project}. Start the service by paying the first month (${price}). The team gets access to this project as soon as payment goes through.`
+    : `Thank you for your interest in our project management team for ${project}. We're not able to take it on at the moment.`;
+  const text = `Hi ${name},
+
+${lead}
+${message ? `\n${message}\n` : ''}
+${link}
+
+– The Proj4D team`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(lead)}</p>
+  ${message ? `<div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0;white-space:pre-wrap">${esc(message)}</div>` : ''}
+  <p style="margin:22px 0">${button(link, approved ? 'Start the service' : 'Open Proj4D')}</p>
+  <p style="margin-bottom:0">– The Proj4D team</p>`);
+  return { subject, text, html };
+}
+
+export function pmActivatedEmail({ name, project, renews, link }) {
+  const text = `Hi ${name},
+
+Payment received: our project management team is now working on ${project}. The service renews monthly${renews ? ` (next on ${renews})` : ''}; you can cancel any time from the project's PM team page.
+
+${link}
+
+– The Proj4D team`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>Payment received.</b> Our project management team is now working on <b>${esc(project)}</b> and will be in touch to agree the first steps.</p>
+  <p style="color:#44505f">The service renews monthly${renews ? ` (next on ${esc(renews)})` : ''}. You can cancel any time from the project's PM team page.</p>
+  <p style="margin:22px 0">${button(link, 'Open the project')}</p>
+  <p style="margin-bottom:0">– The Proj4D team</p>`);
+  return { subject: `Our PM team is now on ${project}`, text, html };
+}

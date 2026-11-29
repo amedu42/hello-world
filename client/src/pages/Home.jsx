@@ -54,7 +54,7 @@ export default function Home() {
           <Link key={p.id} to={`/projects/${p.id}`} className="card project-card">
             <div className="project-card-top">
               <div>
-                {p.code && <div className="eyebrow">{p.code}</div>}
+                {p.managed_for ? <div className="eyebrow managed-tag">Managed for {p.managed_for}</div> : p.code && <div className="eyebrow">{p.code}</div>}
                 <h3>{p.name}</h3>
                 <div className="muted small">{[p.client, p.location].filter(Boolean).join(' · ') || ' '}</div>
               </div>
