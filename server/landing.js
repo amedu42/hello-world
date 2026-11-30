@@ -52,7 +52,7 @@ const FEATURES = [
   ['materials', 'Materials register', 'Deliveries, usage and wastage, live stock on hand, low-stock alerts and usage by activity.'],
   ['pdf', 'Branded PDF reports', 'Every report in your logo and colours. On higher plans, your brand only, with no Proj4D footer.'],
   ['bell', 'Reminders and alerts', 'Push notifications for the register, the daily report, high-severity issues, low stock and slippage.'],
-  ['team', 'Company accounts', 'Admins and members, private to your company, with everyone working from the same live data.'],
+  ['team', 'Teams across companies', 'Admins and members per company. Consultants and subcontractors use one login with every company they work for.'],
   ['portal', 'Client portal', 'Clients follow their project in your branding: progress, milestones, reports and photos. Nothing else.'],
   ['pm', 'Remote PM team', 'On the Business plan, add our experienced project managers to run a project with your site team.'],
   ['phone', 'Install on any device', 'Android, iPhone and desktop, straight from the browser, with reminders as notifications.'],
@@ -76,6 +76,7 @@ const FAQ = [
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
   ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients and stakeholders to a project’s client portal. They log in to see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. You choose whether to also share daily reports, site issues, attendance or materials.'],
   ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
+  ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
 ];
@@ -208,6 +209,10 @@ h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; margin: 0 0 14px; l
 .portal-media { position: relative; width: 100%; padding: 0 0 36px 0; }
 .portal-media .card-shot { width: 86%; }
 .phone-float { position: absolute; right: 0; bottom: 0; width: 30%; max-width: 190px; }
+.teams-media { position: relative; width: 100%; padding-bottom: 30%; }
+.teams-media .teams-phone { position: absolute; left: 8%; bottom: 0; width: 17%; max-width: none; border-width: 5px; border-radius: 18px; }
+.teams-media .teams-phone img { border-radius: 13px; }
+.teams-switch { position: absolute; right: 4%; bottom: 0; width: 36%; }
 /* remote PM team band */
 .pm-band { background: linear-gradient(170deg, var(--navy-2), var(--navy)); color: #fff; }
 .pm-band .lead { color: #d5deea; }
@@ -570,6 +575,32 @@ ${navHtml(app)}
       <div class="show-media stackv">
         <div class="card-shot"><img src="/home/attendance-panel.webp" width="1200" height="302" alt="Attendance panel with a 14-day attendance chart" loading="lazy" /></div>
         <div class="card-shot"><img src="/home/materials-panel.webp" width="1200" height="242" alt="Materials panel showing deliveries, usage and low stock" loading="lazy" /></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="tinted" id="teams">
+  <div class="wrap">
+    <div class="showcase">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('team')} Teams across companies</span>
+        <h3>One login for people who work with several companies</h3>
+        <p>Quantity surveyors, consultants and subcontractors often work with more than one contractor. In Proj4D they keep a single account and join each company’s team by invitation.</p>
+        ${ticks([
+          'Invite anyone by email; people who already use Proj4D join once they accept',
+          'Switch between companies from the menu in one tap',
+          'A role in each company: admin in one, member in another',
+          'Each company’s projects stay private to its own team',
+          'Each company’s plan counts only its own members',
+        ])}
+      </div>
+      <div class="show-media">
+        <div class="teams-media">
+          <div class="card-shot"><img src="/home/team-invite.webp" width="1400" height="635" alt="Team page with an invitation waiting for someone who already uses Proj4D to accept" loading="lazy" /></div>
+          <div class="phone-solo teams-phone"><img src="/home/phone-invite.webp" width="600" height="1022" alt="Accepting an invitation to join another company on a phone" loading="lazy" /></div>
+          <div class="card-shot teams-switch"><img src="/home/company-switcher.webp" width="560" height="510" alt="Switching company from the user menu" loading="lazy" /></div>
+        </div>
       </div>
     </div>
   </div>
