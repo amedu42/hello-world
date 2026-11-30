@@ -257,17 +257,6 @@ export function AccountPage() {
         save={(name) => api.put('/api/auth/profile', { name })}
         onSaved={reload}
       />
-      {me.user.role === 'admin' && (
-        <NameForm
-          title="Company name"
-          label="Company name"
-          hint="Shown to your team, on your reports and in the client portal."
-          initial={me.company.name}
-          autoComplete="organization"
-          save={(name) => api.put('/api/company', { name })}
-          onSaved={reload}
-        />
-      )}
       <section className="card">
         <h2>Change password</h2>
         <form onSubmit={submit} className="stack">
@@ -282,7 +271,7 @@ export function AccountPage() {
   );
 }
 
-/** A one-field form for a name, with its own saved / error message. */
+/** The person's own name, with its own saved / error message. */
 function NameForm({ title, label, hint, initial, autoComplete, save, onSaved }) {
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
