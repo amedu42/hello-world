@@ -31,7 +31,7 @@ export function TeamPage() {
     setError(null);
     try {
       await fn();
-      setNotice(msg);
+      if (msg) setNotice(msg);
       load();
     } catch (e) {
       setError(e.message);
@@ -49,7 +49,7 @@ export function TeamPage() {
         {isAdmin && <button className="btn primary" onClick={() => setModal({ type: 'add' })}>+ Add person</button>}
       </div>
       <ErrorNote error={error} onClose={() => setError(null)} />
-      {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
+      {notice && <div className="note success stack-note"><span className="break">{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       {data?.billing && <SeatNote billing={data.billing} users={data.users} isAdmin={isAdmin} />}
       {!data ? <Spinner label="Loading…" /> : (
         <section className="card">
@@ -59,7 +59,7 @@ export function TeamPage() {
               <tbody>
                 {data.users.map((u) => (
                   <tr key={u.id}>
-                    <td className="cell-title"><b>{u.name}</b>{u.id === data.me && <span className="badge sm">you</span>}{u.must_change_password && <span className="badge sm">temporary password</span>}{u.paused && <span className="badge sm warn-badge" title="Over the plan's member limit: can't log in until the plan is upgraded">paused</span>}</td>
+                    <td className="cell-title"><b>{u.name}</b>{u.id === data.me && <span className="badge sm">you</span>}{u.must_change_password && <span className="badge sm">temporary password</span>}{!u.last_login && !u.must_change_password && <span className="badge sm">invited</span>}{u.paused && <span className="badge sm warn-badge" title="Over the plan's member limit: can't log in until the plan is upgraded">paused</span>}</td>
                     <td data-label="Email" className="break">{u.email}</td>
                     <td data-label="Role">
                       {isAdmin && u.id !== data.me ? (
@@ -74,7 +74,11 @@ export function TeamPage() {
                       <td className="nowrap right">
                         {u.id !== data.me && (
                           <>
-                            <button className="btn ghost sm" onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>{' '}
+                            {!u.last_login && !u.must_change_password ? (
+                              <button className="btn ghost sm" onClick={() => act(async () => setNotice(inviteResult(await api.post(`/api/auth/team/${u.id}/invite`), u.email)), null)}>Resend invite</button>
+                            ) : (
+                              <button className="btn ghost sm" onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>
+                            )}{' '}
                             <button className="btn ghost sm danger-text" onClick={() => confirm(`Remove ${u.name}? They will no longer be able to log in.`) && act(() => api.del(`/api/auth/team/${u.id}`), `${u.name} was removed.`)}>Remove</button>
                           </>
                         )}
@@ -94,8 +98,15 @@ export function TeamPage() {
   );
 }
 
+/** What to tell the admin after an invitation: emailed, or the link to pass on when email isn't available. */
+const inviteResult = (res, who) =>
+  res.emailed
+    ? `We've emailed ${who} a link to set their password and log in. It works for 7 days.`
+    : `Email couldn't be sent, so share this link with ${who} yourself (it works for 7 days): ${res.invite_link}`;
+
 function AddPersonModal({ onClose, onDone }) {
   const [f, setF] = useState({ name: '', email: '', role: 'member', password: genPassword() });
+  const [manual, setManual] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -104,15 +115,19 @@ function AddPersonModal({ onClose, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/auth/team', f);
-      onDone(`${f.name} was added. Send them the login link, their email and the temporary password: ${f.password}. They'll be asked to change it.`);
+      const res = await api.post('/api/auth/team', manual ? f : { ...f, password: undefined });
+      onDone(
+        manual
+          ? `${f.name} was added. Send them the login link, their email and the temporary password: ${f.password}. They'll be asked to change it.`
+          : `${f.name} was added. ${inviteResult(res, f.email)}`
+      );
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
   };
   return (
-    <Modal title="Add person" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" form="add-person" disabled={busy}>{busy ? 'Adding…' : 'Add person'}</button></>}>
+    <Modal title="Add person" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" form="add-person" disabled={busy}>{busy ? 'Adding…' : manual ? 'Add person' : 'Add and send invitation'}</button></>}>
       <form id="add-person" onSubmit={submit} className="stack">
         <ErrorNote error={error} />
         <Field label="Name"><input value={f.name} onChange={set('name')} required autoFocus /></Field>
@@ -123,7 +138,14 @@ function AddPersonModal({ onClose, onDone }) {
             <option value="admin">Admin – also manages the team</option>
           </select>
         </Field>
-        <Field label="Temporary password" hint="Give this to them; they must change it when they first log in."><input value={f.password} onChange={set('password')} required minLength={8} /></Field>
+        {!manual && <p className="muted small">They'll get an email with a link to set their own password and log in.</p>}
+        <label className="check">
+          <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />
+          <span>Don't email them: I'll give them a temporary password myself</span>
+        </label>
+        {manual && (
+          <Field label="Temporary password" hint="Give this to them; they must change it when they first log in."><input value={f.password} onChange={set('password')} required minLength={8} /></Field>
+        )}
       </form>
     </Modal>
   );
@@ -132,6 +154,17 @@ function AddPersonModal({ onClose, onDone }) {
 function ResetModal({ user, onClose, onDone }) {
   const [password, setPassword] = useState(genPassword());
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const emailLink = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post(`/api/auth/team/${user.id}/invite`);
+      onDone(inviteResult(res, user.email));
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
   const submit = async () => {
     try {
       await api.put(`/api/auth/team/${user.id}`, { password });
@@ -141,9 +174,14 @@ function ResetModal({ user, onClose, onDone }) {
     }
   };
   return (
-    <Modal title={`Reset password for ${user.name}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" onClick={submit}>Set temporary password</button></>}>
+    <Modal title={`Reset password for ${user.name}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn ghost" onClick={submit}>Set temporary password</button></>}>
       <ErrorNote error={error} />
-      <Field label="Temporary password"><input value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
+      <div className="stack">
+        <p>Email {user.name} a link to choose a new password (recommended):</p>
+        <button className="btn primary" onClick={emailLink} disabled={busy}>{busy ? 'Sending…' : `Email a link to ${user.email}`}</button>
+        <p className="muted small">Or set a temporary password and give it to them yourself:</p>
+        <Field label="Temporary password"><input value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
+      </div>
     </Modal>
   );
 }
