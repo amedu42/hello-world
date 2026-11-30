@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { EventEmitter } from 'node:events';
-import { appUrl, mailEnabled, resetEmail, sendMail, verifyEmail, welcomeEmail } from './mail.js';
+import { appUrl, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
 import { PLANS, TRIAL_DAYS, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
 
 // ------------------------------------------------------------------ schema
@@ -506,15 +506,28 @@ authRouter.post(
 const RESET_MINUTES = 60;
 
 /** Creates a single-use reset link for a user (replacing any earlier one). */
-function createResetLink(req, userId) {
-  const base = appUrl(req);
-  if (!base) throw new AuthError(500, 'APP_URL is not configured on the server.');
+function createResetLink(req, userId, { minutes = RESET_MINUTES, invite = false } = {}) {
+  const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
   const token = crypto.randomBytes(32).toString('base64url');
   db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(userId);
   db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)').run(
-    sha256(token), userId, new Date(Date.now() + RESET_MINUTES * 60000).toISOString()
+    sha256(token), userId, new Date(Date.now() + minutes * 60000).toISOString()
   );
-  return `${base}/reset-password?token=${token}`;
+  return `${base}/reset-password?token=${token}${invite ? '&invite=1' : ''}`;
+}
+
+const INVITE_DAYS = 7;
+
+/** Emails a new team member a link to set their password. Returns { emailed, link }. */
+async function sendTeamInvite(req, user) {
+  const link = createResetLink(req, user.id, { minutes: INVITE_DAYS * 24 * 60, invite: true });
+  let emailed = false;
+  try {
+    emailed = await sendMail({ to: user.email, ...teamInviteEmail({ name: user.name, company: req.company.name, inviter: req.user.name, link, days: INVITE_DAYS }) });
+  } catch (e) {
+    console.error('Team invitation email failed:', e.message);
+  }
+  return { emailed, link };
 }
 
 authRouter.post(
@@ -594,14 +607,16 @@ authRouter.post(
   '/team',
   requireUser,
   requireAdmin,
-  wrap((req, res) => {
+  wrap(async (req, res) => {
     const b = req.body || {};
     const name = String(b.name || '').trim();
     const email = String(b.email || '').trim().toLowerCase();
     const role = b.role === 'admin' ? 'admin' : 'member';
     if (!name) throw new AuthError(400, 'Enter a name.');
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
-    checkPassword(b.password);
+    // Normally the person gets an email to set their own password; an admin can still set a temporary one instead.
+    const manual = typeof b.password === 'string' && b.password.length > 0;
+    if (manual) checkPassword(b.password);
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'A user with this email already exists.');
     const plan = planOf(req.company.id);
     const count = db.prepare('SELECT COUNT(*) n FROM users WHERE company_id = ?').get(req.company.id).n;
@@ -609,10 +624,25 @@ authRouter.post(
       throw new AuthError(402, `Your ${plan.name} plan allows up to ${plan.members} members. Upgrade your plan to add more.`);
     }
     // People added by their company admin are vouched for, so they don't need to confirm their email.
-    db.prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,1,datetime('now'))").run(
-      req.company.id, name, email, hashPassword(b.password), role
-    );
-    res.status(201).json({ ok: true });
+    const uid = db
+      .prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))")
+      .run(req.company.id, name, email, hashPassword(manual ? b.password : crypto.randomBytes(24).toString('base64url')), role, manual ? 1 : 0).lastInsertRowid;
+    if (manual) return res.status(201).json({ ok: true, emailed: false });
+    const { emailed, link } = await sendTeamInvite(req, { id: uid, name, email });
+    res.status(201).json({ ok: true, emailed, invite_link: emailed ? null : link });
+  })
+);
+
+// Email someone a fresh link to set their password (a new invitation, or a reset by their admin).
+authRouter.post(
+  '/team/:uid/invite',
+  requireUser,
+  requireAdmin,
+  wrap(async (req, res) => {
+    const u = teamMember(req, req.params.uid);
+    rateLimit(`team-invite:${u.id}`, 5, 60 * 60000);
+    const { emailed, link } = await sendTeamInvite(req, u);
+    res.json({ ok: true, emailed, invite_link: emailed ? null : link, email: u.email });
   })
 );
 

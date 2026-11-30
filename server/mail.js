@@ -252,3 +252,27 @@ ${link}
   <p style="margin-bottom:0">– The Proj4D team</p>`);
   return { subject: `Our PM team is now on ${project}`, text, html };
 }
+
+// ------------------------------------------------------------------ team invitations
+
+export function teamInviteEmail({ name, company, inviter, link, days }) {
+  const text = `Hi ${name},
+
+${inviter} has added you to ${company} on Proj4D, where the team tracks project progress, daily site reports and registers.
+
+Set your password to get started (this link works for ${days} days):
+${link}
+
+After that, log in any time with this email address. On your phone you can install Proj4D as an app from the browser.
+
+If you weren't expecting this, you can ignore this email.
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(inviter)}</b> has added you to <b>${esc(company)}</b> on Proj4D, where the team tracks project progress, daily site reports and registers.</p>
+  <p style="margin:24px 0">${button(link, 'Set your password')}</p>
+  <p style="color:#44505f">After that, log in any time with this email address. On your phone you can install Proj4D as an app straight from the browser.</p>
+  <p style="color:#687384;font-size:13px">The link works for ${days} days. Or copy it into your browser:<br><span style="word-break:break-all">${esc(link)}</span></p>
+  <p style="color:#687384;font-size:13px">If you weren't expecting this, you can ignore this email.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${inviter} invited you to join ${company} on Proj4D`, text, html };
+}

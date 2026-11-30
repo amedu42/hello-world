@@ -158,12 +158,16 @@ export function ResetPasswordPage({ onDone }) {
     }
   };
   return (
-    <AuthShell title="Choose a new password" footer={<Link to="/forgot-password">Request a new link</Link>}>
+    <AuthShell
+      title={params.get('invite') ? 'Welcome to Proj4D' : 'Choose a new password'}
+      sub={params.get('invite') ? 'Choose a password to join your team. You’ll use it with your email address to log in.' : undefined}
+      footer={<Link to="/forgot-password">Request a new link</Link>}
+    >
       <form onSubmit={submit} className="stack">
         <ErrorNote error={error} />
         <Field label="New password" hint="At least 8 characters."><input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF((x) => ({ ...x, password: e.target.value }))} required minLength={8} autoFocus /></Field>
         <Field label="Confirm new password"><input type="password" autoComplete="new-password" value={f.confirm} onChange={(e) => setF((x) => ({ ...x, confirm: e.target.value }))} required /></Field>
-        <button className="btn primary lg" disabled={busy || !token}>{busy ? 'Saving…' : 'Save password and log in'}</button>
+        <button className="btn primary lg" disabled={busy || !token}>{busy ? 'Saving…' : params.get('invite') ? 'Set password and open Proj4D' : 'Save password and log in'}</button>
       </form>
     </AuthShell>
   );
