@@ -70,6 +70,14 @@ export function TermsPage() {
           <ul>
             <li>The person who signs up becomes the company admin and confirms they are authorised to accept these terms for the company.</li>
             <li>Company admins decide who in the company has access and are responsible for their users' activity.</li>
+            <li>
+              One person can belong to more than one company with a single login. A company can invite someone who already has an account; they join only once
+              they accept, and that company's admin can remove them at any time without affecting their other companies.
+            </li>
+            <li>
+              Inside each company, a person acts for that company: what they enter there is that company's Customer Data, and that company's admins are responsible
+              for their activity there.
+            </li>
             <li>Keep passwords confidential and tell us promptly at <Mail d={d} /> if you suspect unauthorised access.</li>
             <li>You must provide accurate information and be at least 18 years old.</li>
           </ul>
@@ -85,6 +93,7 @@ export function TermsPage() {
           <p>You must not:</p>
           <ul>
             <li>try to access another company's data or bypass security or usage limits;</li>
+            <li>use access you have through one company to pass its data to another company without the first company's permission;</li>
             <li>upload malware, or content that is unlawful or infringes someone else's rights;</li>
             <li>use the service to send spam or to harm the service or other customers;</li>
             <li>resell or provide the service to third parties unless we agree in writing.</li>
@@ -165,7 +174,12 @@ export function PrivacyPage() {
 
           <h2>1. What we collect</h2>
           <ul>
-            <li><b>Account details:</b> your name, work email, company name, role, and a securely hashed version of your password (we never store the password itself).</li>
+            <li><b>Account details:</b> your name, work email, the companies you belong to and your role in each, and a securely hashed version of your password (we never store the password itself).</li>
+            <li>
+              <b>Company memberships:</b> when a company invites someone who already has an account, we record the invitation (who sent it, when and with which
+              role) and whether it was accepted. Each company sees your name, email, role and last login on its own team. It is not told which other companies you
+              belong to; it may only see that you have an account elsewhere, for example when choosing how to reset your password.
+            </li>
             <li>
               <b>Project content your company enters:</b> projects, uploaded programmes (read to create the activity list; the uploaded file itself is not kept), documents uploaded to the
               AI programme generator (drawings, bills of quantities and similar, kept with the project until you remove them or delete the project), daily
@@ -219,7 +233,8 @@ export function PrivacyPage() {
           <h2>5. How long we keep it</h2>
           <p>
             We keep account and project data while your company's account is active. When an account is closed, we delete its data within 30 days (backups are
-            overwritten on their normal cycle). A company admin can remove a user's access at any time.
+            overwritten on their normal cycle). A company admin can remove a user from their company at any time. If that person belongs to no other company and has
+            no open invitations, their account is deleted; otherwise it stays for their other companies.
           </p>
 
           <h2>6. Security</h2>
@@ -230,8 +245,8 @@ export function PrivacyPage() {
 
           <h2>7. Your rights</h2>
           <p>
-            Depending on where you live, you may have the right to access, correct, export or delete your personal data, or to object to some processing. Your company
-            admin can correct or remove users directly. For anything else, email <Mail d={d} />. If your request concerns your employer's project data, we may refer
+            Depending on where you live, you may have the right to access, correct, export or delete your personal data, or to object to some processing. Each company's
+            admin can correct or remove the users on their team directly. For anything else, email <Mail d={d} />. If your request concerns your employer's project data, we may refer
             it to them. You may also complain to your local data protection authority.
           </p>
 

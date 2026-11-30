@@ -543,6 +543,15 @@ authRouter.post(
   })
 );
 
+// Change your own display name (it's the same in every company you belong to).
+authRouter.put('/profile', requireUser, (req, res) => {
+  const name = String(req.body?.name || '').trim().replace(/\s+/g, ' ');
+  if (!name) throw new AuthError(400, 'Enter your name.');
+  if (name.length > 120) throw new AuthError(400, 'Your name can be up to 120 characters.');
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+  res.json({ ok: true, name });
+});
+
 // ---------- email verification
 
 const VERIFY_HOURS = 72;
