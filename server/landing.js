@@ -769,7 +769,8 @@ const PRICING_FAQ = [
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade.'],
-  ['What counts as a team member?', 'Anyone in your company who can log in to Proj4D: admins and members. Clients don’t need an account to receive your PDF reports.'],
+  ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
+  ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
   ['What is the daily AI programme limit?', 'The number of work programmes your company can generate with AI each day: 5 on Starter, 20 on Professional and 50 on Business. Editing and downloading a programme doesn’t count.'],
   ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
@@ -827,6 +828,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['Team members', (p) => (p.members == null ? 'Unlimited' : p.members)],
       ['Projects', (p) => (p.projects == null ? 'Unlimited' : p.projects)],
       ['Company accounts with admins and members', () => yes],
+      ['One login across several companies (invite and accept)', () => yes],
     ]],
     ['Site reporting and tracking', [
       ['Daily progress reports with photos', () => yes],
