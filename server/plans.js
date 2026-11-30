@@ -91,7 +91,7 @@ export function migrateBilling() {
   `);
   // The platform owner's own company always has every feature, free of charge.
   const owner = (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
-  if (owner) db.prepare("UPDATE companies SET plan_override = 'business' WHERE plan_override IS NULL AND id IN (SELECT company_id FROM users WHERE email = ?)").run(owner);
+  if (owner) db.prepare("UPDATE companies SET plan_override = 'business' WHERE plan_override IS NULL AND id IN (SELECT m.company_id FROM company_members m JOIN users u ON u.id = m.user_id WHERE u.email = ?)").run(owner);
   // Remote PM team add-on (Business plan), per project per month.
   db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES ('pm_service', 'NGN', 'monthly', 450000), ('pm_service', 'USD', 'monthly', 750)").run();
   const ins = db.prepare('INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?,?,?,?)');
@@ -171,7 +171,7 @@ export const planOf = (companyId) => companyBilling(companyId).plan;
 export function allowedUserIds(companyId) {
   const limit = planOf(companyId).members;
   const ids = db
-    .prepare("SELECT id FROM users WHERE company_id = ? ORDER BY (role = 'admin') DESC, created_at, id")
+    .prepare("SELECT user_id AS id FROM company_members WHERE company_id = ? AND status = 'active' ORDER BY (role = 'admin') DESC, created_at, id")
     .all(companyId)
     .map((r) => r.id);
   return new Set(limit == null ? ids : ids.slice(0, limit));
@@ -179,7 +179,7 @@ export function allowedUserIds(companyId) {
 
 export function usage(companyId) {
   return {
-    members: db.prepare('SELECT COUNT(*) n FROM users WHERE company_id = ?').get(companyId).n,
+    members: db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND status = 'active'").get(companyId).n,
     projects: db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ?').get(companyId).n,
   };
 }

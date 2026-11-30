@@ -19,7 +19,7 @@ import { portalAdminRouter, portalRouter, setDailyReportRenderer } from './porta
 import { pmAdminRouter, pmRouter } from './pmService.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
-import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
+import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -66,6 +66,8 @@ app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no lo
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
 app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireVerified(req, res, next)));
+// Someone whose only companies are pending invitations can't open any company data until they accept one.
+app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireCompany(req, res, next)));
 
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,

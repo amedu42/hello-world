@@ -964,3 +964,11 @@ tr.editing td { vertical-align: middle; }
 .managed-tag { color: var(--good) !important; }
 .managed-note { margin-bottom: 10px; }
 @media (max-width: 860px) { .pm-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Several companies: switcher entries and invitations */
+.menu-list .menu-label { padding: 8px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.menu-list .menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.narrow-page { max-width: 680px; }
+.invite-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; }
+.team-pending td { color: var(--muted); }
+.team-pending-head { margin: 22px 0 2px; }

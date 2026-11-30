@@ -19,6 +19,7 @@ import ProgressReportEditor from './pages/ProgressReportEditor.jsx';
 import ReportForm from './pages/ReportForm.jsx';
 import ReportView from './pages/ReportView.jsx';
 import { AccountPage, AdminPage, TeamPage } from './pages/TeamPages.jsx';
+import { CompanySwitcher, GoPage, InvitationBanner, InvitationsPage, NoCompanyScreen } from './pages/CompanyPages.jsx';
 
 const StatusCtx = createContext({ ai: false, features: {} });
 export const useStatus = () => useContext(StatusCtx);
@@ -87,7 +88,7 @@ export default function App() {
     const afterLogin = async () => {
       await reload();
       const authPaths = ['/login', '/signup', '/forgot-password', '/reset-password'];
-      navigate(authPaths.includes(location.pathname) ? '/' : location.pathname, { replace: true });
+      navigate(authPaths.includes(location.pathname) ? '/' : location.pathname + location.search, { replace: true });
     };
     return (
       <Routes>
@@ -116,6 +117,9 @@ export default function App() {
   if (!me.user.email_verified) {
     return <VerifyEmailGate me={me} onVerified={async () => { await reload(); navigate('/', { replace: true }); }} onLogout={logout} />;
   }
+
+  // Signed in, but no company is open (only invitations waiting, or every company removed them).
+  if (!me.company) return <NoCompanyScreen me={me} reload={reload} onLogout={logout} />;
 
   // A temporary password must be changed before anything else.
   const forcePassword = me.user.must_change_password;
@@ -151,12 +155,14 @@ export default function App() {
                 ▾
               </summary>
               <div className="menu-list" onClick={(e) => e.target.closest('a,button') && e.currentTarget.parentElement.removeAttribute('open')}>
+                <CompanySwitcher me={me} />
                 <Link to="/">Projects</Link>
                 <Link to="/team">Team</Link>
                 {me.user.role === 'admin' && <Link to="/settings">Company settings</Link>}
                 <Link to="/billing">Plan &amp; billing</Link>
                 <Link to="/notifications">Notifications</Link>
                 <Link to="/account">Your account</Link>
+                {me.invitations?.length > 0 && <Link to="/invitations">Invitations ({me.invitations.length})</Link>}
                 {me.platform_admin && <Link to="/admin">Platform admin</Link>}
                 <button onClick={logout}>Log out</button>
               </div>
@@ -164,6 +170,7 @@ export default function App() {
           </div>
         </header>
         <PlanBanner me={me} />
+        {location.pathname !== '/invitations' && <InvitationBanner me={me} />}
         <main className="container">
           {location.pathname === '/terms' ? (
             <TermsPage />
@@ -194,6 +201,8 @@ export default function App() {
               <Route path="/billing" element={<BillingPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/invitations" element={<InvitationsPage me={me} reload={reload} />} />
+              <Route path="/go" element={<GoPage me={me} />} />
               {me.platform_admin && <Route path="/admin" element={<AdminPage />} />}
               <Route path="*" element={<p className="muted">Page not found. <Link to="/">Back to projects</Link></p>} />
             </Routes>
