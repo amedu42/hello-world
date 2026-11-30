@@ -276,3 +276,22 @@ If you weren't expecting this, you can ignore this email.
   <p style="color:#687384;font-size:13px">If you weren't expecting this, you can ignore this email.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `${inviter} invited you to join ${company} on Proj4D`, text, html };
 }
+
+export function companyInviteEmail({ name, company, inviter, link }) {
+  const text = `Hi ${name},
+
+${inviter} has invited you to join ${company} on Proj4D.
+
+Log in with your existing Proj4D account to accept or decline:
+${link}
+
+Once you accept, you can switch between your companies from the menu in the top-right corner.
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(inviter)}</b> has invited you to join <b>${esc(company)}</b> on Proj4D.</p>
+  <p>Log in with your existing Proj4D account to accept or decline the invitation.</p>
+  <p style="margin:24px 0">${button(link, 'View invitation')}</p>
+  <p style="color:#44505f">Once you accept, you can switch between your companies from the menu in the top-right corner.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${inviter} invited you to join ${company} on Proj4D`, text, html };
+}

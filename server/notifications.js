@@ -121,7 +121,9 @@ function once(key) {
 }
 
 /** Sends a notification to every device of a user. Resolves to the number of devices reached. */
-export async function sendToUser(userId, payload, { ttl = 6 * 3600 } = {}) {
+export async function sendToUser(userId, payload, { ttl = 6 * 3600, companyId } = {}) {
+  // People can belong to several companies: the link switches them to the right one before opening the page.
+  if (companyId && payload.url) payload = { ...payload, url: `/go?c=${companyId}&to=${encodeURIComponent(payload.url)}` };
   const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(userId);
   let sent = 0;
   await Promise.all(
@@ -148,8 +150,8 @@ export async function sendToUser(userId, payload, { ttl = 6 * 3600 } = {}) {
 function recipients(companyId, type, excludeUserId) {
   return db
     .prepare(
-      `SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id
-       WHERE u.company_id = ? AND c.status = 'active' AND u.id != ?
+      `SELECT u.* FROM company_members m JOIN users u ON u.id = m.user_id JOIN companies c ON c.id = m.company_id
+       WHERE m.company_id = ? AND m.status = 'active' AND c.status = 'active' AND u.id != ?
          AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)`
     )
     .all(companyId, excludeUserId ?? -1)
@@ -170,7 +172,7 @@ export function notifyRegisterSubmitted({ project, date, summary, byUser }) {
       const names = summary.absentees.slice(0, 3).map((a) => a.name.split(' ')[0] + (a.name.includes(' ') ? ` ${a.name.split(' ').slice(-1)[0][0]}.` : ''));
       const body = `${summary.present} present · ${summary.late} late · ${summary.absent} absent${names.length ? ` (${names.join(', ')}${summary.absentees.length > 3 ? '…' : ''})` : ''} · ${shortDate(date)}, by ${byUser.name}`;
       for (const u of recipients(project.company_id, 'register_submitted', byUser.id)) {
-        await sendToUser(u.id, { title: `Attendance taken – ${projectLabel(project)}`, body, url: `/projects/${project.id}/attendance?date=${date}`, tag: `regsub-${project.id}-${date}` });
+        await sendToUser(u.id, { title: `Attendance taken – ${projectLabel(project)}`, body, url: `/projects/${project.id}/attendance?date=${date}`, tag: `regsub-${project.id}-${date}` }, { companyId: project.company_id });
       }
     })()
   );
@@ -184,7 +186,7 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
         const delta = previousOverall != null ? Math.round((overall - previousOverall) * 10) / 10 : null;
         const body = `${shortDate(report.report_date)} · by ${byUser.name} · overall progress ${overall}%${delta != null ? ` (${delta >= 0 ? '+' : ''}${delta}%)` : ''}`;
         for (const u of recipients(project.company_id, 'report_submitted', byUser.id)) {
-          await sendToUser(u.id, { title: `Daily report filed – ${projectLabel(project)}`, body, url, tag: `report-${report.id}` });
+          await sendToUser(u.id, { title: `Daily report filed – ${projectLabel(project)}`, body, url, tag: `report-${report.id}` }, { companyId: project.company_id });
         }
       }
       // New high-severity issues (on edits, only ones that weren't there before)
@@ -194,7 +196,7 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
       if (fresh.length) {
         const body = fresh.map((i) => `${i.category}: ${i.description}${i.action ? ` – ${i.action}` : ''}`).join('\n');
         for (const u of recipients(project.company_id, 'high_issue', byUser.id)) {
-          await sendToUser(u.id, { title: `⚠ High-severity issue – ${projectLabel(project)}`, body, url, tag: `issue-${report.id}-${fresh.length}`, urgency: 'high' }, { ttl: 24 * 3600 });
+          await sendToUser(u.id, { title: `⚠ High-severity issue – ${projectLabel(project)}`, body, url, tag: `issue-${report.id}-${fresh.length}`, urgency: 'high' }, { ttl: 24 * 3600, companyId: project.company_id });
         }
       }
       // Behind schedule (each person's own threshold; at most once a week per project)
@@ -228,7 +230,7 @@ export function notifyLowStock({ project, material, stock, byUser }) {
           : `${project.name}: ${stock} ${material.unit} left${material.reorder_level != null ? ` (reorder at ${material.reorder_level})` : ''}.`;
       for (const u of recipients(project.company_id, 'low_stock', byUser?.id)) {
         if (!once(`low:${u.id}:${material.id}:${today}`)) continue;
-        await sendToUser(u.id, { title: `Low stock – ${material.name}`, body, url: `/projects/${project.id}/materials`, tag: `low-${material.id}` });
+        await sendToUser(u.id, { title: `Low stock – ${material.name}`, body, url: `/projects/${project.id}/materials`, tag: `low-${material.id}` }, { companyId: project.company_id });
       }
     })()
   );
@@ -268,8 +270,8 @@ export async function runReminders(now = new Date()) {
   let sent = 0;
   const users = db
     .prepare(
-      `SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id
-       WHERE c.status = 'active' AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)`
+      `SELECT u.*, m.company_id AS member_company FROM company_members m JOIN users u ON u.id = m.user_id JOIN companies c ON c.id = m.company_id
+       WHERE m.status = 'active' AND c.status = 'active' AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)`
     )
     .all();
   for (const u of users) {
@@ -283,12 +285,12 @@ export async function runReminders(now = new Date()) {
     };
 
     if (prefs.types.register_reminder && due(prefs.register_time)) {
-      const pending = activeProjects(u.company_id, t.date).filter(
+      const pending = activeProjects(u.member_company, t.date).filter(
         (p) =>
           db.prepare('SELECT 1 FROM workers WHERE project_id = ? AND active = 1 LIMIT 1').get(p.id) &&
           !db.prepare('SELECT 1 FROM attendance_days WHERE project_id = ? AND date = ?').get(p.id, t.date)
       );
-      if (pending.length && once(`reg-rem:${u.id}:${t.date}`)) {
+      if (pending.length && once(`reg-rem:${u.id}:${u.member_company}:${t.date}`)) {
         const one = pending.length === 1;
         sent += await sendToUser(
           u.id,
@@ -296,20 +298,20 @@ export async function runReminders(now = new Date()) {
             title: one ? `Take today's register – ${pending[0].name}` : `Today's attendance registers`,
             body: one ? "Today's attendance register hasn't been taken yet." : `${pending.length} projects still need today's register: ${pending.map((p) => p.name).join(', ')}.`,
             url: one ? `/projects/${pending[0].id}/attendance` : '/',
-            tag: `reg-rem-${t.date}`,
+            tag: `reg-rem-${u.member_company}-${t.date}`,
           },
-          { ttl: 3 * 3600 }
+          { ttl: 3 * 3600, companyId: u.member_company }
         );
       }
     }
 
     if (prefs.types.report_reminder && due(prefs.report_time)) {
-      const pending = activeProjects(u.company_id, t.date).filter(
+      const pending = activeProjects(u.member_company, t.date).filter(
         (p) =>
           (db.prepare('SELECT 1 FROM activities WHERE project_id = ? LIMIT 1').get(p.id) || db.prepare('SELECT 1 FROM reports WHERE project_id = ? LIMIT 1').get(p.id)) &&
           !db.prepare('SELECT 1 FROM reports WHERE project_id = ? AND report_date = ?').get(p.id, t.date)
       );
-      if (pending.length && once(`rep-rem:${u.id}:${t.date}`)) {
+      if (pending.length && once(`rep-rem:${u.id}:${u.member_company}:${t.date}`)) {
         const one = pending.length === 1;
         sent += await sendToUser(
           u.id,
@@ -317,9 +319,9 @@ export async function runReminders(now = new Date()) {
             title: one ? `Daily report due – ${pending[0].name}` : 'Daily reports due',
             body: one ? "Today's daily report hasn't been filed yet." : `${pending.length} projects have no report for today: ${pending.map((p) => p.name).join(', ')}.`,
             url: one ? `/projects/${pending[0].id}/reports/new` : '/',
-            tag: `rep-rem-${t.date}`,
+            tag: `rep-rem-${u.member_company}-${t.date}`,
           },
-          { ttl: 5 * 3600 }
+          { ttl: 5 * 3600, companyId: u.member_company }
         );
       }
     }

@@ -222,7 +222,7 @@ export function VerifyEmailGate({ me, onVerified, onLogout }) {
         </svg>
       </div>
       <p>
-        We sent a confirmation link to <b className="break">{email}</b>. Open it to finish setting up {me.company.name}'s account.
+        We sent a confirmation link to <b className="break">{email}</b>. Open it to finish setting up {me.company ? `${me.company.name}'s account` : 'your account'}.
       </p>
       <p className="muted small">It can take a minute to arrive. Check your spam or promotions folder too. This page continues by itself once you've confirmed.</p>
       <ErrorNote error={error} />

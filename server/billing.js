@@ -4,7 +4,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { db } from './db.js';
-import { isPlatformAdmin, requireUser } from './auth.js';
+import { isPlatformAdmin, requireCompany, requireUser } from './auth.js';
 import { appUrl } from './mail.js';
 import { CURRENCIES, INTERVALS, PAID, PLANS, TRIAL_DAYS, billingSummary, priceList } from './plans.js';
 
@@ -204,7 +204,7 @@ billingRouter.post(
   })
 );
 
-billingRouter.use(requireUser);
+billingRouter.use(requireUser, requireCompany);
 
 billingRouter.get('/', (req, res) => {
   const payments = db

@@ -79,7 +79,7 @@ export function TeamPage() {
                             ) : (
                               <button className="btn ghost sm" onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>
                             )}{' '}
-                            <button className="btn ghost sm danger-text" onClick={() => confirm(`Remove ${u.name}? They will no longer be able to log in.`) && act(() => api.del(`/api/auth/team/${u.id}`), `${u.name} was removed.`)}>Remove</button>
+                            <button className="btn ghost sm danger-text" onClick={() => confirm(u.other_companies ? `Remove ${u.name} from ${me.company.name}? They keep their Proj4D account for their other companies.` : `Remove ${u.name}? They will no longer be able to log in.`) && act(() => api.del(`/api/auth/team/${u.id}`), `${u.name} was removed.`)}>Remove</button>
                           </>
                         )}
                       </td>
@@ -89,6 +89,33 @@ export function TeamPage() {
               </tbody>
             </table>
           </div>
+          {data.invitations?.length > 0 && (
+            <>
+              <h3 className="team-pending-head">Waiting to accept</h3>
+              <p className="muted small">These people already use Proj4D with another company. They join your team once they accept your invitation.</p>
+              <div className="table-scroll">
+                <table className="table stack-mobile team-pending">
+                  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Invited</th>{isAdmin && <th />}</tr></thead>
+                  <tbody>
+                    {data.invitations.map((i) => (
+                      <tr key={i.id}>
+                        <td className="cell-title"><b>{i.name}</b><span className="badge sm">pending</span></td>
+                        <td data-label="Email" className="break">{i.email}</td>
+                        <td data-label="Role">{i.role === 'admin' ? 'Admin' : 'Member'}</td>
+                        <td data-label="Invited">{fmtDateTime(i.created_at)}{i.invited_by ? ` by ${i.invited_by}` : ''}</td>
+                        {isAdmin && (
+                          <td className="nowrap right">
+                            <button className="btn ghost sm" onClick={() => act(async () => { const r = await api.post(`/api/auth/team/invitations/${i.id}/resend`); setNotice(r.emailed ? `We've emailed ${i.email} the invitation again.` : `Email couldn't be sent. Ask ${i.name} to log in to Proj4D, where the invitation is waiting.`); })}>Resend</button>{' '}
+                            <button className="btn ghost sm danger-text" onClick={() => confirm(`Cancel the invitation to ${i.name}?`) && act(() => api.del(`/api/auth/team/invitations/${i.id}`), 'Invitation cancelled.')}>Cancel</button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
           <p className="muted small">Admins can manage the team and delete projects. Members can create projects, upload programmes and file daily reports.</p>
         </section>
       )}
@@ -117,7 +144,9 @@ function AddPersonModal({ onClose, onDone }) {
     try {
       const res = await api.post('/api/auth/team', manual ? f : { ...f, password: undefined });
       onDone(
-        manual
+        res.existing
+          ? `${f.email} already has a Proj4D account, so we've ${res.emailed ? 'emailed them' : 'sent them'} an invitation to join your company. They'll appear on your team once they accept it (they'll also see it when they log in).`
+          : manual
           ? `${f.name} was added. Send them the login link, their email and the temporary password: ${f.password}. They'll be asked to change it.`
           : `${f.name} was added. ${inviteResult(res, f.email)}`
       );
@@ -174,13 +203,19 @@ function ResetModal({ user, onClose, onDone }) {
     }
   };
   return (
-    <Modal title={`Reset password for ${user.name}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn ghost" onClick={submit}>Set temporary password</button></>}>
+    <Modal title={`Reset password for ${user.name}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button>{!user.other_companies && <button className="btn ghost" onClick={submit}>Set temporary password</button>}</>}>
       <ErrorNote error={error} />
       <div className="stack">
         <p>Email {user.name} a link to choose a new password (recommended):</p>
         <button className="btn primary" onClick={emailLink} disabled={busy}>{busy ? 'Sending…' : `Email a link to ${user.email}`}</button>
-        <p className="muted small">Or set a temporary password and give it to them yourself:</p>
-        <Field label="Temporary password"><input value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
+        {user.other_companies ? (
+          <p className="muted small">{user.name} also works with another company on Proj4D, so only they can choose their password, using the emailed link.</p>
+        ) : (
+          <>
+            <p className="muted small">Or set a temporary password and give it to them yourself:</p>
+            <Field label="Temporary password"><input value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} /></Field>
+          </>
+        )}
       </div>
     </Modal>
   );

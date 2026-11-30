@@ -4,11 +4,14 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { EventEmitter } from 'node:events';
-import { appUrl, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
+import { appUrl, companyInviteEmail, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
 import { PLANS, TRIAL_DAYS, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
 
 // ------------------------------------------------------------------ schema
 
+// A person (users) can belong to several companies (company_members), with a role in each. users.company_id and
+// users.role remain as "last used company" and its role, for older code paths and as the default at login.
+const hadMemberships = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'company_members'").get());
 db.exec(`
 CREATE TABLE IF NOT EXISTS companies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,6 +43,18 @@ CREATE TABLE IF NOT EXISTS password_resets (
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_users_company ON users(company_id);
+CREATE TABLE IF NOT EXISTS company_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',        -- admin | member
+  status TEXT NOT NULL DEFAULT 'active',      -- active | pending (invited, not yet accepted)
+  invited_by TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  accepted_at TEXT,
+  UNIQUE(company_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_members_user ON company_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `);
 
@@ -47,6 +62,14 @@ const companyCols = db.prepare('PRAGMA table_info(companies)').all().map((c) => 
 if (!companyCols.includes('logo_filename')) db.exec('ALTER TABLE companies ADD COLUMN logo_filename TEXT');
 if (!companyCols.includes('primary_color')) db.exec('ALTER TABLE companies ADD COLUMN primary_color TEXT');
 migrateBilling(); // subscription plan columns and tables
+
+if (!hadMemberships) {
+  // One-off: every existing account becomes a member of its company with its current role.
+  db.exec(`INSERT OR IGNORE INTO company_members (company_id, user_id, role, status, created_at, accepted_at)
+           SELECT company_id, id, role, 'active', created_at, created_at FROM users`);
+}
+const sessionCols = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+if (!sessionCols.includes('company_id')) db.exec('ALTER TABLE sessions ADD COLUMN company_id INTEGER');
 
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('terms_accepted_at')) db.exec('ALTER TABLE users ADD COLUMN terms_accepted_at TEXT');
@@ -123,12 +146,44 @@ function setSessionCookie(req, res, token, maxAgeSec) {
   res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`);
 }
 
-function startSession(req, res, userId) {
+function startSession(req, res, userId, companyId) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha256(token), userId, expires);
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, company_id) VALUES (?,?,?,?)').run(sha256(token), userId, expires, companyId ?? null);
   db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(userId);
+  if (companyId) db.prepare('UPDATE users SET company_id = ? WHERE id = ?').run(companyId, userId);
   setSessionCookie(req, res, token, SESSION_DAYS * 86400);
+}
+
+// ------------------------------------------------------------------ memberships
+
+/** Companies a person can work in right now: active membership, active company, within the plan's member limit. */
+export function usableCompanies(userId) {
+  return db
+    .prepare(
+      `SELECT c.*, m.role AS member_role FROM company_members m JOIN companies c ON c.id = m.company_id
+       WHERE m.user_id = ? AND m.status = 'active' AND c.status = 'active' ORDER BY lower(c.name)`
+    )
+    .all(userId)
+    .filter((c) => allowedUserIds(c.id).has(userId))
+    .map((c) => ({ ...c }));
+}
+
+/** The company to open for a person: the preferred one if they can use it, else the last used, else the first. */
+function pickCompany(user, preferredId) {
+  const usable = usableCompanies(user.id);
+  return usable.find((c) => c.id === preferredId) || usable.find((c) => c.id === user.company_id) || usable[0] || null;
+}
+
+/** Why a person can't open any company (for the login message). */
+function noCompanyReason(userId) {
+  const rows = db
+    .prepare("SELECT c.id, c.status FROM company_members m JOIN companies c ON c.id = m.company_id WHERE m.user_id = ? AND m.status = 'active'")
+    .all(userId);
+  if (!rows.length) return 'Your account is not part of any company yet. Ask your company admin to invite you again.';
+  if (rows.every((r) => r.status !== 'active')) return 'This company account is suspended. Please contact support.';
+  const plan = planOf(rows[0].id);
+  return `Your company's ${plan.name} plan allows ${plan.members} members, so your account is paused. Ask your company admin to upgrade the plan.`;
 }
 
 export const isPlatformAdmin = (user) => Boolean(PLATFORM_ADMIN_EMAIL && user?.email?.toLowerCase() === PLATFORM_ADMIN_EMAIL);
@@ -181,18 +236,23 @@ export function loadSession(req, _res, next) {
   const token = parseCookies(req.headers.cookie)[COOKIE];
   if (token) {
     const row = db
-      .prepare(
-        `SELECT u.*, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color, s.token_hash
-         FROM sessions s JOIN users u ON u.id = s.user_id JOIN companies c ON c.id = u.company_id
-         WHERE s.token_hash = ? AND s.expires_at > ?`
-      )
+      .prepare('SELECT u.*, s.token_hash, s.company_id AS session_company FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?')
       .get(sha256(token), new Date().toISOString());
-    if (row && row.company_status === 'active' && allowedUserIds(row.company_id).has(row.id)) {
-      req.user = { ...row };
-      req.company = { id: row.company_id, name: row.company_name, logo_filename: row.logo_filename, primary_color: row.primary_color };
+    const company = row ? pickCompany(row, row.session_company ?? row.company_id) : null;
+    if (row && company) {
+      if (company.id !== row.session_company) db.prepare('UPDATE sessions SET company_id = ? WHERE token_hash = ?').run(company.id, row.token_hash);
+      // Everything downstream reads the active company and the person's role in it.
+      req.user = { ...row, company_id: company.id, role: company.member_role };
+      req.company = { id: company.id, name: company.name, logo_filename: company.logo_filename, primary_color: company.primary_color };
       req.sessionHash = row.token_hash;
       // The platform owner's team also works on customers' projects that have an active PM team service.
-      req.managedProjectIds = row.company_id === platformCompanyId() ? activeManagedProjectIds() : [];
+      req.managedProjectIds = company.id === platformCompanyId() ? activeManagedProjectIds() : [];
+    } else if (row && pendingInvitations(row.id).length) {
+      // Logged in, but only to accept an invitation: no company is open yet.
+      req.user = { ...row, role: null };
+      req.company = null;
+      req.sessionHash = row.token_hash;
+      req.managedProjectIds = [];
     }
   }
   next();
@@ -219,6 +279,16 @@ export function requireUser(req, _res, next) {
   next();
 }
 
+/** Blocks the app's data when no company is open (someone who can only accept an invitation). */
+export function requireCompany(req, _res, next) {
+  if (req.user && !req.company) {
+    const e = new AuthError(403, 'Accept an invitation to a company first.');
+    e.code = 'no_company';
+    return next(e);
+  }
+  next();
+}
+
 /** Blocks the app's data until the signed-in user has confirmed their email address. */
 export function requireVerified(req, _res, next) {
   if (req.user && !req.user.email_verified_at) {
@@ -229,7 +299,7 @@ export function requireVerified(req, _res, next) {
   next();
 }
 
-const requireAdmin = (req, _res, next) => (req.user?.role === 'admin' ? next() : next(new AuthError(403, 'Only company admins can do this.')));
+const requireAdmin = (req, _res, next) => (req.company && req.user?.role === 'admin' ? next() : next(new AuthError(403, 'Only company admins can do this.')));
 const requirePlatformAdmin = (req, _res, next) => (isPlatformAdmin(req.user) ? next() : next(new AuthError(403, 'Not allowed.')));
 
 // ------------------------------------------------------------------ access checks used by the API
@@ -237,7 +307,14 @@ const requirePlatformAdmin = (req, _res, next) => (isPlatformAdmin(req.user) ? n
 /** The platform owner's company (the one PLATFORM_ADMIN_EMAIL belongs to), or null. */
 export function platformCompanyId() {
   if (!PLATFORM_ADMIN_EMAIL) return null;
-  return db.prepare('SELECT company_id FROM users WHERE email = ?').get(PLATFORM_ADMIN_EMAIL)?.company_id ?? null;
+  return (
+    db
+      .prepare(
+        `SELECT m.company_id FROM company_members m JOIN users u ON u.id = m.user_id
+         WHERE u.email = ? AND m.status = 'active' ORDER BY (m.role = 'admin') DESC, m.created_at, m.id LIMIT 1`
+      )
+      .get(PLATFORM_ADMIN_EMAIL)?.company_id ?? null
+  );
 }
 
 /** Projects whose remote PM team service is running (paid period not over, with 3 days' grace). */
@@ -316,6 +393,9 @@ const wrap = (fn) => (req, res, next) => {
 
 authRouter.get('/me', (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not logged in' });
+  if (!req.company) {
+    return res.json({ user: publicUser(req.user), company: null, companies: [], invitations: pendingInvitations(req.user.id), platform_admin: false });
+  }
   const { id, name, logo_filename, primary_color } = req.company;
   res.json({
     user: publicUser(req.user),
@@ -328,7 +408,57 @@ authRouter.get('/me', (req, res) => {
       billing: billingSummary(id),
     },
     platform_admin: isPlatformAdmin(req.user),
+    companies: usableCompanies(req.user.id).map((c) => ({ id: c.id, name: c.name, role: c.member_role, current: c.id === req.company.id })),
+    invitations: pendingInvitations(req.user.id),
   });
+});
+
+function pendingInvitations(userId) {
+  return db
+    .prepare(
+      `SELECT m.id, m.role, m.invited_by, m.created_at, c.name AS company_name FROM company_members m JOIN companies c ON c.id = m.company_id
+       WHERE m.user_id = ? AND m.status = 'pending' AND c.status = 'active' ORDER BY m.created_at`
+    )
+    .all(userId)
+    .map((r) => ({ ...r }));
+}
+
+// Switch the active company for this login.
+authRouter.post('/switch-company', requireUser, (req, res) => {
+  const cid = Number(req.body?.company_id);
+  const c = usableCompanies(req.user.id).find((x) => x.id === cid);
+  if (!c) throw new AuthError(404, "You can't open that company.");
+  db.prepare('UPDATE sessions SET company_id = ? WHERE token_hash = ?').run(c.id, req.sessionHash);
+  db.prepare('UPDATE users SET company_id = ? WHERE id = ?').run(c.id, req.user.id);
+  res.json({ ok: true, company: { id: c.id, name: c.name } });
+});
+
+// Invitations to join another company (for people who already have an account).
+authRouter.get('/invitations', requireUser, (req, res) => res.json({ invitations: pendingInvitations(req.user.id) }));
+
+authRouter.post(
+  '/invitations/:id/accept',
+  requireUser,
+  wrap((req, res) => {
+    const m = db.prepare("SELECT * FROM company_members WHERE id = ? AND user_id = ? AND status = 'pending'").get(req.params.id, req.user.id);
+    if (!m) throw new AuthError(404, 'Invitation not found. It may have been cancelled.');
+    const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(m.company_id);
+    if (!c || c.status !== 'active') throw new AuthError(403, 'This company is not available at the moment.');
+    const plan = planOf(c.id);
+    const active = db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND status = 'active'").get(c.id).n;
+    if (plan.members != null && active >= plan.members) throw new AuthError(402, `${c.name} has no free member places on its plan right now. Ask their admin to make room, then try again.`);
+    db.prepare("UPDATE company_members SET status = 'active', accepted_at = datetime('now') WHERE id = ?").run(m.id);
+    if (req.body?.switch) {
+      db.prepare('UPDATE sessions SET company_id = ? WHERE token_hash = ?').run(c.id, req.sessionHash);
+      db.prepare('UPDATE users SET company_id = ? WHERE id = ?').run(c.id, req.user.id);
+    }
+    res.json({ ok: true, company: { id: c.id, name: c.name } });
+  })
+);
+
+authRouter.post('/invitations/:id/decline', requireUser, (req, res) => {
+  db.prepare("DELETE FROM company_members WHERE id = ? AND user_id = ? AND status = 'pending'").run(req.params.id, req.user.id);
+  res.json({ ok: true });
 });
 
 authRouter.post(
@@ -344,7 +474,7 @@ authRouter.post(
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
     checkPassword(b.password);
     if (b.accept_terms !== true) throw new AuthError(400, 'Please accept the Terms of Service and Privacy Policy.');
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'An account with this email already exists. Log in instead.');
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'An account with this email already exists. Log in instead; another company can invite that account to join them.');
 
     const userId = tx(() => {
       // Every new company starts with a free trial of all paid features (no card needed).
@@ -355,6 +485,7 @@ authRouter.post(
       const uid = db
         .prepare("INSERT INTO users (company_id, name, email, password_hash, role, terms_accepted_at, email_verified_at) VALUES (?,?,?,?,?,datetime('now'),?)")
         .run(cid, name, email, hashPassword(b.password), 'admin', verifiedNow ? new Date().toISOString() : null).lastInsertRowid;
+      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, accepted_at) VALUES (?, ?, 'admin', 'active', datetime('now'))").run(cid, uid);
       // Projects from before company accounts existed go to the platform owner's company.
       if (PLATFORM_ADMIN_EMAIL && email === PLATFORM_ADMIN_EMAIL) {
         db.prepare("UPDATE companies SET plan_override = 'business' WHERE id = ?").run(cid); // the platform owner's company
@@ -363,8 +494,8 @@ authRouter.post(
       }
       return uid;
     });
-    startSession(req, res, userId);
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    startSession(req, res, userId, user.company_id);
     let verificationSent = false;
     if (!user.email_verified_at) verificationSent = await sendVerification(req, user).catch((e) => (console.error('Verification email failed:', e.message), false));
     authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent });
@@ -379,17 +510,15 @@ authRouter.post(
     const password = String(req.body?.password || '');
     rateLimit(`login:${req.ip}`, 30);
     rateLimit(`login:${email}`, 10);
-    const u = db
-      .prepare('SELECT u.*, c.status AS company_status FROM users u JOIN companies c ON c.id = u.company_id WHERE u.email = ?')
-      .get(email);
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     const ok = verifyPassword(password, u ? u.password_hash : DUMMY_HASH);
     if (!u || !ok) throw new AuthError(401, 'Incorrect email or password.');
-    if (u.company_status !== 'active') throw new AuthError(403, 'This company account is suspended. Please contact support.');
-    if (!allowedUserIds(u.company_id).has(u.id)) {
-      const plan = planOf(u.company_id);
-      throw new AuthError(403, `Your company's ${plan.name} plan allows ${plan.members} members, so your account is paused. Ask your company admin to upgrade the plan.`);
+    const company = pickCompany(u, u.company_id);
+    if (!company) {
+      // Someone invited by another company who has no usable company yet can still log in to accept.
+      if (!pendingInvitations(u.id).length) throw new AuthError(403, noCompanyReason(u.id));
     }
-    startSession(req, res, u.id);
+    startSession(req, res, u.id, company?.id);
     res.json({ ok: true });
   })
 );
@@ -537,11 +666,9 @@ authRouter.post(
     rateLimit(`forgot:${req.ip}`, 10, 60 * 60000);
     rateLimit(`forgot:${email}`, 3, 60 * 60000);
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
-    const u = db
-      .prepare('SELECT u.*, c.status AS company_status FROM users u JOIN companies c ON c.id = u.company_id WHERE u.email = ?')
-      .get(email);
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     // Same answer whether or not the account exists, so the form can't be used to discover accounts.
-    if (u && u.company_status === 'active') {
+    if (u) {
       try {
         const link = createResetLink(req, u.id);
         await sendMail({ to: u.email, ...resetEmail({ name: u.name, link, minutes: RESET_MINUTES }) });
@@ -559,14 +686,11 @@ authRouter.post(
     rateLimit(`reset:${req.ip}`, 20);
     const token = String(req.body?.token || '');
     checkPassword(req.body?.password);
-    const row = db
-      .prepare(
-        `SELECT pr.user_id, c.status FROM password_resets pr JOIN users u ON u.id = pr.user_id JOIN companies c ON c.id = u.company_id
-         WHERE pr.token_hash = ? AND pr.expires_at > ?`
-      )
-      .get(sha256(token), new Date().toISOString());
+    const row = db.prepare('SELECT pr.user_id FROM password_resets pr WHERE pr.token_hash = ? AND pr.expires_at > ?').get(sha256(token), new Date().toISOString());
     if (!row) throw new AuthError(400, 'This reset link is invalid or has expired. Please request a new one.');
-    if (row.status !== 'active') throw new AuthError(403, 'This company account is suspended. Please contact support.');
+    const person = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
+    const company = pickCompany(person, person.company_id);
+    if (!company && !pendingInvitations(person.id).length) throw new AuthError(403, noCompanyReason(person.id));
     tx(() => {
       db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(req.body.password), row.user_id);
       // The reset link came by email, so the address is confirmed too.
@@ -574,7 +698,7 @@ authRouter.post(
       db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
     });
-    startSession(req, res, row.user_id);
+    startSession(req, res, row.user_id, company?.id);
     res.json({ ok: true });
   })
 );
@@ -594,14 +718,47 @@ authRouter.get('/legal', (_req, res) => {
 
 // ---------- team management (company admins)
 
-authRouter.get('/team', requireUser, (req, res) => {
+authRouter.get('/team', requireUser, requireCompany, (req, res) => {
   const allowed = allowedUserIds(req.company.id);
   const users = db
-    .prepare('SELECT * FROM users WHERE company_id = ? ORDER BY created_at, id')
+    .prepare(
+      `SELECT u.*, m.role AS member_role, m.created_at AS joined_at FROM company_members m JOIN users u ON u.id = m.user_id
+       WHERE m.company_id = ? AND m.status = 'active' ORDER BY m.created_at, m.id`
+    )
     .all(req.company.id)
-    .map((u) => ({ ...publicUser(u), paused: !allowed.has(u.id) }));
-  res.json({ users, me: req.user.id, billing: billingSummary(req.company.id) });
+    .map((u) => ({ ...publicUser({ ...u, role: u.member_role }), paused: !allowed.has(u.id), other_companies: otherCompanyCount(u.id, req.company.id) }));
+  const invitations = db
+    .prepare(
+      `SELECT m.id, m.role, m.invited_by, m.created_at, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id
+       WHERE m.company_id = ? AND m.status = 'pending' ORDER BY m.created_at`
+    )
+    .all(req.company.id)
+    .map((r) => ({ ...r }));
+  res.json({ users, invitations, me: req.user.id, billing: billingSummary(req.company.id) });
 });
+
+/** Other companies (active or invited) a person belongs to, besides this one. */
+const otherCompanyCount = (userId, companyId) => db.prepare('SELECT COUNT(*) n FROM company_members WHERE user_id = ? AND company_id != ?').get(userId, companyId).n;
+
+/** Members plus pending invitations count towards the plan's member limit when inviting. */
+function assertRoom(req) {
+  const plan = planOf(req.company.id);
+  const count = db.prepare('SELECT COUNT(*) n FROM company_members WHERE company_id = ?').get(req.company.id).n;
+  if (plan.members != null && count >= plan.members) {
+    throw new AuthError(402, `Your ${plan.name} plan allows up to ${plan.members} members (including pending invitations). Upgrade your plan to add more.`);
+  }
+}
+
+/** Email someone who already has a Proj4D account an invitation to join this company (they accept in the app). */
+async function sendJoinInvite(req, person) {
+  const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
+  try {
+    return await sendMail({ to: person.email, ...companyInviteEmail({ name: person.name, company: req.company.name, inviter: req.user.name, link: `${base}/invitations` }) });
+  } catch (e) {
+    console.error('Company invitation email failed:', e.message);
+    return false;
+  }
+}
 
 authRouter.post(
   '/team',
@@ -614,24 +771,58 @@ authRouter.post(
     const role = b.role === 'admin' ? 'admin' : 'member';
     if (!name) throw new AuthError(400, 'Enter a name.');
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
+    const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    if (existing) {
+      // They already have an account (maybe with another company): invite them to join; they accept in the app.
+      const m = db.prepare('SELECT * FROM company_members WHERE company_id = ? AND user_id = ?').get(req.company.id, existing.id);
+      if (m?.status === 'active') throw new AuthError(409, `${existing.email} is already on your team.`);
+      if (m?.status === 'pending') throw new AuthError(409, `${existing.email} has already been invited. Use Resend on the Team page.`);
+      assertRoom(req);
+      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by) VALUES (?, ?, ?, 'pending', ?)").run(req.company.id, existing.id, role, req.user.name);
+      const emailed = await sendJoinInvite(req, existing);
+      return res.status(201).json({ ok: true, existing: true, emailed });
+    }
     // Normally the person gets an email to set their own password; an admin can still set a temporary one instead.
     const manual = typeof b.password === 'string' && b.password.length > 0;
     if (manual) checkPassword(b.password);
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'A user with this email already exists.');
-    const plan = planOf(req.company.id);
-    const count = db.prepare('SELECT COUNT(*) n FROM users WHERE company_id = ?').get(req.company.id).n;
-    if (plan.members != null && count >= plan.members) {
-      throw new AuthError(402, `Your ${plan.name} plan allows up to ${plan.members} members. Upgrade your plan to add more.`);
-    }
+    assertRoom(req);
     // People added by their company admin are vouched for, so they don't need to confirm their email.
-    const uid = db
-      .prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))")
-      .run(req.company.id, name, email, hashPassword(manual ? b.password : crypto.randomBytes(24).toString('base64url')), role, manual ? 1 : 0).lastInsertRowid;
+    const uid = tx(() => {
+      const id = db
+        .prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))")
+        .run(req.company.id, name, email, hashPassword(manual ? b.password : crypto.randomBytes(24).toString('base64url')), role, manual ? 1 : 0).lastInsertRowid;
+      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by, accepted_at) VALUES (?, ?, ?, 'active', ?, datetime('now'))").run(req.company.id, id, role, req.user.name);
+      return id;
+    });
     if (manual) return res.status(201).json({ ok: true, emailed: false });
     const { emailed, link } = await sendTeamInvite(req, { id: uid, name, email });
     res.status(201).json({ ok: true, emailed, invite_link: emailed ? null : link });
   })
 );
+
+// Pending invitations to people with existing accounts: resend or cancel.
+function pendingInvite(req, id) {
+  const m = db
+    .prepare("SELECT m.*, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.id = ? AND m.company_id = ? AND m.status = 'pending'")
+    .get(id, req.company.id);
+  if (!m) throw new AuthError(404, 'Invitation not found');
+  return m;
+}
+authRouter.post(
+  '/team/invitations/:mid/resend',
+  requireUser,
+  requireAdmin,
+  wrap(async (req, res) => {
+    const m = pendingInvite(req, req.params.mid);
+    rateLimit(`join-invite:${m.id}`, 5, 60 * 60000);
+    res.json({ ok: true, emailed: await sendJoinInvite(req, m), email: m.email });
+  })
+);
+authRouter.delete('/team/invitations/:mid', requireUser, requireAdmin, (req, res) => {
+  const m = pendingInvite(req, req.params.mid);
+  db.prepare('DELETE FROM company_members WHERE id = ?').run(m.id);
+  res.json({ ok: true });
+});
 
 // Email someone a fresh link to set their password (a new invitation, or a reset by their admin).
 authRouter.post(
@@ -642,16 +833,20 @@ authRouter.post(
     const u = teamMember(req, req.params.uid);
     rateLimit(`team-invite:${u.id}`, 5, 60 * 60000);
     const { emailed, link } = await sendTeamInvite(req, u);
-    res.json({ ok: true, emailed, invite_link: emailed ? null : link, email: u.email });
+    // The link goes to the person's own inbox, so it's safe even if they belong to other companies.
+    res.json({ ok: true, emailed, invite_link: emailed || otherCompanyCount(u.id, req.company.id) ? null : link, email: u.email });
   })
 );
 
+/** An active member of the current company, with their role here. */
 function teamMember(req, id) {
-  const u = db.prepare('SELECT * FROM users WHERE id = ? AND company_id = ?').get(id, req.company.id);
+  const u = db
+    .prepare("SELECT u.*, m.role AS member_role, m.id AS member_id FROM company_members m JOIN users u ON u.id = m.user_id WHERE u.id = ? AND m.company_id = ? AND m.status = 'active'")
+    .get(id, req.company.id);
   if (!u) throw new AuthError(404, 'User not found');
-  return u;
+  return { ...u, role: u.member_role };
 }
-const adminCount = (cid) => db.prepare("SELECT COUNT(*) n FROM users WHERE company_id = ? AND role = 'admin'").get(cid).n;
+const adminCount = (cid) => db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").get(cid).n;
 
 authRouter.put(
   '/team/:uid',
@@ -663,9 +858,11 @@ authRouter.put(
     if (b.role && b.role !== u.role) {
       const role = b.role === 'admin' ? 'admin' : 'member';
       if (u.role === 'admin' && role === 'member' && adminCount(req.company.id) <= 1) throw new AuthError(400, 'The company needs at least one admin.');
-      db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, u.id);
+      db.prepare('UPDATE company_members SET role = ? WHERE id = ?').run(role, u.member_id);
     }
     if (b.password) {
+      // A temporary password changes the person's login everywhere, so only for people who belong to this company alone.
+      if (otherCompanyCount(u.id, req.company.id)) throw new AuthError(403, `${u.name} also belongs to another company, so you can't set their password. Email them a reset link instead.`);
       checkPassword(b.password);
       db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashPassword(b.password), u.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
@@ -682,7 +879,14 @@ authRouter.delete(
     const u = teamMember(req, req.params.uid);
     if (u.id === req.user.id) throw new AuthError(400, "You can't remove yourself.");
     if (u.role === 'admin' && adminCount(req.company.id) <= 1) throw new AuthError(400, 'The company needs at least one admin.');
-    db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+    tx(() => {
+      db.prepare('DELETE FROM company_members WHERE id = ?').run(u.member_id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').run(u.id, req.company.id);
+      const other = db.prepare("SELECT company_id FROM company_members WHERE user_id = ? AND status = 'active' ORDER BY created_at LIMIT 1").get(u.id);
+      const any = db.prepare('SELECT 1 FROM company_members WHERE user_id = ? LIMIT 1').get(u.id);
+      if (!any) db.prepare('DELETE FROM users WHERE id = ?').run(u.id); // no other companies or invitations: remove the account, as before
+      else if (other && u.company_id === req.company.id) db.prepare('UPDATE users SET company_id = ? WHERE id = ?').run(other.company_id, u.id);
+    });
     res.json({ ok: true });
   })
 );
@@ -693,12 +897,12 @@ authRouter.get('/admin/companies', requireUser, requirePlatformAdmin, (_req, res
   const rows = db
     .prepare(
       `SELECT c.*,
-        (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id) AS user_count,
+        (SELECT COUNT(*) FROM company_members m WHERE m.company_id = c.id AND m.status = 'active') AS user_count,
         (SELECT COUNT(*) FROM projects p WHERE p.company_id = c.id) AS project_count,
         (SELECT COUNT(*) FROM reports r JOIN projects p ON p.id = r.project_id WHERE p.company_id = c.id) AS report_count,
-        (SELECT MAX(u.last_login) FROM users u WHERE u.company_id = c.id) AS last_login,
-        (SELECT u.email FROM users u WHERE u.company_id = c.id AND u.role = 'admin' ORDER BY u.id LIMIT 1) AS admin_email,
-        (SELECT u.email_verified_at IS NOT NULL FROM users u WHERE u.company_id = c.id AND u.role = 'admin' ORDER BY u.id LIMIT 1) AS admin_verified
+        (SELECT MAX(u.last_login) FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.status = 'active') AS last_login,
+        (SELECT u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_email,
+        (SELECT u.email_verified_at IS NOT NULL FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_verified
        FROM companies c ORDER BY c.created_at DESC, c.id DESC`
     )
     .all();
@@ -712,7 +916,7 @@ authRouter.post(
   requireUser,
   requirePlatformAdmin,
   wrap((req, res) => {
-    const u = db.prepare("SELECT * FROM users WHERE company_id = ? AND role = 'admin' ORDER BY id LIMIT 1").get(req.params.cid);
+    const u = db.prepare("SELECT u.* FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1").get(req.params.cid);
     if (!u) throw new AuthError(404, 'This company has no admin user.');
     res.json({ email: u.email, name: u.name, link: createResetLink(req, u.id), minutes: RESET_MINUTES });
   })
@@ -729,7 +933,7 @@ authRouter.put(
       const status = req.body.status === 'suspended' ? 'suspended' : 'active';
       if (status === 'suspended' && c.id === req.company.id) throw new AuthError(400, "You can't suspend your own company.");
       db.prepare('UPDATE companies SET status = ? WHERE id = ?').run(status, c.id);
-      if (status === 'suspended') db.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id = ?)').run(c.id);
+      if (status === 'suspended') db.prepare('DELETE FROM sessions WHERE company_id = ?').run(c.id); // their other companies are unaffected
     }
     res.json({ ok: true });
   })
