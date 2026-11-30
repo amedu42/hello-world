@@ -248,6 +248,26 @@ export function AccountPage() {
       <p className="muted">{me.user.name} · {me.user.email} · {me.company.name}</p>
       {me.user.must_change_password && <div className="note warn"><span>You're using a temporary password. Please choose your own to continue.</span></div>}
       {done && <div className="note success"><span>Password changed. You've been logged out on other devices.</span></div>}
+      <NameForm
+        title="Your name"
+        label="Name"
+        hint={me.companies?.length > 1 ? 'Shown to everyone you work with, in all your companies.' : 'Shown to your team and on the reports you file.'}
+        initial={me.user.name}
+        autoComplete="name"
+        save={(name) => api.put('/api/auth/profile', { name })}
+        onSaved={reload}
+      />
+      {me.user.role === 'admin' && (
+        <NameForm
+          title="Company name"
+          label="Company name"
+          hint="Shown to your team, on your reports and in the client portal."
+          initial={me.company.name}
+          autoComplete="organization"
+          save={(name) => api.put('/api/company', { name })}
+          onSaved={reload}
+        />
+      )}
       <section className="card">
         <h2>Change password</h2>
         <form onSubmit={submit} className="stack">
@@ -259,6 +279,44 @@ export function AccountPage() {
         </form>
       </section>
     </div>
+  );
+}
+
+/** A one-field form for a name, with its own saved / error message. */
+function NameForm({ title, label, hint, initial, autoComplete, save, onSaved }) {
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => setValue(initial), [initial]);
+  const dirty = value.trim() !== initial && value.trim() !== '';
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await save(value.trim());
+      setSaved(true);
+      await onSaved?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card">
+      <h2>{title}</h2>
+      <form onSubmit={submit} className="stack">
+        <ErrorNote error={error} />
+        {saved && <div className="note success"><span>Saved.</span></div>}
+        <Field label={label} hint={hint}>
+          <input value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} maxLength={120} required autoComplete={autoComplete} />
+        </Field>
+        <div><button className="btn primary" disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+      </form>
+    </section>
   );
 }
 
