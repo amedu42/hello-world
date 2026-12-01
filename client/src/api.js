@@ -16,7 +16,12 @@ async function request(method, url, body) {
     // Session expired or logged out elsewhere: send the app back to the login screen.
     window.dispatchEvent(new Event('sp:unauthorized'));
   }
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code;
+    throw err;
+  }
   return data;
 }
 

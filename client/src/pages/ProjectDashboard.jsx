@@ -60,6 +60,9 @@ export default function ProjectDashboard() {
                   Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
                 </button>
               )}
+              <button onClick={() => navigate(`/projects/${p.id}/costs`)}>
+                {me.user.role === 'admin' ? 'Cost control' : 'Add a cost'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
+              </button>
               <button onClick={() => navigate(`/projects/${p.id}/clients`)}>
                 Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Pro</span>}
               </button>

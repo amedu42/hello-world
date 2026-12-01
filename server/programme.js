@@ -120,7 +120,7 @@ function rowsToActivities(rows) {
   return out;
 }
 
-async function readXlsx(file) {
+export async function readXlsx(file) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(file);
   const sheets = [];

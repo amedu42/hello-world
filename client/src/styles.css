@@ -972,3 +972,48 @@ tr.editing td { vertical-align: middle; }
 .invite-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; }
 .team-pending td { color: var(--muted); }
 .team-pending-head { margin: 22px 0 2px; }
+
+/* Cost control */
+.cost-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cost-grid2 > * { min-width: 0; }
+.cost-chart { position: relative; }
+.cost-chart svg { display: block; overflow: visible; }
+.cost-chart .grid { stroke: var(--line); stroke-width: 1; }
+.cost-chart .axis { fill: var(--muted); font-size: 11px; }
+.cost-chart .ln { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.cost-chart .ln.planned { stroke: var(--muted); stroke-dasharray: 5 4; }
+.cost-chart .ln.value { stroke: var(--series-actual); }
+.cost-chart .ln.cost { stroke: #d9822b; }
+.cost-chart .today { stroke: var(--line-2); stroke-dasharray: 2 3; }
+.cost-chart .hover-line { stroke: var(--line-2); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 6px; color: var(--ink-2); }
+.chart-legend .lg { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid; vertical-align: middle; margin-right: 4px; }
+.chart-legend .lg.planned { border-color: var(--muted); border-top-style: dashed; }
+.chart-legend .lg.value { border-color: var(--series-actual); }
+.chart-legend .lg.cost { border-color: #d9822b; }
+.chart-tip { margin-top: 6px; color: var(--ink-2); }
+.cost-prog { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.cost-prog .pbar { flex: 1; }
+.sm-tag { font-size: 11px; margin: 0 0 0 8px; vertical-align: 1px; }
+.bad-text { color: var(--bad); }
+.budget-table .cell-input { width: 100%; min-height: 36px; padding: 5px 8px; font-size: 14px; }
+.budget-table .cell-input.num { text-align: right; min-width: 120px; }
+.budget-table td:first-child { min-width: 180px; }
+.budget-actions { margin-top: 12px; }
+.upgrade-card { max-width: 640px; }
+.cost-page .segmented { margin-bottom: 14px; }
+
+.cost-cards { display: none; }
+@media (max-width: 720px) {
+  .cost-lines-wide { display: none; }
+  .cost-cards { display: grid; gap: 10px; margin-top: 10px; }
+  .cost-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+  .cost-card.bad { background: color-mix(in srgb, var(--bad-bg) 70%, var(--surface)); }
+  .cost-card.warn { background: color-mix(in srgb, var(--warn-bg) 60%, var(--surface)); }
+  .cost-card.total { background: var(--surface-2); }
+  .cost-card .cc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .cost-card .cost-prog { margin-bottom: 6px; }
+  .cost-card dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+  .cost-card dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+  .cost-card dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+}
