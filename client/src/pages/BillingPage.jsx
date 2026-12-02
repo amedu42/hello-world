@@ -8,7 +8,7 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 const FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Cost control: budget, costs and forecast final cost', 'Reports without Proj4D branding (your logo only)'],
   business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 const limitText = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);

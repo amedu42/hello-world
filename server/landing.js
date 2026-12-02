@@ -846,6 +846,11 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['Fill reports from site notes with AI', (p) => has(p, 'notes')],
       ['AI project insights', (p) => has(p, 'insights')],
     ]],
+    ['Cost control', [
+      ['Budget from your BOQ (Excel/CSV) or programme sections', (p) => has(p, 'costs')],
+      ['Costs from site with receipt photos; priced material deliveries', (p) => has(p, 'costs')],
+      ['Value of work done, cost to date and forecast final cost', (p) => has(p, 'costs')],
+    ]],
     ['Client reports and branding', [
       ['PDF reports with your logo and colours', () => yes],
       ['Weekly and monthly progress reports', (p) => has(p, 'progress_reports')],

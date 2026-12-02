@@ -298,8 +298,9 @@ materialsRouter.post('/projects/:id/material-movements', (req, res) => {
   const v = readMovement(req, p.id, req.body || {});
   const was = stockState(v.material_id).flagged;
   db.prepare(
-    'INSERT INTO material_movements (project_id, material_id, date, type, quantity, supplier, reference, activity_id, location, notes, recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
-  ).run(p.id, v.material_id, v.date, v.type, v.quantity, v.supplier, v.reference, v.activity_id, v.location, v.notes, req.user.name);
+    `INSERT INTO material_movements (project_id, material_id, date, type, quantity, supplier, reference, activity_id, location, notes, recorded_by, unit_price)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?, CASE WHEN ? = 'delivered' THEN (SELECT unit_price FROM materials WHERE id = ?) END)`
+  ).run(p.id, v.material_id, v.date, v.type, v.quantity, v.supplier, v.reference, v.activity_id, v.location, v.notes, req.user.name, v.type, v.material_id); // the delivery is priced at today's cost-control price
   alertIfNewlyLow(req, p.id, v.material_id, was);
   res.status(201).json({ ok: true, warning: stockWarning(p.id, v.material_id), day: materialsDay(p.id, v.date) });
 });
