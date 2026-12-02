@@ -14,6 +14,7 @@ import { periodRegisterData } from './attendancePdf.js';
 import { materialsPeriodData } from './materialsPdf.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
 import { appEvents } from './events.js';
+import { paymentPosition } from './costs.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -380,6 +381,22 @@ export function computeReportData(project, type, from, to) {
       });
     data.recent_issues = open.slice(0, 15);
   }
+  // Payments (cost control): certified valuations up to the report date. Client-safe: no costs, budget or margins.
+  if (project.company_id && planOf(project.company_id).features.costs) {
+    const pos = paymentPosition(project.id, asOf);
+    if (pos.certificates) {
+      data.payments = {
+        currency: project.cost_currency || 'NGN',
+        works_value: pos.works_value,
+        gross_certified: pos.gross_certified,
+        retention_held: pos.retention_held,
+        certified_due: pos.certified_due,
+        paid: pos.paid,
+        outstanding: pos.outstanding,
+        list: pos.list.slice(0, 12).map((v) => ({ number: v.number, date: v.date, gross: v.gross, amount_due: v.amount_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date })),
+      };
+    }
+  }
   return data;
 }
 
@@ -628,7 +645,7 @@ progressReportsRouter.post(
         notes: String(b.notes || '').slice(0, 6000),
         prepared_for: String(b.prepared_for || p.client || '').slice(0, 200),
         prepared_by: String(b.prepared_by || req.user.name).slice(0, 200),
-        hidden: [],
+        hidden: ['payments'], // payment figures are opt-in for each report
         milestones: data.milestones || null,
         photos,
       };

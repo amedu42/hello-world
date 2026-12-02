@@ -88,7 +88,7 @@ export default function CostPage() {
 
       {admin && (
         <div className="segmented" role="tablist">
-          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['budget', 'Budget']].map(([k, label]) => (
+          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['valuations', `Valuations (${data.valuations.length})`], ['budget', 'Budget']].map(([k, label]) => (
             <label key={k} className={tab === k ? 'on' : ''}>
               <input type="radio" name="tab" checked={tab === k} onChange={() => setTab(k)} /> {label}
             </label>
@@ -97,6 +97,7 @@ export default function CostPage() {
       )}
 
       {admin && tab === 'overview' && <Overview data={data} onSetup={() => setTab('budget')} />}
+      {admin && tab === 'valuations' && <Valuations data={data} reload={load} setNotice={setNotice} />}
       {admin && tab === 'budget' && <BudgetEditor data={data} onSaved={(msg) => { setNotice(msg); load(); }} />}
       {(!admin || tab === 'costs') && <CostList data={data} admin={admin} onEdit={setEdit} onDelete={removeCost} />}
 
@@ -136,6 +137,7 @@ function Overview({ data, onSetup }) {
         <div className="stat"><div className="stat-label">Cost to date</div><div className={`stat-value ${t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 ? 'bad' : ''}`}>{fmtShort(t.cost, cur)}</div><div className="stat-sub">{pct(t.spent_pct)} of the budget</div></div>
         <div className="stat"><div className="stat-label">Forecast final cost</div><div className={`stat-value ${over ? 'bad' : ''}`}>{fmtShort(t.forecast, cur)}</div><div className="stat-sub">{over ? `${fmtShort(-t.variance, cur)} over budget` : t.variance > 0 ? `${fmtShort(t.variance, cur)} under budget` : 'on budget'}</div></div>
       </div>
+      {data.valuations.some((v) => v.status !== 'draft') && <PaymentStrip data={data} />}
       {t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 && (
         <div className="note warn"><span><b>Cost is running ahead of the work done:</b> {fmtMoney(t.cost, cur)} spent for {fmtMoney(t.value, cur)} of work. Check the lines marked below.</span></div>
       )}
@@ -467,14 +469,17 @@ function BudgetEditor({ data, onSaved }) {
       setBusy(false);
     }
   };
-  const importFile = async (file) => {
-    if (!file) return;
+  const importFile = async (file, fromProgramme) => {
+    if (!file && !fromProgramme) return;
     setError(null);
-    setBusy(true);
+    setBusy(/\.pdf$/i.test(file?.name || fromProgramme?.name || '') ? 'ai' : true);
     try {
       const fd = new FormData();
-      fd.append('file', file);
-      setPreview(await api.post(`/api/projects/${data.project.id}/cost-budget/import`, fd));
+      if (file) fd.append('file', file);
+      else fd.append('from_programme', fromProgramme.id);
+      const got = await api.post(`/api/projects/${data.project.id}/cost-budget/import`, fd);
+      if (got.currency && got.currency !== currency) setCurrency(got.currency);
+      setPreview(got);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -494,8 +499,8 @@ function BudgetEditor({ data, onSaved }) {
         <div className="row between wrap gap">
           <h2 className="no-margin">Budget</h2>
           <div className="row gap wrap">
-            <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => importFile(e.target.files[0])} />
-            <button className="btn ghost sm" disabled={busy} onClick={() => fileRef.current?.click()}>Import BOQ (Excel/CSV)</button>
+            <input ref={fileRef} type="file" accept={data.ai ? '.xlsx,.xlsm,.csv,.pdf' : '.xlsx,.xlsm,.csv'} hidden onChange={(e) => importFile(e.target.files[0])} />
+            <button className="btn ghost sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy === 'ai' ? 'Reading the BOQ with AI…' : data.ai ? 'Import BOQ (Excel, CSV or PDF)' : 'Import BOQ (Excel/CSV)'}</button>
             <select className="inline-select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency">
               {data.currencies.map((c) => <option key={c} value={c}>{c === 'NGN' ? '₦ Naira' : '$ US dollars'}</option>)}
             </select>
@@ -505,6 +510,14 @@ function BudgetEditor({ data, onSaved }) {
           One line per bill or programme section works best. Link a line to a programme section so its value of work done follows that section's progress;
           other lines follow the project's overall progress. {!data.lines.length && data.suggested && 'We started you off with your programme sections.'}
         </p>
+        {data.programme_boqs?.length > 0 && (
+          <p className="small">
+            Or use the BOQ you gave the AI programme generator:{' '}
+            {data.programme_boqs.map((f) => (
+              <button key={f.id} className="link-btn" disabled={!!busy} onClick={() => importFile(null, f)}>{f.name}</button>
+            ))}
+          </p>
+        )}
         <ErrorNote error={error} onClose={() => setError(null)} />
         <div className="table-scroll">
           <table className="table budget-table">
@@ -549,6 +562,7 @@ function BudgetEditor({ data, onSaved }) {
           footer={<><button className="btn ghost" onClick={() => setPreview(null)}>Cancel</button>{lines.length > 0 && <button className="btn ghost" onClick={() => usePreview(false)}>Add to my lines</button>}<button className="btn primary" onClick={() => usePreview(true)}>{lines.length ? 'Replace my lines' : 'Use these lines'}</button></>}
         >
           <p className="muted small">{preview.lines.length} lines, total {fmtMoney(preview.total, currency)}{preview.truncated ? ' (only the first 300 rows were read)' : ''}. Check them, then save the budget.</p>
+          {preview.method === 'ai' && <div className="note info"><span>Read from the PDF by AI. Check the names and amounts against your BOQ before saving.</span></div>}
           <div className="table-scroll tall">
             <table className="table compact">
               <thead><tr><th>Line</th><th>Follows</th><th className="num">Budget</th></tr></thead>
@@ -612,5 +626,215 @@ function MaterialPrices({ data, onSaved }) {
       </div>
       <div className="row end budget-actions"><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save prices'}</button></div>
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ valuations and payment certificates
+
+const STATUS = { draft: ['Draft', 'risk'], certified: ['Certified', 'ahead'], paid: ['Paid', 'ahead'] };
+
+function PaymentStrip({ data }) {
+  const cur = data.currency;
+  const done = data.valuations.filter((v) => v.status !== 'draft');
+  const due = done.reduce((s, v) => s + v.amount_due, 0);
+  const paid = done.reduce((s, v) => s + (v.paid_amount || 0), 0);
+  return (
+    <div className="pay-strip small">
+      <span><b>{done.length}</b> certificate{done.length === 1 ? '' : 's'}</span>
+      <span>Gross certified <b>{fmtMoney(done[0]?.gross, cur)}</b></span>
+      <span>Paid <b>{fmtMoney(paid, cur)}</b></span>
+      <span className={due - paid > 0 ? 'warn-text' : ''}>Outstanding <b>{fmtMoney(due - paid, cur)}</b></span>
+    </div>
+  );
+}
+
+function Valuations({ data, reload, setNotice }) {
+  const cur = data.currency;
+  const [openId, setOpenId] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [share, setShare] = useState(data.share_certificates);
+  const draft = data.valuations.find((v) => v.status === 'draft');
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const v = await api.post(`/api/projects/${data.project.id}/valuations`, {});
+      await reload();
+      setOpenId(v.id);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggleShare = async (on) => {
+    setShare(on);
+    try {
+      await api.put(`/api/projects/${data.project.id}/cost-sharing`, { share_certificates: on });
+      setNotice(on ? 'Certified payment certificates are now shared in the client portal.' : 'Payment certificates are no longer shared in the client portal.');
+    } catch (e) {
+      setShare(!on);
+      setError(e.message);
+    }
+  };
+  if (!data.lines.length) {
+    return (
+      <section className="card empty-state">
+        <h2>Valuations</h2>
+        <p className="muted">Set up the budget first. Each valuation values the work done on every budget line.</p>
+      </section>
+    );
+  }
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap gap">
+          <div>
+            <h2 className="no-margin">Valuations and payment certificates</h2>
+            <p className="muted small">Each valuation starts from the progress recorded in daily reports. Adjust the percentages, certify it, download the certificate and record the payment.</p>
+          </div>
+          {!draft && <button className="btn primary" disabled={busy} onClick={create}>{busy ? 'Preparing…' : `+ Valuation No. ${(data.valuations[0]?.number || 0) + 1}`}</button>}
+        </div>
+        <ErrorNote error={error} onClose={() => setError(null)} />
+        {data.valuations.length > 0 && (
+          <div className="table-scroll">
+            <table className="table stack-mobile">
+              <thead><tr><th>No.</th><th>Valued to</th><th>Status</th><th className="num">Gross to date</th><th className="num">Amount due</th><th>Paid</th><th /></tr></thead>
+              <tbody>
+                {data.valuations.map((v) => (
+                  <tr key={v.id}>
+                    <td className="cell-title"><b>Valuation No. {v.number}</b></td>
+                    <td data-label="Valued to">{fmtDate(v.date)}</td>
+                    <td data-label="Status"><span className={`status-tag ${STATUS[v.status][1]}`}>{STATUS[v.status][0]}</span></td>
+                    <td className="num" data-label="Gross to date">{fmtMoney(v.gross, cur)}</td>
+                    <td className="num" data-label="Amount due"><b>{fmtMoney(v.amount_due, cur)}</b></td>
+                    <td data-label="Paid">{v.paid_amount != null ? `${fmtMoney(v.paid_amount, cur)} · ${fmtDate(v.paid_date)}` : v.status === 'draft' ? '–' : <span className="warn-text">Not yet</span>}</td>
+                    <td className="nowrap right">
+                      <a className="btn ghost sm" href={`/api/valuations/${v.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>{' '}
+                      <button className="btn ghost sm" onClick={() => setOpenId(v.id)}>{v.status === 'draft' ? 'Edit' : 'Open'}</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <label className="check share-cert">
+          <input type="checkbox" checked={share} onChange={(e) => toggleShare(e.target.checked)} />
+          <span>
+            <b>Share certified payment certificates in the client portal</b>
+            <br />
+            <span className="muted">Clients see certified valuations, amounts due and payments, with the PDFs. Drafts, your costs, budget and margins are never shared.</span>
+          </span>
+        </label>
+      </section>
+      {openId && <ValuationModal id={openId} cur={cur} onClose={() => setOpenId(null)} onChanged={(msg) => { if (msg) setNotice(msg); reload(); }} />}
+    </>
+  );
+}
+
+function ValuationModal({ id, cur, onClose, onChanged }) {
+  const [v, setV] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState(null);
+  useEffect(() => {
+    api.get(`/api/valuations/${id}`).then(setV).catch((e) => setError(e.message));
+  }, [id]);
+  const run = async (fn, msg, close) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fn();
+      if (out?.id) setV(out);
+      onChanged(msg);
+      if (close) onClose();
+      return true;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!v) return <Modal title="Valuation" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const draft = v.status === 'draft';
+  const totalBudget = v.items.reduce((s, i) => s + i.budget, 0);
+  // Live figures while editing a draft.
+  const gross = v.items.reduce((s, i) => s + (i.budget * (Number(i.pct) || 0)) / 100, 0);
+  const retention = (gross * (Number(v.retention_pct) || 0)) / 100;
+  const fig = draft ? { gross, retention, previous: v.previous, amount_due: gross - retention - v.previous } : v;
+  const save = () =>
+    api.put(`/api/valuations/${v.id}`, { date: v.date, retention_pct: Number(v.retention_pct), notes: v.notes || '', items: v.items.map((i) => ({ id: i.id, pct: Number(i.pct) || 0 })) });
+  return (
+    <Modal
+      title={`Valuation No. ${v.number}`}
+      wide
+      onClose={onClose}
+      footer={
+        draft ? (
+          <>
+            <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm('Delete this draft valuation?') && run(() => api.del(`/api/valuations/${v.id}`), 'Draft valuation deleted.', true)}>Delete draft</button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Valuation saved.')}>Save draft</button>
+            <button className="btn primary" disabled={busy} onClick={() => confirm(`Certify Valuation No. ${v.number} for ${fmtMoney(fig.amount_due, cur)}? The figures will be locked.`) && run(async () => { await save(); return api.post(`/api/valuations/${v.id}/certify`); }, `Valuation No. ${v.number} certified.`)}>Certify</button>
+          </>
+        ) : (
+          <>
+            {v.status === 'certified' && <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/valuations/${v.id}/reopen`), `Valuation No. ${v.number} is a draft again.`)}>Back to draft</button>}
+            <a className="btn ghost" href={`/api/valuations/${v.id}/pdf?inline=1`} target="_blank" rel="noreferrer">Certificate PDF</a>
+            {v.status === 'certified' && <button className="btn primary" onClick={() => setPay({ amount: String(v.amount_due), date: todayISO(), reference: '' })}>Record payment</button>}
+            {v.status === 'paid' && <button className="btn ghost" disabled={busy} onClick={() => confirm('Remove the recorded payment?') && run(() => api.post(`/api/valuations/${v.id}/payment`, { remove: true }), 'Payment removed.')}>Remove payment</button>}
+          </>
+        )
+      }
+    >
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      <div className="cost-grid2">
+        <Field label="Work valued up to"><input type="date" value={v.date} disabled={!draft} onChange={(e) => setV({ ...v, date: e.target.value })} /></Field>
+        <Field label="Retention (%)"><input inputMode="decimal" value={v.retention_pct} disabled={!draft} onChange={(e) => setV({ ...v, retention_pct: e.target.value })} /></Field>
+      </div>
+      <div className="table-scroll">
+        <table className="table compact val-table">
+          <thead><tr><th>Item</th><th className="num">Contract value</th><th className="num">Recorded progress</th><th className="num">% valued</th><th className="num">Value to date</th></tr></thead>
+          <tbody>
+            {v.items.map((i, k) => (
+              <tr key={i.id}>
+                <td>{i.name}</td>
+                <td className="num">{fmtMoney(i.budget, cur)}</td>
+                <td className="num muted">{i.progress == null ? '–' : `${i.progress}%`}</td>
+                <td className="num">
+                  {draft ? (
+                    <input className="cell-input num pct-input" inputMode="decimal" value={i.pct} aria-label={`% valued for ${i.name}`} onChange={(e) => setV({ ...v, items: v.items.map((x, j) => (j === k ? { ...x, pct: e.target.value } : x)) })} />
+                  ) : `${i.pct}%`}
+                </td>
+                <td className="num">{fmtMoney((i.budget * (Number(i.pct) || 0)) / 100, cur)}</td>
+              </tr>
+            ))}
+            <tr className="total"><td>Total</td><td className="num">{fmtMoney(totalBudget, cur)}</td><td /><td className="num">{totalBudget ? `${Math.round((fig.gross / totalBudget) * 1000) / 10}%` : '–'}</td><td className="num">{fmtMoney(fig.gross, cur)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <table className="table cert-sum">
+        <tbody>
+          <tr><td>Gross value of work done to date</td><td className="num">{fmtMoney(fig.gross, cur)}</td></tr>
+          <tr><td>Less retention ({v.retention_pct}%)</td><td className="num">{fmtMoney(-fig.retention, cur)}</td></tr>
+          <tr><td>Less previously certified</td><td className="num">{fmtMoney(-fig.previous, cur)}</td></tr>
+          <tr className="total"><td>Amount due</td><td className="num">{fmtMoney(fig.amount_due, cur)}</td></tr>
+          {v.status === 'paid' && <tr><td className="good-text">Paid {fmtDate(v.paid_date)}{v.payment_ref ? ` · ref ${v.payment_ref}` : ''}</td><td className="num good-text">{fmtMoney(v.paid_amount, cur)}</td></tr>}
+        </tbody>
+      </table>
+      <Field label="Notes on the certificate (optional)"><textarea rows={2} value={v.notes || ''} disabled={!draft} onChange={(e) => setV({ ...v, notes: e.target.value })} maxLength={2000} /></Field>
+      {pay && (
+        <form className="pay-form stack" onSubmit={(e) => { e.preventDefault(); run(() => api.post(`/api/valuations/${v.id}/payment`, pay), `Payment recorded for Valuation No. ${v.number}.`).then((ok) => ok && setPay(null)); }}>
+          <h3 className="no-margin">Record payment</h3>
+          <div className="cost-grid2">
+            <Field label={`Amount received (${SYM[cur]})`}><input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
+            <Field label="Date received"><input type="date" value={pay.date} max={todayISO()} onChange={(e) => setPay({ ...pay, date: e.target.value })} required /></Field>
+          </div>
+          <Field label="Payment reference (optional)"><input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} maxLength={80} /></Field>
+          <div className="row gap"><button className="btn primary" disabled={busy}>Save payment</button><button type="button" className="btn ghost" onClick={() => setPay(null)}>Cancel</button></div>
+        </form>
+      )}
+    </Modal>
   );
 }

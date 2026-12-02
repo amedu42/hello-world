@@ -15,6 +15,7 @@ import { renderProgressReportPdf } from './progressReportPdf.js';
 import { attendanceOverview } from './attendance.js';
 import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
+import { loadValuationById, paymentPosition, sendCertificatePdf } from './costs.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -122,12 +123,14 @@ export function buildPortalView(project, company, settings, mode) {
           report: (rid) => `/api/portal/progress-reports/${rid}/pdf`,
           photo: (rid, f) => `/api/portal/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
           daily: (rid) => `/api/portal/daily-reports/${rid}/pdf`,
+          cert: (vid) => `/api/portal/certificates/${vid}/pdf`,
         }
       : {
           logo: `/api/projects/${project.id}/logo`,
           report: (rid) => `/api/progress-reports/${rid}/pdf`,
           photo: (rid, f) => `/api/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
           daily: (rid) => `/api/reports/${rid}/pdf`,
+          cert: (vid) => `/api/valuations/${vid}/pdf`,
         };
   const asOf = today();
   const data = computeReportData(project, 'milestone', null, asOf);
@@ -192,6 +195,20 @@ export function buildPortalView(project, company, settings, mode) {
   if (settings.attendance) {
     const a = attendanceOverview(project.id, asOf, 14);
     out.attendance = { history: a.history, active_workers: a.active_workers };
+  }
+  // Payment certificates: only when the contractor shares them (set on the Cost control page). Never costs or budgets.
+  if (project.cost_share_certificates && planOf(project.company_id).features.costs) {
+    const pos = paymentPosition(project.id);
+    out.certificates = {
+      currency: project.cost_currency || 'NGN',
+      works_value: pos.works_value,
+      gross_certified: pos.gross_certified,
+      retention_held: pos.retention_held,
+      certified_due: pos.certified_due,
+      paid: pos.paid,
+      outstanding: pos.outstanding,
+      list: pos.list.map((v) => ({ id: v.id, number: v.number, date: v.date, gross: v.gross, amount_due: v.amount_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date, pdf: L.cert(v.id) })),
+    };
   }
   if (settings.materials) {
     const m = materialsPeriodData(project.id, '2000-01-01', asOf);
@@ -445,6 +462,15 @@ portalRouter.get('/daily-reports/:rid/pdf', requireClient, (req, res) => {
   if (!portalSettings(p).daily_reports) throw new HttpError(404, 'Report not found');
   const branding = { name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label };
   renderDailyReport(Number(req.params.rid), p, branding, res, Boolean(req.query.inline));
+});
+
+portalRouter.get('/certificates/:vid/pdf', requireClient, (req, res) => {
+  const v = loadValuationById(Number(req.params.vid));
+  if (!v || v.status === 'draft') throw new HttpError(404, 'Certificate not found');
+  const p = clientProject(req, v.project_id);
+  if (!p.cost_share_certificates || !planOf(p.company_id).features.costs) throw new HttpError(404, 'Certificate not found');
+  const branding = { name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label };
+  sendCertificatePdf(v, p, branding, res, Boolean(req.query.inline));
 });
 
 portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));

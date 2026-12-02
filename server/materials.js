@@ -5,6 +5,7 @@ import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, projectScope } from './auth.js';
 import { notifyLowStock } from './notifications.js';
+import { appEvents } from './events.js';
 import { materialsPeriodData, renderMaterialsPdf } from './materialsPdf.js';
 
 db.exec(`
@@ -302,6 +303,7 @@ materialsRouter.post('/projects/:id/material-movements', (req, res) => {
      VALUES (?,?,?,?,?,?,?,?,?,?,?, CASE WHEN ? = 'delivered' THEN (SELECT unit_price FROM materials WHERE id = ?) END)`
   ).run(p.id, v.material_id, v.date, v.type, v.quantity, v.supplier, v.reference, v.activity_id, v.location, v.notes, req.user.name, v.type, v.material_id); // the delivery is priced at today's cost-control price
   alertIfNewlyLow(req, p.id, v.material_id, was);
+  if (v.type === 'delivered') appEvents.emit('materials:changed', { projectId: p.id, user: req.user });
   res.status(201).json({ ok: true, warning: stockWarning(p.id, v.material_id), day: materialsDay(p.id, v.date) });
 });
 

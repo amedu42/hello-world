@@ -10,7 +10,13 @@ import Papa from 'papaparse';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
+import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
+import { aiEnabled, describeAIError, extractBoqWithAI } from './ai.js';
+import { renderCertificatePdf } from './valuationPdf.js';
+import { notifyCostAlert } from './notifications.js';
+import { appEvents } from './events.js';
+import { brandingForProject } from './auth.js';
 
 // ------------------------------------------------------------------ schema
 {
@@ -21,6 +27,7 @@ import { readXlsx } from './programme.js';
   if (!mcols.includes('cost_line_id')) db.exec('ALTER TABLE materials ADD COLUMN cost_line_id INTEGER');
   const mvcols = db.prepare('PRAGMA table_info(material_movements)').all().map((c) => c.name);
   if (!mvcols.includes('unit_price')) db.exec('ALTER TABLE material_movements ADD COLUMN unit_price REAL'); // price when delivered
+  if (!pcols.includes('cost_share_certificates')) db.exec('ALTER TABLE projects ADD COLUMN cost_share_certificates INTEGER NOT NULL DEFAULT 0');
 }
 db.exec(`
 CREATE TABLE IF NOT EXISTS cost_lines (
@@ -50,6 +57,32 @@ CREATE TABLE IF NOT EXISTS costs (
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_costs_project_date ON costs(project_id, date);
+CREATE TABLE IF NOT EXISTS valuations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  date TEXT NOT NULL,                       -- valuation date (work valued up to this date)
+  status TEXT NOT NULL DEFAULT 'draft',     -- draft | certified | paid
+  retention_pct REAL NOT NULL DEFAULT 5,
+  gross REAL, retention REAL, previous REAL, amount_due REAL,   -- frozen when certified
+  paid_amount REAL, paid_date TEXT, payment_ref TEXT,
+  notes TEXT,
+  prepared_by TEXT,
+  certified_at TEXT, certified_by TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(project_id, number)
+);
+CREATE TABLE IF NOT EXISTS valuation_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  valuation_id INTEGER NOT NULL REFERENCES valuations(id) ON DELETE CASCADE,
+  line_id INTEGER,
+  name TEXT NOT NULL,
+  budget REAL NOT NULL DEFAULT 0,
+  pct REAL NOT NULL DEFAULT 0,               -- % of the line's work valued
+  progress REAL,                             -- the line's recorded progress when the valuation was prepared (for reference)
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_valuation_items ON valuation_items(valuation_id, sort_order);
 `);
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
@@ -354,6 +387,18 @@ function linesFromRows(rows) {
   return out;
 }
 
+/** BOQ files already uploaded to this project's AI programme generator. */
+function programmeBoqs(projectId) {
+  const row = db.prepare('SELECT files FROM programme_drafts WHERE project_id = ?').get(projectId);
+  let files = [];
+  try {
+    files = JSON.parse(row?.files || '[]');
+  } catch {}
+  return files
+    .filter((f) => f.kind === 'boq' && /\.(pdf|xlsx|xlsm|csv)$/i.test(f.original_name || '') && fs.existsSync(path.join(UPLOAD_DIR, f.filename)))
+    .map((f) => ({ id: f.filename, name: f.original_name }));
+}
+
 const tmpUpload = multer({
   storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `boq-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
@@ -391,6 +436,10 @@ costsRouter.get('/projects/:id/costs', (req, res) => {
     suggested: summary.lines.length ? null : suggestedLines(p.id),
     materials,
     currencies: COST_CURRENCIES,
+    programme_boqs: programmeBoqs(p.id),
+    ai: aiEnabled(),
+    valuations: valuationList(p.id),
+    share_certificates: Boolean(p.cost_share_certificates),
   });
 });
 
@@ -440,24 +489,44 @@ costsRouter.post(
     try {
       const p = costProject(req, req.params.id);
       requireCostAdmin(req);
-      if (!req.file) throw new HttpError(400, 'Choose an Excel (.xlsx) or CSV file.');
-      const ext = path.extname(req.file.originalname).toLowerCase();
-      let sets;
-      if (ext === '.xlsx' || ext === '.xlsm') sets = await readXlsx(req.file.path);
-      else if (ext === '.csv' || ext === '.txt' || ext === '.tsv') sets = [Papa.parse(fs.readFileSync(req.file.path, 'utf8').trim(), { skipEmptyLines: true }).data];
-      else throw new HttpError(400, 'Upload the BOQ or budget as Excel (.xlsx) or CSV. For a PDF, export it to Excel first.');
-      let lines = null;
-      for (const rows of sets) {
-        const got = linesFromRows(rows);
-        if (got?.length && (!lines || got.length > lines.length)) lines = got;
+      // The file: uploaded now, or a BOQ already uploaded to the AI programme generator for this project.
+      let filePath, name;
+      if (req.file) [filePath, name] = [req.file.path, req.file.originalname];
+      else if (req.body?.from_programme) {
+        const f = programmeBoqs(p.id).find((x) => x.id === req.body.from_programme);
+        if (!f) throw new HttpError(404, 'That BOQ is no longer in the programme generator.');
+        [filePath, name] = [path.join(UPLOAD_DIR, f.id), f.name];
+      } else throw new HttpError(400, 'Choose your BOQ: Excel (.xlsx), CSV or PDF.');
+      const ext = path.extname(name).toLowerCase();
+      let lines = null, method = 'columns', currency = null;
+      if (ext === '.pdf') {
+        if (!aiEnabled()) throw new HttpError(400, 'Reading PDF BOQs uses AI, which is not switched on for this server. Upload the BOQ as Excel or CSV instead.');
+        try {
+          const got = await extractBoqWithAI({ pdfPath: filePath });
+          lines = got.lines;
+          currency = COST_CURRENCIES.includes(got.currency) ? got.currency : null;
+          method = 'ai';
+        } catch (e) {
+          throw new HttpError(502, `The AI couldn't read this BOQ: ${describeAIError(e)}`);
+        }
+        if (!lines.length) throw new HttpError(400, 'No bills or amounts were found in this PDF. Check it is the priced BOQ, or upload it as Excel.');
+      } else {
+        let sets;
+        if (ext === '.xlsx' || ext === '.xlsm') sets = await readXlsx(filePath);
+        else if (ext === '.csv' || ext === '.txt' || ext === '.tsv') sets = [Papa.parse(fs.readFileSync(filePath, 'utf8').trim(), { skipEmptyLines: true }).data];
+        else throw new HttpError(400, 'Upload the BOQ or budget as Excel (.xlsx), CSV or PDF.');
+        for (const rows of sets) {
+          const got = linesFromRows(rows);
+          if (got?.length && (!lines || got.length > lines.length)) lines = got;
+        }
+        if (!lines?.length) throw new HttpError(400, 'No budget lines found. The sheet needs a description column (e.g. “Description”) and an amount column (e.g. “Amount” or “Total”).');
       }
-      if (!lines?.length) throw new HttpError(400, 'No budget lines found. The sheet needs a description column (e.g. “Description”) and an amount column (e.g. “Amount” or “Total”).');
       const sections = sectionsOf(p.id);
       const out = lines.slice(0, 300).map((l) => {
         const s = sections.find((x) => x.name.toLowerCase() === l.name.toLowerCase());
         return s ? { ...l, kind: 'section', section: s.name } : { ...l, kind: /contingenc/i.test(l.name) ? 'contingency' : 'overall', section: null };
       });
-      res.json({ lines: out, truncated: lines.length > 300, total: r2(out.reduce((s, l) => s + l.budget, 0)) });
+      res.json({ lines: out, method, currency, truncated: lines.length > 300, total: r2(out.reduce((s, l) => s + l.budget, 0)) });
     } finally {
       if (req.file) removeFile(req.file.filename);
     }
@@ -507,6 +576,7 @@ costsRouter.post(
         .prepare('INSERT INTO costs (project_id, line_id, date, category, description, amount, supplier, reference, receipt_filename, recorded_by, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
         .run(p.id, v.line_id, v.date, v.category, v.description, v.amount, v.supplier, v.reference, req.file?.filename || null, req.user.name, req.user.id).lastInsertRowid;
       res.status(201).json({ ok: true, id: Number(id) });
+      checkCostAlerts(p.id, req.user);
     } catch (e) {
       if (req.file) removeFile(req.file.filename);
       throw e;
@@ -530,6 +600,7 @@ costsRouter.put(
         v.line_id, v.date, v.category, v.description, v.amount, v.supplier, v.reference, receipt, c.id
       );
       res.json({ ok: true });
+      checkCostAlerts(c.project_id, req.user);
     } catch (e) {
       if (req.file) removeFile(req.file.filename);
       throw e;
@@ -550,3 +621,209 @@ costsRouter.get('/costs/:cid/receipt', (req, res) => {
   res.set('Cache-Control', 'private, max-age=86400');
   res.sendFile(path.join(UPLOAD_DIR, c.receipt_filename));
 });
+
+
+// ================================================================== valuations and payment certificates
+// A valuation values the work done on each budget line (contingency excluded) up to a date. Retention is held back,
+// earlier certificates are deducted and the rest is the amount due. Certifying freezes the figures.
+
+const r4 = (n) => Math.round(n * 10000) / 10000;
+
+/** Figures for a valuation from its items (drafts are computed live; certified ones use the frozen figures). */
+function valuationFigures(v, items) {
+  if (v.status !== 'draft') return { gross: v.gross, retention: v.retention, previous: v.previous, amount_due: v.amount_due };
+  const gross = r2(items.reduce((s, i) => s + (i.budget * i.pct) / 100, 0));
+  const retention = r2((gross * v.retention_pct) / 100);
+  const prev = db
+    .prepare("SELECT gross, retention FROM valuations WHERE project_id = ? AND status != 'draft' AND number < ? ORDER BY number DESC LIMIT 1")
+    .get(v.project_id, v.number);
+  const previous = prev ? r2(prev.gross - prev.retention) : 0;
+  return { gross, retention, previous, amount_due: r2(gross - retention - previous) };
+}
+
+function loadValuation(id) {
+  const v = db.prepare('SELECT * FROM valuations WHERE id = ?').get(id);
+  if (!v) return null;
+  const items = db.prepare('SELECT * FROM valuation_items WHERE valuation_id = ? ORDER BY sort_order, id').all(v.id).map((i) => ({ ...i, value: r2((i.budget * i.pct) / 100) }));
+  return { ...v, items, ...valuationFigures(v, items) };
+}
+
+/** All valuations of a project (newest first) with their figures. */
+export function valuationList(projectId, { certifiedOnly = false, upTo = null } = {}) {
+  return db
+    .prepare(`SELECT id FROM valuations WHERE project_id = ? ${certifiedOnly ? "AND status != 'draft'" : ''} ${upTo ? 'AND date <= ?' : ''} ORDER BY number DESC`)
+    .all(...(upTo ? [projectId, upTo] : [projectId]))
+    .map((r) => {
+      const v = loadValuation(r.id);
+      const { items, ...rest } = v;
+      return { ...rest, item_count: items.length };
+    });
+}
+
+/** Payment position: what has been certified, held and paid (for the dashboard, reports and the portal). */
+export function paymentPosition(projectId, upTo = null) {
+  const list = valuationList(projectId, { certifiedOnly: true, upTo });
+  const latest = list[0];
+  const worksValue = r2(db.prepare("SELECT COALESCE(SUM(budget), 0) b FROM cost_lines WHERE project_id = ? AND kind != 'contingency'").get(projectId).b);
+  const certifiedDue = r2(list.reduce((s, v) => s + v.amount_due, 0));
+  const paid = r2(list.reduce((s, v) => s + (v.paid_amount || 0), 0));
+  return {
+    works_value: worksValue,
+    certificates: list.length,
+    gross_certified: latest ? latest.gross : 0,
+    retention_held: latest ? latest.retention : 0,
+    certified_due: certifiedDue,
+    paid,
+    outstanding: r2(certifiedDue - paid),
+    list,
+  };
+}
+
+function valuationFor(req, vid) {
+  const v = db
+    .prepare(`SELECT v.id, v.project_id FROM valuations v JOIN projects p ON p.id = v.project_id WHERE v.id = ? AND ${projectScope(req).sql}`)
+    .get(vid, ...projectScope(req).params);
+  if (!v) throw new HttpError(404, 'Valuation not found');
+  const p = costProject(req, v.project_id);
+  requireCostAdmin(req);
+  return { v: loadValuation(v.id), p };
+}
+
+costsRouter.post('/projects/:id/valuations', (req, res) => {
+  const p = costProject(req, req.params.id);
+  requireCostAdmin(req);
+  if (db.prepare("SELECT 1 FROM valuations WHERE project_id = ? AND status = 'draft'").get(p.id)) throw new HttpError(409, 'Finish or delete the draft valuation first.');
+  const lines = db.prepare("SELECT * FROM cost_lines WHERE project_id = ? AND kind != 'contingency' ORDER BY sort_order, id").all(p.id);
+  if (!lines.length) throw new HttpError(400, 'Set up the budget first: valuations value the work on each budget line.');
+  const date = isDate(req.body?.date) ? req.body.date : today();
+  const last = db.prepare('SELECT * FROM valuations WHERE project_id = ? ORDER BY number DESC LIMIT 1').get(p.id);
+  const lastItems = last ? new Map(db.prepare('SELECT line_id, pct FROM valuation_items WHERE valuation_id = ?').all(last.id).map((i) => [i.line_id, i.pct])) : new Map();
+  const summary = costSummary(p, date);
+  const prog = new Map(summary.lines.map((l) => [l.id, l.progress ?? 0]));
+  const id = tx(() => {
+    const vid = db
+      .prepare('INSERT INTO valuations (project_id, number, date, retention_pct, prepared_by) VALUES (?,?,?,?,?)')
+      .run(p.id, (last?.number || 0) + 1, date, last ? last.retention_pct : 5, req.user.name).lastInsertRowid;
+    lines.forEach((l, i) => {
+      const progress = prog.get(l.id) ?? 0;
+      // Value at the recorded progress, never below what was certified before.
+      const pct = Math.max(progress, lastItems.get(l.id) ?? 0);
+      db.prepare('INSERT INTO valuation_items (valuation_id, line_id, name, budget, pct, progress, sort_order) VALUES (?,?,?,?,?,?,?)').run(vid, l.id, l.name, l.budget, r4(pct), progress, i);
+    });
+    return vid;
+  });
+  res.status(201).json(loadValuation(id));
+});
+
+costsRouter.get('/valuations/:vid', (req, res) => res.json(valuationFor(req, req.params.vid).v));
+
+costsRouter.put('/valuations/:vid', (req, res) => {
+  const { v } = valuationFor(req, req.params.vid);
+  if (v.status !== 'draft') throw new HttpError(400, 'This valuation is certified. Move it back to draft to change it.');
+  const b = req.body || {};
+  if (b.date !== undefined && !isDate(b.date)) throw new HttpError(400, 'Enter the valuation date.');
+  const ret = b.retention_pct === undefined ? v.retention_pct : Number(b.retention_pct);
+  if (!(ret >= 0 && ret <= 20)) throw new HttpError(400, 'Retention must be between 0% and 20%.');
+  tx(() => {
+    db.prepare('UPDATE valuations SET date = ?, retention_pct = ?, notes = ? WHERE id = ?').run(b.date || v.date, ret, b.notes === undefined ? v.notes : clean(b.notes, 2000), v.id);
+    for (const it of Array.isArray(b.items) ? b.items : []) {
+      const pct = Number(it.pct);
+      if (!(pct >= 0 && pct <= 100)) throw new HttpError(400, 'Each line must be valued between 0% and 100%.');
+      db.prepare('UPDATE valuation_items SET pct = ? WHERE id = ? AND valuation_id = ?').run(r4(pct), it.id, v.id);
+    }
+  });
+  res.json(loadValuation(v.id));
+});
+
+costsRouter.post('/valuations/:vid/certify', (req, res) => {
+  const { v } = valuationFor(req, req.params.vid);
+  if (v.status !== 'draft') throw new HttpError(400, 'Already certified.');
+  if (v.gross <= 0) throw new HttpError(400, 'Value some work before certifying.');
+  db.prepare("UPDATE valuations SET status = 'certified', gross = ?, retention = ?, previous = ?, amount_due = ?, certified_at = datetime('now'), certified_by = ? WHERE id = ?").run(
+    v.gross, v.retention, v.previous, v.amount_due, req.user.name, v.id
+  );
+  res.json(loadValuation(v.id));
+});
+
+costsRouter.post('/valuations/:vid/reopen', (req, res) => {
+  const { v } = valuationFor(req, req.params.vid);
+  if (v.status === 'draft') throw new HttpError(400, 'Already a draft.');
+  if (v.status === 'paid') throw new HttpError(400, 'Remove the payment before moving the valuation back to draft.');
+  if (db.prepare('SELECT 1 FROM valuations WHERE project_id = ? AND number > ?').get(v.project_id, v.number)) throw new HttpError(400, 'Only the latest valuation can go back to draft.');
+  db.prepare("UPDATE valuations SET status = 'draft', gross = NULL, retention = NULL, previous = NULL, amount_due = NULL, certified_at = NULL, certified_by = NULL WHERE id = ?").run(v.id);
+  res.json(loadValuation(v.id));
+});
+
+costsRouter.post('/valuations/:vid/payment', (req, res) => {
+  const { v } = valuationFor(req, req.params.vid);
+  if (v.status === 'draft') throw new HttpError(400, 'Certify the valuation before recording a payment.');
+  const b = req.body || {};
+  if (b.remove) {
+    db.prepare("UPDATE valuations SET status = 'certified', paid_amount = NULL, paid_date = NULL, payment_ref = NULL WHERE id = ?").run(v.id);
+    return res.json(loadValuation(v.id));
+  }
+  const amount = money(b.amount);
+  if (amount == null || Number.isNaN(amount) || amount <= 0) throw new HttpError(400, 'Enter the amount received.');
+  if (!isDate(b.date)) throw new HttpError(400, 'Enter the date it was received.');
+  db.prepare("UPDATE valuations SET status = 'paid', paid_amount = ?, paid_date = ?, payment_ref = ? WHERE id = ?").run(amount, b.date, clean(b.reference, 80), v.id);
+  res.json(loadValuation(v.id));
+});
+
+costsRouter.delete('/valuations/:vid', (req, res) => {
+  const { v } = valuationFor(req, req.params.vid);
+  if (v.status !== 'draft') throw new HttpError(400, 'Only draft valuations can be deleted.');
+  db.prepare('DELETE FROM valuations WHERE id = ?').run(v.id);
+  res.json({ ok: true });
+});
+
+// Share certified valuations / payment certificates in the client portal (off by default).
+costsRouter.put('/projects/:id/cost-sharing', (req, res) => {
+  const p = costProject(req, req.params.id);
+  requireCostAdmin(req);
+  db.prepare('UPDATE projects SET cost_share_certificates = ? WHERE id = ?').run(req.body?.share_certificates ? 1 : 0, p.id);
+  res.json({ ok: true });
+});
+
+/** The certificate PDF for a valuation: used by the app and by the client portal. */
+export function sendCertificatePdf(v, project, branding, res, inline) {
+  const file = `${String(project.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_Valuation_${v.number}.pdf`;
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${file}"`);
+  renderCertificatePdf({ project, valuation: v, currency: project.cost_currency || 'NGN', branding }, res);
+}
+export const loadValuationById = loadValuation;
+
+costsRouter.get('/valuations/:vid/pdf', (req, res) => {
+  const { v, p } = valuationFor(req, req.params.vid);
+  sendCertificatePdf(v, p, brandingForProject(p), res, Boolean(req.query.inline));
+});
+
+// ================================================================== cost alerts (push)
+// Admins are told once when a budget line goes over budget, and once a week while cost runs ahead of the work done.
+const notifyCost = (a) => notifyCostAlert(a);
+// Priced material deliveries change costs too.
+appEvents.on('materials:changed', ({ projectId, user }) => checkCostAlerts(projectId, user));
+export function checkCostAlerts(projectId, byUser = null) {
+  try {
+    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+    if (!p?.company_id || !planOf(p.company_id).features.costs) return;
+    const sm = costSummary({ ...p });
+    if (!sm.lines.length) return;
+    const cur = sm.currency;
+    const fmt = (n) => `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    for (const l of sm.lines.filter((x) => x.status === 'over')) {
+      notifyCost({ project: p, key: `cost-over:${l.id}`, byUser, title: `Over budget – ${l.name}`, body: `${p.name}: ${fmt(l.cost)} spent against a budget of ${fmt(l.budget)}.` });
+    }
+    const t = sm.totals;
+    if (t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01) {
+      const week = (() => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+        return d.toISOString().slice(0, 10);
+      })();
+      notifyCost({ project: p, key: `cost-ahead:${p.id}:${week}`, byUser, title: `Cost ahead of work – ${p.name}`, body: `${fmt(t.cost)} spent for ${fmt(t.value)} of work done. Forecast final cost ${fmt(t.forecast)} against a budget of ${fmt(t.budget)}.` });
+    }
+  } catch (e) {
+    console.warn('Cost alert check failed:', e.message);
+  }
+}

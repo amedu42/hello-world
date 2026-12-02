@@ -7,6 +7,8 @@ const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
 const statusCls = (s) => (/late|overdue|risk/i.test(s || '') ? 'bad-text' : /on time|complete/i.test(s || '') ? 'good-text' : '');
 
+const money = (n, cur) => (n == null ? '–' : `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString()}`);
+
 export default function PortalProjectView({ v }) {
   const variance = v.overall.variance;
   return (
@@ -94,6 +96,40 @@ export default function PortalProjectView({ v }) {
           </div>
         )}
       </section>
+
+      {v.certificates && (
+        <section className="card">
+          <h2 className="no-margin">Payment certificates</h2>
+          {v.certificates.list.length === 0 ? (
+            <p className="muted">No payment certificates have been issued yet.</p>
+          ) : (
+            <>
+              <div className="pay-strip small">
+                <span>Certified for payment <b>{money(v.certificates.certified_due, v.certificates.currency)}</b></span>
+                <span>Paid <b>{money(v.certificates.paid, v.certificates.currency)}</b></span>
+                <span>Outstanding <b>{money(v.certificates.outstanding, v.certificates.currency)}</b></span>
+                <span>Retention held <b>{money(v.certificates.retention_held, v.certificates.currency)}</b></span>
+              </div>
+              <div className="table-scroll">
+                <table className="table stack-mobile">
+                  <thead><tr><th>Certificate</th><th>Valued to</th><th className="num">Amount due</th><th>Paid</th><th /></tr></thead>
+                  <tbody>
+                    {v.certificates.list.map((c) => (
+                      <tr key={c.id}>
+                        <td className="cell-title"><b>Valuation No. {c.number}</b></td>
+                        <td data-label="Valued to">{d(c.date)}</td>
+                        <td className="num" data-label="Amount due">{money(c.amount_due, v.certificates.currency)}</td>
+                        <td data-label="Paid">{c.paid_amount != null ? `${money(c.paid_amount, v.certificates.currency)} · ${d(c.paid_date)}` : 'Not yet'}</td>
+                        <td className="right"><a className="btn ghost sm" href={c.pdf} target="_blank" rel="noreferrer">PDF</a></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {v.photos.length > 0 && (
         <section className="card">
