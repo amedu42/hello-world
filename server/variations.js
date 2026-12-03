@@ -12,6 +12,8 @@ import {
   certifiersOf, costProject, requireCostAdmin, isCostAdmin, CostError as HttpError, parseMoney, isISODate, round2 as r2, todayStr as today, removeUpload, wrapAsync as wrap,
 } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
+import { aiEnabled, describeAIError, draftVariationWithAI } from './ai.js';
+import { planOf } from './plans.js';
 import { appUrl, sendMail, variationSubmittedEmail } from './mail.js';
 import { renderVariationPdf, renderRegisterPdf } from './variationPdf.js';
 
@@ -161,6 +163,7 @@ variationsRouter.get('/projects/:id/variations', (req, res) => {
     variations: variationList(p.id, { admin, userId: req.user.id }),
     totals: admin ? variationTotals(p.id) : null,
     self_certify: Boolean(p.cost_self_certify),
+    ai: aiEnabled() && Boolean(planOf(p.company_id).features.notes),
     certifiers: admin ? certifiersOf(p.id).map((c) => ({ name: c.name, email: c.email })) : [],
   });
 });
@@ -203,6 +206,32 @@ variationsRouter.post(
     } catch (e) {
       for (const f of req.files || []) removeUpload(f.filename);
       throw e;
+    }
+  })
+);
+
+// AI: draft a variation from site notes and photos (nothing is saved; the form is filled for review).
+const aiUpload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 8 * 1024 * 1024, files: 4 }, fileFilter: (_r, f, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(f.mimetype)) });
+variationsRouter.post(
+  '/projects/:id/variations/ai-draft',
+  aiUpload.array('photos', 4),
+  wrap(async (req, res) => {
+    try {
+      const p = costProject(req, req.params.id);
+      if (!aiEnabled()) throw new HttpError(400, 'AI is not switched on for this server.');
+      if (!planOf(p.company_id).features.notes) throw new HttpError(402, 'Drafting with AI is included in the Professional plan and above.');
+      const notes = text(req.body?.notes, 4000);
+      if (!notes && !req.files?.length) throw new HttpError(400, 'Describe what happened on site, or add photos.');
+      let draft;
+      try {
+        draft = await draftVariationWithAI({ notes, images: (req.files || []).map((f) => ({ path: f.path, mime: f.mimetype })), date: today() });
+      } catch (e) {
+        throw new HttpError(502, `The AI couldn't draft this variation: ${describeAIError(e)}`);
+      }
+      if (!isCostAdmin(req)) delete draft.items; // members don't price variations
+      res.json(draft);
+    } finally {
+      for (const f of req.files || []) fs.rm(f.path, { force: true }, () => {});
     }
   })
 );
@@ -495,4 +524,44 @@ export function notifyDecision(p, v) {
       ? `${v.decided_by} approved ${v.title}: ${amt(v.agreed_amount)}${v.agreed_days ? `, ${v.agreed_days} days` : ''} (quoted ${amt(v.quote_amount)}).`
       : `${v.decided_by} rejected ${v.title}${v.decision_notes ? `: ${v.decision_notes}` : '.'}`,
   });
+}
+
+// ------------------------------------------------------------------ extensions of time
+const addDaysISO = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+/**
+ * Contract completion: the original date (the project's end date, or the programme's last finish) extended by the
+ * days agreed on approved variations (calendar days). `upTo` limits it to variations decided by that date.
+ */
+export function completionDates(project, fallbackFinish = null, upTo = null) {
+  const original = project.end_date || fallbackFinish || null;
+  const extensions = db
+    .prepare(`SELECT id, number, title, agreed_days, decided_date FROM variations WHERE project_id = ? AND status = 'approved' AND agreed_days > 0 ${upTo ? 'AND decided_date <= ?' : ''} ORDER BY decided_date, number`)
+    .all(...(upTo ? [project.id, upTo] : [project.id]))
+    .map((v) => ({ code: code(v), title: v.title, days: v.agreed_days, date: v.decided_date }));
+  const days = extensions.reduce((s, e) => s + e.days, 0);
+  return { original, days, revised: original && days ? addDaysISO(original, days) : original, extensions };
+}
+
+/** Variations for a progress report (client-facing): submitted and decided ones up to the report date. No drafts. */
+export function reportVariations(projectId, asOf) {
+  const list = db
+    .prepare("SELECT id FROM variations WHERE project_id = ? AND status IN ('submitted','approved','rejected') AND substr(COALESCE(submitted_at, created_at), 1, 10) <= ? ORDER BY number")
+    .all(projectId, asOf)
+    .map((r) => loadVariation(r.id));
+  if (!list.length) return null;
+  const approved = list.filter((v) => v.status === 'approved');
+  const pending = list.filter((v) => v.status === 'submitted');
+  return {
+    approved_total: r2(approved.reduce((s, v) => s + v.agreed_amount, 0)),
+    approved_count: approved.length,
+    pending_total: r2(pending.reduce((s, v) => s + v.quote, 0)),
+    pending_count: pending.length,
+    days_agreed: approved.reduce((s, v) => s + (v.agreed_days || 0), 0),
+    list: list.map((v) => ({
+      code: v.code, title: v.title, change_type: v.change_type, status: v.status, instruction_ref: v.instruction_ref,
+      quote: v.quote, agreed: v.status === 'approved' ? v.agreed_amount : null, days: v.status === 'approved' ? v.agreed_days : v.days_claimed,
+      progress: v.status === 'approved' ? v.progress : null,
+    })),
+  };
 }

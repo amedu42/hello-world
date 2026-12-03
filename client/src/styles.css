@@ -1050,3 +1050,6 @@ tr.editing td { vertical-align: middle; }
 .decided-vars { margin-top: 10px; }
 .decided-vars ul { margin: 6px 0 0; padding-left: 18px; }
 .pre-wrap { white-space: pre-wrap; }
+.eot-note { margin: 2px 0 0; color: var(--warn); }
+.ai-draft-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.ai-draft { border: 1px dashed var(--line-2); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: var(--surface-2); }

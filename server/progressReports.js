@@ -15,6 +15,7 @@ import { materialsPeriodData } from './materialsPdf.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
 import { appEvents } from './events.js';
 import { paymentPosition } from './costs.js';
+import { completionDates, reportVariations } from './variations.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -223,7 +224,7 @@ function curve(projectId, acts, frame, asOf) {
   return { actual, planned, as_of: asOf };
 }
 
-function milestonesFrom(sections, frame, forecast, asOf) {
+function milestonesFrom(sections, frame, forecast, asOf, eot = null) {
   const rows = sections
     .filter((s) => s.planned_finish || s.actual_finish)
     .map((s) => {
@@ -243,7 +244,7 @@ function milestonesFrom(sections, frame, forecast, asOf) {
     rows.push({
       key: 'project',
       auto: true,
-      name: 'Practical completion',
+      name: eot?.days ? `Practical completion (extended ${eot.days} days)` : 'Practical completion',
       planned: frame.finish,
       actual,
       forecast: actual ? null : forecast.date,
@@ -251,7 +252,7 @@ function milestonesFrom(sections, frame, forecast, asOf) {
       status: actual
         ? daysBetween(frame.finish, actual) > 0 ? `Completed ${daysBetween(frame.finish, actual)} days late` : 'Completed on time'
         : late == null ? 'No forecast yet' : late > 0 ? `Forecast ${late} days late` : 'Forecast on time',
-      remarks: '',
+      remarks: eot?.days ? `Originally ${fmt(eot.original)}; extended by ${eot.extensions.map((e) => `${e.code} (${e.days} days)`).join(', ')}` : '',
     });
   }
   return rows;
@@ -263,6 +264,9 @@ export function computeReportData(project, type, from, to) {
   const H = history(project.id, acts);
   const asOf = to;
   const frame = projectFrame(project, acts);
+  // Extensions of time from approved variations move the contract completion date.
+  const eot = completionDates(project, frame.finish, asOf);
+  const target = { ...frame, finish: eot.revised || frame.finish };
   const progNow = H.at(asOf);
   const actual = weighted(acts, progNow);
   const planned = plannedOverall(acts, asOf);
@@ -305,7 +309,7 @@ export function computeReportData(project, type, from, to) {
     as_of: asOf,
     from: from || null,
     to,
-    project: { name: project.name, code: project.code, client: project.client, location: project.location, contractor: project.contractor, start: frame.start, finish: frame.finish },
+    project: { name: project.name, code: project.code, client: project.client, location: project.location, contractor: project.contractor, start: frame.start, finish: target.finish, original_finish: eot.days ? eot.original : null, eot_days: eot.days, extensions: eot.extensions },
     overall: { actual, planned, variance: planned == null ? null : r1(actual - planned), schedule_variance_days: svDays, forecast_finish: fc.date, progress_per_week: fc.rate, remaining: r1(100 - actual) },
     counts,
     sections,
@@ -368,7 +372,7 @@ export function computeReportData(project, type, from, to) {
       notes: reps.filter((r) => r.notes).map((r) => ({ date: r.report_date, notes: r.notes })).slice(0, 10),
     };
   } else {
-    data.milestones = milestonesFrom(sections, frame, fc, asOf);
+    data.milestones = milestonesFrom(sections, target, fc, asOf, eot);
     const open = db
       .prepare('SELECT r.report_date, r.issues FROM reports r WHERE r.project_id = ? AND r.report_date BETWEEN ? AND ? ORDER BY r.report_date DESC')
       .all(project.id, addDays(asOf, -30), asOf)
@@ -380,6 +384,11 @@ export function computeReportData(project, type, from, to) {
         return list.map((i) => ({ date: r.report_date, ...i }));
       });
     data.recent_issues = open.slice(0, 15);
+  }
+  // Variations (cost control): submitted and decided variations. Client-facing: no drafts, no costs.
+  if (project.company_id && planOf(project.company_id).features.costs) {
+    const vr = reportVariations(project.id, asOf);
+    if (vr) data.variations = { currency: project.cost_currency || 'NGN', ...vr };
   }
   // Payments (cost control): certified payment certificates up to the report date. Client-safe: no costs, budget or margins.
   if (project.company_id && planOf(project.company_id).features.costs) {
@@ -645,7 +654,7 @@ progressReportsRouter.post(
         notes: String(b.notes || '').slice(0, 6000),
         prepared_for: String(b.prepared_for || p.client || '').slice(0, 200),
         prepared_by: String(b.prepared_by || req.user.name).slice(0, 200),
-        hidden: ['payments'], // payment figures are opt-in for each report
+        hidden: ['payments', 'variations'], // payment and variation figures are opt-in for each report
         milestones: data.milestones || null,
         photos,
       };

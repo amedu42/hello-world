@@ -10,7 +10,7 @@ import { aiEnabled, describeAIError, parseSiteNotes, generateReportSummary, temp
 import { attendanceRouter, daySummary } from './attendance.js';
 import { materialsDay, materialsRouter } from './materials.js';
 import { costsRouter } from './costs.js';
-import { variationsRouter } from './variations.js';
+import { completionDates, variationsRouter } from './variations.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
@@ -202,7 +202,9 @@ app.get('/api/projects/:id', (req, res) => {
     });
   const overall = computeOverall(p.id);
   const curve = [...reports].reverse().map((r) => ({ date: r.report_date, actual: r.overall_progress, planned: plannedOverall(activities, r.report_date) }));
-  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve });
+  // Extensions of time agreed on approved variations move the completion date.
+  const eot = completionDates(p, activities.map((a) => a.end_date).filter(Boolean).sort().pop() || null);
+  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null });
 });
 
 app.put('/api/projects/:id', (req, res) => {

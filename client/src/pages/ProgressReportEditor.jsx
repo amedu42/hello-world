@@ -9,8 +9,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { StatusTag } from './ProgressReportsPage.jsx';
 
 const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -24,6 +24,7 @@ const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones: target vs actual',
+  variations: 'Variations',
   payments: 'Payments (certified amounts)',
   photos: 'Photos',
 };
@@ -215,7 +216,7 @@ export default function ProgressReportEditor() {
         ))}
       </div>
 
-      {LAYOUT[r.type].filter((block) => block !== 'payments' || r.data.payments).map((block) => {
+      {LAYOUT[r.type].filter((block) => (block !== 'payments' || r.data.payments) && (block !== 'variations' || r.data.variations)).map((block) => {
         const s = sectionByKey.get(block);
         if (s) {
           return (
@@ -329,6 +330,18 @@ function Figure({ block, r, locked, setContent, onUpload, uploading, photoUrl })
           {s.materials.length > 0 && (
             <Table cols={[{ label: 'Material', get: (x) => x.name }, { label: 'Received', num: 1, get: (x) => `${x.delivered} ${x.unit}` }, { label: 'Used', num: 1, get: (x) => x.used }, { label: 'In stock', num: 1, get: (x) => x.closing + (x.low ? ' (low)' : ''), cls: (x) => (x.low ? 'bad-text' : '') }]} rows={s.materials} />
           )}
+        </>
+      );
+    }
+    case 'variations': {
+      const vr = D.variations;
+      const m = (n) => (n == null ? '–' : `${n < 0 ? '−' : ''}${vr.currency === 'USD' ? '$' : '₦'}${Math.abs(Math.round(n)).toLocaleString()}`);
+      const st = { approved: 'Approved', submitted: 'Awaiting approval', rejected: 'Rejected' };
+      return (
+        <>
+          <p className="small">Approved <b>{m(vr.approved_total)}</b> ({vr.approved_count}) · Awaiting approval <b>{m(vr.pending_total)}</b> ({vr.pending_count}) · Time agreed <b>{vr.days_agreed} days</b></p>
+          <Table cols={[{ label: 'No.', get: (x) => x.code }, { label: 'Variation', get: (x) => x.title }, { label: 'Status', get: (x) => st[x.status], cls: (x) => (x.status === 'approved' ? 'good-text' : x.status === 'rejected' ? 'bad-text' : 'warn-text') }, { label: 'Amount', num: 1, get: (x) => m(x.status === 'approved' ? x.agreed : x.quote) }, { label: 'Days', num: 1, get: (x) => x.days || 0 }, { label: 'Done', num: 1, get: (x) => (x.progress == null ? '–' : `${x.progress}%`) }]} rows={vr.list} />
+          <p className="muted small">Drafts and your costs are never included. Amounts awaiting approval are as quoted.</p>
         </>
       );
     }
