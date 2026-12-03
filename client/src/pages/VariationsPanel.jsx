@@ -206,7 +206,6 @@ function VariationModal({ id, projectId, meta, admin, onClose, onChanged, onCrea
         </div>
       )}
 
-      {draft && meta.ai && <AiDraft projectId={projectId} photos={files} onDraft={(d) => setV({ ...v, ...d, items: admin && d.items?.length ? d.items : v.items, days_claimed: admin && d.days_claimed ? d.days_claimed : v.days_claimed })} />}
       <fieldset className="var-fields" disabled={!draft}>
         <div className="cost-grid2">
           <Field label="Title" className="span2"><input value={v.title} onChange={set('title')} maxLength={160} required placeholder="e.g. Additional borehole and pump house" /></Field>
@@ -409,47 +408,3 @@ function LinkTasks({ v, onClose, onSaved }) {
   );
 }
 
-/** Describe what happened (and attach photos above); AI fills in the form for review. */
-function AiDraft({ projectId, photos, onDraft }) {
-  const [open, setOpen] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const [done, setDone] = useState(false);
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const fd = new FormData();
-      fd.append('notes', notes);
-      for (const f of photos.filter((x) => /^image\//.test(x.type)).slice(0, 4)) fd.append('photos', f);
-      onDraft(await api.post(`/api/projects/${projectId}/variations/ai-draft`, fd));
-      setDone(true);
-      setOpen(false);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (!open) {
-    return (
-      <div className="ai-draft-bar">
-        <button className="btn ghost sm" onClick={() => setOpen(true)}>✨ Draft with AI from site notes and photos</button>
-        {done && <span className="muted small">Filled in by AI: check every field before saving.</span>}
-      </div>
-    );
-  }
-  return (
-    <div className="ai-draft">
-      <Field label="What happened on site?" hint="e.g. who instructed what, where, quantities. Photos you add below are read too (up to 4).">
-        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} placeholder="Arc. Bello instructed us this morning to add a borehole behind block B, about 80 m deep, with a small pump house…" autoFocus />
-      </Field>
-      <ErrorNote error={error} onClose={() => setError(null)} />
-      <div className="row gap">
-        <button className="btn primary sm" disabled={busy || (!notes.trim() && !photos.length)} onClick={run}>{busy ? 'Drafting…' : 'Draft the variation'}</button>
-        <button className="btn ghost sm" onClick={() => setOpen(false)}>Cancel</button>
-      </div>
-    </div>
-  );
-}

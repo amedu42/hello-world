@@ -12,8 +12,6 @@ import {
   certifiersOf, costProject, requireCostAdmin, isCostAdmin, CostError as HttpError, parseMoney, isISODate, round2 as r2, todayStr as today, removeUpload, wrapAsync as wrap,
 } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
-import { aiEnabled, describeAIError, draftVariationWithAI } from './ai.js';
-import { planOf } from './plans.js';
 import { appUrl, sendMail, variationSubmittedEmail } from './mail.js';
 import { renderVariationPdf, renderRegisterPdf } from './variationPdf.js';
 
@@ -163,7 +161,6 @@ variationsRouter.get('/projects/:id/variations', (req, res) => {
     variations: variationList(p.id, { admin, userId: req.user.id }),
     totals: admin ? variationTotals(p.id) : null,
     self_certify: Boolean(p.cost_self_certify),
-    ai: aiEnabled() && Boolean(planOf(p.company_id).features.notes),
     certifiers: admin ? certifiersOf(p.id).map((c) => ({ name: c.name, email: c.email })) : [],
   });
 });
@@ -206,32 +203,6 @@ variationsRouter.post(
     } catch (e) {
       for (const f of req.files || []) removeUpload(f.filename);
       throw e;
-    }
-  })
-);
-
-// AI: draft a variation from site notes and photos (nothing is saved; the form is filled for review).
-const aiUpload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 8 * 1024 * 1024, files: 4 }, fileFilter: (_r, f, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(f.mimetype)) });
-variationsRouter.post(
-  '/projects/:id/variations/ai-draft',
-  aiUpload.array('photos', 4),
-  wrap(async (req, res) => {
-    try {
-      const p = costProject(req, req.params.id);
-      if (!aiEnabled()) throw new HttpError(400, 'AI is not switched on for this server.');
-      if (!planOf(p.company_id).features.notes) throw new HttpError(402, 'Drafting with AI is included in the Professional plan and above.');
-      const notes = text(req.body?.notes, 4000);
-      if (!notes && !req.files?.length) throw new HttpError(400, 'Describe what happened on site, or add photos.');
-      let draft;
-      try {
-        draft = await draftVariationWithAI({ notes, images: (req.files || []).map((f) => ({ path: f.path, mime: f.mimetype })), date: today() });
-      } catch (e) {
-        throw new HttpError(502, `The AI couldn't draft this variation: ${describeAIError(e)}`);
-      }
-      if (!isCostAdmin(req)) delete draft.items; // members don't price variations
-      res.json(draft);
-    } finally {
-      for (const f of req.files || []) fs.rm(f.path, { force: true }, () => {});
     }
   })
 );
