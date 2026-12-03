@@ -6,6 +6,7 @@ import { api, fmtDate, todayISO } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
 import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/PaymentApplication.jsx';
+import VariationsPanel from './VariationsPanel.jsx';
 
 const SYM = { NGN: '₦', USD: '$' };
 export const fmtMoney = (n, cur = 'NGN') => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
@@ -90,7 +91,7 @@ export default function CostPage() {
 
       {admin && (
         <div className="segmented" role="tablist">
-          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['payments', `Payments (${data.applications.length})`], ['budget', 'Budget']].map(([k, label]) => (
+          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['variations', 'Variations'], ['payments', `Payments (${data.applications.length})`], ['budget', 'Budget']].map(([k, label]) => (
             <label key={k} className={tab === k ? 'on' : ''}>
               <input type="radio" name="tab" checked={tab === k} onChange={() => setTab(k)} /> {label}
             </label>
@@ -99,9 +100,11 @@ export default function CostPage() {
       )}
 
       {admin && tab === 'overview' && <Overview data={data} onSetup={() => setTab('budget')} />}
+      {admin && tab === 'variations' && <VariationsPanel projectId={id} admin setNotice={(m) => { setNotice(m); load(); }} />}
       {admin && tab === 'payments' && <Applications data={data} reload={load} setNotice={setNotice} />}
       {admin && tab === 'budget' && <BudgetEditor data={data} onSaved={(msg) => { setNotice(msg); load(); }} />}
       {(!admin || tab === 'costs') && <CostList data={data} admin={admin} onEdit={setEdit} onDelete={removeCost} />}
+      {!admin && <VariationsPanel projectId={id} admin={false} setNotice={setNotice} />}
 
       {edit && (
         <CostModal
@@ -134,7 +137,7 @@ function Overview({ data, onSetup }) {
   return (
     <>
       <div className="kpi-row">
-        <div className="stat"><div className="stat-label">Budget</div><div className="stat-value">{fmtShort(t.budget, cur)}</div><div className="stat-sub">{t.contingency ? `incl. ${fmtShort(t.contingency, cur)} contingency` : 'no contingency'}</div></div>
+        <div className="stat"><div className="stat-label">Budget</div><div className="stat-value">{fmtShort(t.budget, cur)}</div><div className="stat-sub">{t.variations ? `${fmtShort(t.original_budget, cur)} + ${fmtShort(t.variations, cur)} variations` : t.contingency ? `incl. ${fmtShort(t.contingency, cur)} contingency` : 'no contingency'}</div></div>
         <div className="stat"><div className="stat-label">Value of work done</div><div className="stat-value">{fmtShort(t.value, cur)}</div><div className="stat-sub">{pct(t.progress)} of the work · planned {fmtShort(t.planned_value, cur)}</div></div>
         <div className="stat"><div className="stat-label">Cost to date</div><div className={`stat-value ${t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 ? 'bad' : ''}`}>{fmtShort(t.cost, cur)}</div><div className="stat-sub">{pct(t.spent_pct)} of the budget</div></div>
         <div className="stat"><div className="stat-label">Forecast final cost</div><div className={`stat-value ${over ? 'bad' : ''}`}>{fmtShort(t.forecast, cur)}</div><div className="stat-sub">{over ? `${fmtShort(-t.variance, cur)} over budget` : t.variance > 0 ? `${fmtShort(t.variance, cur)} under budget` : 'on budget'}</div></div>
@@ -164,7 +167,7 @@ function Overview({ data, onSetup }) {
                     {l.status === 'over' && <span className="status-tag behind sm-tag">Over budget</span>}
                     {l.status === 'forecast' && <span className="status-tag risk sm-tag">Forecast over budget</span>}
                     {l.status === 'watch' && <span className="status-tag risk sm-tag">Cost ahead of work</span>}
-                    <div className="muted small">{l.kind === 'contingency' ? 'Contingency' : l.kind === 'section' ? `Programme section · ${l.activity_count} tasks` : 'Follows overall progress'}</div>
+                    <div className="muted small">{l.kind === 'variation' ? (l.budget < 0 ? 'Approved omission' : `Approved variation · ${l.activity_count} task${l.activity_count === 1 ? '' : 's'}`) : l.kind === 'contingency' ? 'Contingency' : l.kind === 'section' ? `Programme section · ${l.activity_count} tasks` : 'Follows overall progress'}</div>
                   </td>
                   <td className="num" data-label="Budget">{fmtMoney(l.budget, cur)}</td>
                   <td data-label="Progress">{l.kind === 'contingency' ? <span className="muted small">{l.budget ? `${Math.round((l.cost / l.budget) * 100)}% used` : '–'}</span> : <div className="cost-prog"><ProgressBar value={l.progress} planned={l.planned} size="sm" /><span className="small">{pct(l.progress)}</span></div>}</td>
@@ -444,7 +447,7 @@ function BudgetEditor({ data, onSaved }) {
   const cur0 = data.currency;
   const [currency, setCurrency] = useState(cur0);
   const [lines, setLines] = useState(() =>
-    (data.lines.length ? data.lines : data.suggested || []).map((l) => ({ key: l.id || `n${++tmpId}`, id: l.id || null, name: l.name, kind: l.kind, section: l.section, budget: l.budget ? String(l.budget) : '' }))
+    (data.lines.some((l) => l.kind !== 'variation') ? data.lines.filter((l) => l.kind !== 'variation') : data.suggested || []).map((l) => ({ key: l.id || `n${++tmpId}`, id: l.id || null, name: l.name, kind: l.kind, section: l.section, budget: l.budget ? String(l.budget) : '' }))
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
