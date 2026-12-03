@@ -311,3 +311,20 @@ Review it and certify the amount in the client portal: ${link}
   <p style="margin:22px 0">${button(link, 'Review and certify')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `Payment Application No. ${number} for ${project}`, text, html };
 }
+
+export function variationSubmittedEmail({ name, company, project, code, title, amount, days, link }) {
+  const text = `Hi ${name},
+
+${company} has submitted variation ${code} for ${project}: ${title}.
+Quoted: ${amount}${days ? `, ${days} extra days` : ''}.
+
+Review it and approve or reject it in the client portal: ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(company)}</b> has submitted variation <b>${esc(code)}</b> for <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(title)}</b><br>Quoted: <b>${esc(amount)}</b>${days ? ` · ${esc(days)} extra days` : ''}</div>
+  <p>Review the quotation and approve it, with the agreed amount and time, or reject it, in the client portal.</p>
+  <p style="margin:22px 0">${button(link, 'Review the variation')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `Variation ${code} for ${project}: ${title}`, text, html };
+}

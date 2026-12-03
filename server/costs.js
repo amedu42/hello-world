@@ -29,6 +29,8 @@ import { brandingForProject } from './auth.js';
   const mvcols = db.prepare('PRAGMA table_info(material_movements)').all().map((c) => c.name);
   if (!mvcols.includes('unit_price')) db.exec('ALTER TABLE material_movements ADD COLUMN unit_price REAL'); // price when delivered
   if (!pcols.includes('cost_share_certificates')) db.exec('ALTER TABLE projects ADD COLUMN cost_share_certificates INTEGER NOT NULL DEFAULT 0');
+  const acols = db.prepare('PRAGMA table_info(activities)').all().map((c) => c.name);
+  if (!acols.includes('variation_id')) db.exec('ALTER TABLE activities ADD COLUMN variation_id INTEGER'); // task added for / linked to a variation
   if (!pcols.includes('cost_self_certify')) db.exec('ALTER TABLE projects ADD COLUMN cost_self_certify INTEGER NOT NULL DEFAULT 0'); // we are the certifier (consultants)
 }
 db.exec(`
@@ -96,6 +98,7 @@ CREATE TABLE IF NOT EXISTS payment_application_items (
 );
 CREATE INDEX IF NOT EXISTS idx_pai ON payment_application_items(application_id, sort_order);
 `);
+if (!db.prepare('PRAGMA table_info(cost_lines)').all().some((c) => c.name === 'variation_id')) db.exec('ALTER TABLE cost_lines ADD COLUMN variation_id INTEGER'); // kind = 'variation'
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
 export const COST_CURRENCIES = ['NGN', 'USD'];
@@ -175,6 +178,7 @@ function lineActivities(lines, acts) {
   const out = new Map();
   for (const l of lines) {
     if (l.kind === 'contingency') out.set(l.id, []);
+    else if (l.kind === 'variation') out.set(l.id, acts.filter((a) => a.variation_id != null && a.variation_id === l.variation_id));
     else if (l.kind === 'section') out.set(l.id, acts.filter((a) => (a.section || '').toLowerCase() === (l.section || '').toLowerCase()));
     else out.set(l.id, acts);
   }
@@ -235,7 +239,7 @@ function progressHistory(projectId, dates) {
 /** The whole cost picture for a project (admins only). */
 export function costSummary(project, asOf = today()) {
   const lines = db.prepare('SELECT * FROM cost_lines WHERE project_id = ? ORDER BY sort_order, id').all(project.id).map((l) => ({ ...l }));
-  const acts = db.prepare('SELECT id, section, start_date, end_date, weight, progress FROM activities WHERE project_id = ?').all(project.id).map((a) => ({ ...a }));
+  const acts = db.prepare('SELECT id, section, start_date, end_date, weight, progress, variation_id FROM activities WHERE project_id = ?').all(project.id).map((a) => ({ ...a }));
   const byLine = lineActivities(lines, acts);
   const costs = allCosts(project.id);
   const spent = new Map();
@@ -248,18 +252,20 @@ export function costSummary(project, asOf = today()) {
 
   const rows = lines.map((l) => {
     const la = byLine.get(l.id);
-    const progress = l.kind === 'contingency' ? null : weighted(la, (a) => a.progress) ?? 0;
+    const omission = l.kind === 'variation' && l.budget < 0; // an omission reduces the contract as soon as it's agreed
+    const progress = l.kind === 'contingency' ? null : omission ? 100 : weighted(la, (a) => a.progress) ?? 0;
     const planned = l.kind === 'contingency' ? null : weighted(la, (a) => plannedPct(a, asOf));
     const cost = r2(spent.get(l.id) || 0);
     const value = l.kind === 'contingency' ? null : r2((l.budget * progress) / 100);
     // Forecast final cost: what's spent plus the budget for the work still to do. Savings only count once the work is
     // complete, so costs not yet recorded never make a line look cheaper than its budget. Contingency: what's been drawn.
     const forecast =
-      l.kind === 'contingency' ? cost : progress >= 100 ? cost : r2(Math.max(l.budget, cost + Math.max(0, l.budget - value)));
+      l.kind === 'contingency' ? cost : omission ? r2(l.budget + cost) : progress >= 100 ? cost : r2(Math.max(l.budget, cost + Math.max(0, l.budget - value)));
     const variance = r2(l.budget - forecast);
     // over: already spent more than the budget · forecast: heading over · watch: spending faster than the work
     let status = 'ok';
-    if (cost > l.budget * 1.001) status = 'over';
+    if (omission) status = cost > 0 ? 'watch' : 'ok';
+    else if (cost > l.budget * 1.001) status = 'over';
     else if (l.kind !== 'contingency' && forecast > l.budget * 1.001 && l.budget > 0) status = 'forecast';
     else if (value != null && cost > value * 1.05 && cost - value > l.budget * 0.02) status = 'watch';
     return {
@@ -284,8 +290,12 @@ export function costSummary(project, asOf = today()) {
   const value = sum(work, 'value');
   const plannedValue = r2(work.reduce((s, r) => s + (r.planned == null ? 0 : (r.budget * r.planned) / 100), 0));
   const forecast = r2(sum(rows, 'forecast') + unallocated);
+  const vars = rows.filter((r) => r.kind === 'variation');
   const totals = {
     budget,
+    original_budget: r2(budget - sum(vars, 'budget')),
+    variations: sum(vars, 'budget'),
+    variation_count: vars.length,
     work_budget: workBudget,
     contingency: sum(cont, 'budget'),
     contingency_used: sum(cont, 'cost'),
@@ -467,12 +477,12 @@ costsRouter.put(
     if (b.currency !== undefined) {
       if (!COST_CURRENCIES.includes(b.currency)) throw new HttpError(400, 'Choose naira or US dollars.');
     }
-    const incoming = Array.isArray(b.lines) ? b.lines : [];
+    const incoming = (Array.isArray(b.lines) ? b.lines : []).filter((l) => l.kind !== 'variation'); // variation lines come from approved variations
     if (incoming.length > 300) throw new HttpError(400, 'A budget can have up to 300 lines. Combine some items into bill totals.');
     const rows = incoming.map((l) => ({ id: l.id ? Number(l.id) : null, ...readLine(p.id, l) }));
     tx(() => {
       if (b.currency) db.prepare('UPDATE projects SET cost_currency = ? WHERE id = ?').run(b.currency, p.id);
-      const existing = new Set(db.prepare('SELECT id FROM cost_lines WHERE project_id = ?').all(p.id).map((r) => r.id));
+      const existing = new Set(db.prepare("SELECT id FROM cost_lines WHERE project_id = ? AND kind != 'variation'").all(p.id).map((r) => r.id));
       const keep = new Set();
       rows.forEach((r, i) => {
         if (r.id && existing.has(r.id)) {
@@ -1001,3 +1011,6 @@ export function checkCostAlerts(projectId, byUser = null) {
     console.warn('Cost alert check failed:', e.message);
   }
 }
+
+// Shared with the variations module.
+export { costProject, requireCostAdmin, isAdmin as isCostAdmin, HttpError as CostError, clean as cleanText, money as parseMoney, isDate as isISODate, r2 as round2, today as todayStr, removeFile as removeUpload, wrap as wrapAsync };

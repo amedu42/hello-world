@@ -13,6 +13,7 @@ const money = (n, cur) => (n == null ? '–' : `${cur === 'USD' ? '$' : '₦'}${
 
 export default function PortalProjectView({ v, onReload }) {
   const [certifying, setCertifying] = useState(null);
+  const [deciding, setDeciding] = useState(null);
   const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
@@ -129,6 +130,54 @@ export default function PortalProjectView({ v, onReload }) {
             </div>
           )}
         </section>
+      )}
+      {v.certifier && (
+        <section className="card certifier-card">
+          <h2 className="no-margin">Variations to approve</h2>
+          <p className="muted small">Approve each variation with the amount and extra days you agree, or reject it with a reason.</p>
+          {v.certifier.variations.length === 0 ? (
+            <p className="muted">No variations are waiting for approval.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Variation</th><th className="num">Quoted</th><th className="num">Days claimed</th><th /></tr></thead>
+                <tbody>
+                  {v.certifier.variations.map((x) => (
+                    <tr key={x.id}>
+                      <td className="cell-title"><b>{x.code} {x.title}</b>{x.change_type === 'omission' && <span className="badge sm">omission</span>}<div className="muted small">Submitted {x.submitted_at ? d(x.submitted_at.slice(0, 10)) : ''}</div></td>
+                      <td className="num" data-label="Quoted">{money(x.quote, v.certifier.currency)}</td>
+                      <td className="num" data-label="Days claimed">{x.days_claimed || 0}</td>
+                      <td className="nowrap right">
+                        <a className="btn ghost sm" href={x.pdf} target="_blank" rel="noreferrer">PDF</a>{' '}
+                        <button className="btn primary sm" onClick={() => setDeciding(x.id)}>Review</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {v.certifier.decided_variations.length > 0 && (
+            <details className="decided-vars">
+              <summary className="small">Decided variations ({v.certifier.decided_variations.length})</summary>
+              <ul className="small">
+                {v.certifier.decided_variations.map((x) => (
+                  <li key={x.id}>
+                    <b>{x.code}</b> {x.title}: {x.status === 'approved' ? `approved ${money(x.agreed_amount, v.certifier.currency)}${x.agreed_days ? `, ${x.agreed_days} days` : ''}` : 'rejected'} by {x.decided_by} · <a href={x.pdf} target="_blank" rel="noreferrer">PDF</a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+      {deciding && (
+        <DecideVariationModal
+          id={deciding}
+          cur={v.certifier.currency}
+          onClose={() => setDeciding(null)}
+          onDone={(msg) => { setDeciding(null); setNotice(msg); onReload?.(); }}
+        />
       )}
       {certifying && (
         <CertifyModal
@@ -335,6 +384,77 @@ function CertifyModal({ id, cur, onClose, onDone }) {
             <Field label="Date"><input type="date" value={who.date} max={todayISO()} onChange={(e) => setWho({ ...who, date: e.target.value })} /></Field>
           </div>
           <Field label="Notes to the contractor (optional)"><textarea rows={2} value={who.notes} onChange={(e) => setWho({ ...who, notes: e.target.value })} maxLength={2000} placeholder="e.g. Roofing reduced to 20%: sheets delivered but not fixed." /></Field>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+const REASON_FALLBACK = '';
+/** The certifier approves (with the agreed amount and days) or rejects a variation. */
+function DecideVariationModal({ id, cur, onClose, onDone }) {
+  const [x, setX] = useState(null);
+  const [f, setF] = useState({ decision: 'approve', amount: '', days: '', by: '', org: '', date: todayISO(), notes: '' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    Promise.all([api.get(`/api/portal/variations/${id}`), api.get('/api/portal/me')])
+      .then(([vv, me]) => {
+        setX(vv);
+        setF((o) => ({ ...o, amount: String(Math.abs(vv.quote)), days: String(vv.days_claimed || 0), by: me.client?.name || '' }));
+      })
+      .catch((e) => setError(e.message));
+  }, [id]);
+  const reject = f.decision === 'reject';
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api.post(`/api/portal/variations/${id}/decide`, { decision: f.decision, agreed_amount: f.amount, agreed_days: f.days, decided_by: f.by, decided_org: f.org, decided_date: f.date, notes: f.notes });
+      onDone(out.status === 'approved' ? `${out.code} approved for ${money(out.agreed_amount, cur)}. The contractor has been notified.` : `${out.code} rejected. The contractor has been notified.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const total = x ? x.items.reduce((s, i) => s + i.amount, 0) : 0;
+  return (
+    <Modal
+      title={x ? `${x.code} ${x.title}` : 'Variation'}
+      wide
+      onClose={onClose}
+      footer={x && <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.by.trim() || (reject && !f.notes.trim())} onClick={() => confirm(reject ? 'Reject this variation?' : 'Approve this variation? It will be added to the contract value.') && submit()}>{busy ? 'Saving…' : reject ? 'Reject' : 'Approve'}</button></>}
+    >
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {!x ? (!error && <Spinner label="Loading…" />) : (
+        <>
+          <p className="small"><b>{x.change_type === 'omission' ? 'Omission' : 'Addition'}</b> · {x.reason_name || REASON_FALLBACK}{x.instruction_ref ? ` · Instruction ${x.instruction_ref}` : ''}{x.instruction_by ? ` from ${x.instruction_by}` : ''}{x.instruction_date ? `, ${d(x.instruction_date)}` : ''}</p>
+          {x.description && <p className="pre-wrap">{x.description}</p>}
+          {x.files.length > 0 && (
+            <p className="small">Files: {x.files.map((fl, i) => <span key={fl.id}>{i ? ', ' : ''}<a href={`/api/portal/variations/${x.id}/files/${fl.id}`} target="_blank" rel="noreferrer">{fl.original_name || 'file'}</a></span>)}</p>
+          )}
+          <div className="table-scroll">
+            <table className="table compact">
+              <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate</th><th className="num">Amount</th></tr></thead>
+              <tbody>
+                {x.items.map((i) => <tr key={i.id}><td>{i.description}</td><td className="num">{i.qty ?? ''}</td><td>{i.unit || ''}</td><td className="num">{i.rate != null ? money(i.rate, cur) : ''}</td><td className="num">{money(i.amount, cur)}</td></tr>)}
+                <tr className="total"><td>{x.change_type === 'omission' ? 'Total omitted' : 'Total quoted'}</td><td /><td /><td /><td className="num">{money(total, cur)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="small">Extra days claimed: <b>{x.days_claimed || 0}</b>{x.quote_notes ? ` · ${x.quote_notes}` : ''}</p>
+          <div className="segmented">
+            {[['approve', 'Approve'], ['reject', 'Reject']].map(([k, l]) => (
+              <label key={k} className={f.decision === k ? 'on' : ''}><input type="radio" checked={f.decision === k} onChange={() => setF({ ...f, decision: k })} /> {l}</label>
+            ))}
+          </div>
+          <div className="adj-grid">
+            {!reject && <Field label={`Agreed amount (${cur === 'USD' ? '$' : '₦'})`}><input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>}
+            {!reject && <Field label="Agreed extra days"><input type="number" min="0" step="1" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>}
+            <Field label="Your name"><input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} maxLength={120} /></Field>
+            <Field label="Organisation / role"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} placeholder="e.g. Quantity Surveyor" /></Field>
+          </div>
+          <Field label={reject ? 'Reason (required)' : 'Notes to the contractor (optional)'}><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={2000} /></Field>
         </>
       )}
     </Modal>

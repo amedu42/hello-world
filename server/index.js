@@ -10,6 +10,7 @@ import { aiEnabled, describeAIError, parseSiteNotes, generateReportSummary, temp
 import { attendanceRouter, daySummary } from './attendance.js';
 import { materialsDay, materialsRouter } from './materials.js';
 import { costsRouter } from './costs.js';
+import { variationsRouter } from './variations.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
@@ -290,7 +291,7 @@ app.post('/api/projects/:id/activities/bulk', (req, res) => {
     if (mode === 'replace') {
       // Remove programme activities no longer in the programme, unless progress was reported against them.
       for (const a of existing) {
-        if (touched.has(a.id) || a.source === 'manual') continue;
+        if (touched.has(a.id) || a.source === 'manual' || a.source === 'variation') continue; // variation tasks stay linked to their variation
         const used = db.prepare('SELECT 1 FROM report_items WHERE activity_id = ? LIMIT 1').get(a.id);
         if (!used) {
           db.prepare('DELETE FROM activities WHERE id = ?').run(a.id);
@@ -663,6 +664,7 @@ app.use('/api/admin/pm-services', pmAdminRouter);
 app.use('/api', attendanceRouter);
 app.use('/api', materialsRouter);
 app.use('/api', costsRouter);
+app.use('/api', variationsRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/admin/demo-requests', demoAdminRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

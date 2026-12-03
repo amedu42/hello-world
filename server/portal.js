@@ -17,6 +17,7 @@ import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
+import { decideVariation, loadVariation, notifyDecision, REASONS, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -220,6 +221,20 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
   if (costsOn && certifier) {
     out.certifier = {
       currency: project.cost_currency || 'NGN',
+      variations: db
+        .prepare("SELECT id FROM variations WHERE project_id = ? AND status = 'submitted' ORDER BY number")
+        .all(project.id)
+        .map((r) => {
+          const v = loadVariation(r.id);
+          return { id: v.id, code: v.code, title: v.title, change_type: v.change_type, quote: v.quote, days_claimed: v.days_claimed, submitted_at: v.submitted_at, pdf: `/api/portal/variations/${v.id}/pdf` };
+        }),
+      decided_variations: db
+        .prepare("SELECT id FROM variations WHERE project_id = ? AND status IN ('approved','rejected') ORDER BY number DESC LIMIT 30")
+        .all(project.id)
+        .map((r) => {
+          const v = loadVariation(r.id);
+          return { id: v.id, code: v.code, title: v.title, status: v.status, quote: v.quote, agreed_amount: v.agreed_amount, agreed_days: v.agreed_days, decided_by: v.decided_by, decided_date: v.decided_date, pdf: `/api/portal/variations/${v.id}/pdf` };
+        }),
       awaiting: db
         .prepare("SELECT id FROM payment_applications WHERE project_id = ? AND status = 'submitted' ORDER BY number")
         .all(project.id)
@@ -510,6 +525,34 @@ portalRouter.get('/applications/:aid/certificate', requireClient, (req, res) => 
   const { a, p } = clientApplication(req, req.params.aid, { certified: true });
   sendCertificate(a, p, a.cert_method === 'self' ? ownerBranding(p) : { name: a.cert_org || a.cert_by }, res, Boolean(req.query.inline));
 });
+// ---------- variations (certifiers approve or reject)
+function certifierVariation(req, vid) {
+  const v = loadVariation(Number(vid));
+  if (!v || v.status === 'draft') throw new HttpError(404, 'Not found');
+  const p = clientProject(req, v.project_id);
+  if (!planOf(p.company_id).features.costs || p.pc_role !== 'certifier') throw new HttpError(404, 'Not found');
+  return { v, p };
+}
+portalRouter.get('/variations/:vid', requireClient, (req, res) => {
+  const { v } = certifierVariation(req, req.params.vid);
+  res.json({ ...v, reason_name: REASONS[v.reason] });
+});
+portalRouter.get('/variations/:vid/pdf', requireClient, (req, res) => {
+  const { v, p } = certifierVariation(req, req.params.vid);
+  sendVariationPdf(v, p, ownerBranding(p), res, Boolean(req.query.inline));
+});
+portalRouter.get('/variations/:vid/files/:fid', requireClient, (req, res) => {
+  const { v } = certifierVariation(req, req.params.vid);
+  sendVariationFile(v.id, req.params.fid, res);
+});
+portalRouter.post('/variations/:vid/decide', requireClient, (req, res) => {
+  const { v, p } = certifierVariation(req, req.params.vid);
+  const b = req.body || {};
+  const out = decideVariation(v, b, { method: 'portal', by: String(b.decided_by || req.portalClient.name).trim(), org: b.decided_org });
+  notifyDecision(p, out);
+  res.json(out);
+});
+
 portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   const { a, p } = clientApplication(req, req.params.aid, { certifierOnly: true });
   const b = req.body || {};

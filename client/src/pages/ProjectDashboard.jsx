@@ -61,7 +61,7 @@ export default function ProjectDashboard() {
                 </button>
               )}
               <button onClick={() => navigate(`/projects/${p.id}/costs`)}>
-                {me.user.role === 'admin' ? 'Cost control' : 'Add a cost'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
+                {me.user.role === 'admin' ? 'Cost control' : 'Costs and variations'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/clients`)}>
                 Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Pro</span>}
