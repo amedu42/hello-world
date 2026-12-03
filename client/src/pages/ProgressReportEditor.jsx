@@ -24,7 +24,7 @@ const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones: target vs actual',
-  payments: 'Payments (certified valuations)',
+  payments: 'Payments (certified amounts)',
   photos: 'Photos',
 };
 const pct = (n) => (n == null ? '–' : `${n}%`);
@@ -334,12 +334,12 @@ function Figure({ block, r, locked, setContent, onUpload, uploading, photoUrl })
     }
     case 'payments': {
       const pm = D.payments;
-      if (!pm) return <p className="muted small">No certified valuations up to this report's date. Certify valuations on the project's Cost control page to include payments.</p>;
+      if (!pm) return <p className="muted small">No payment certificates up to this report's date. Certified payment applications (Cost control → Payments) appear here.</p>;
       const m = (n) => (n == null ? '–' : `${pm.currency === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString()}`);
       return (
         <>
           <Table cols={[{ label: 'Item', get: (x) => x[0] }, { label: 'Amount', num: 1, get: (x) => m(x[1]) }]} rows={[['Value of the works', pm.works_value], ['Gross value certified to date', pm.gross_certified], ['Retention held', pm.retention_held], ['Certified for payment to date', pm.certified_due], ['Paid to date', pm.paid], ['Outstanding', pm.outstanding]]} />
-          <p className="muted small">Shows certified valuations only. Your costs, budget and margins are never included.</p>
+          <p className="muted small">Shows certified amounts only. Your costs, budget and margins are never included.</p>
         </>
       );
     }

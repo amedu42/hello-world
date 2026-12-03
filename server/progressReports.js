@@ -381,7 +381,7 @@ export function computeReportData(project, type, from, to) {
       });
     data.recent_issues = open.slice(0, 15);
   }
-  // Payments (cost control): certified valuations up to the report date. Client-safe: no costs, budget or margins.
+  // Payments (cost control): certified payment certificates up to the report date. Client-safe: no costs, budget or margins.
   if (project.company_id && planOf(project.company_id).features.costs) {
     const pos = paymentPosition(project.id, asOf);
     if (pos.certificates) {
@@ -393,7 +393,7 @@ export function computeReportData(project, type, from, to) {
         certified_due: pos.certified_due,
         paid: pos.paid,
         outstanding: pos.outstanding,
-        list: pos.list.slice(0, 12).map((v) => ({ number: v.number, date: v.date, gross: v.gross, amount_due: v.amount_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date })),
+        list: pos.list.slice(0, 12).map((v) => ({ number: v.number, date: v.date, gross: v.cert_gross, amount_due: v.cert_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date })),
       };
     }
   }

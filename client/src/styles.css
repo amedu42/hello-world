@@ -935,7 +935,7 @@ tr.editing td { vertical-align: middle; }
 .client-list li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
 .client-list .grow { flex: 1; min-width: 0; }
 .avatar.sm { width: 34px; height: 34px; font-size: 14px; flex-shrink: 0; }
-.invite-form { display: grid; grid-template-columns: 1fr 1.3fr auto; gap: 10px; align-items: end; }
+.invite-form { display: grid; grid-template-columns: 1fr 1.3fr 1fr auto; gap: 10px; align-items: end; }
 .share-list { display: flex; flex-direction: column; gap: 8px; }
 .share-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .share-row input { margin-top: 4px; }
@@ -1024,3 +1024,12 @@ tr.editing td { vertical-align: middle; }
 .cert-sum { max-width: 460px; margin: 12px 0 12px auto; }
 .cert-sum td { padding: 6px 10px; }
 .pay-form { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+
+.cost-settings { display: grid; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.adj-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; margin: 12px 0 4px; }
+.adj-grid > * { min-width: 0; }
+.adj-grid .span2 { grid-column: span 2; }
+@media (max-width: 720px) { .adj-grid { grid-template-columns: 1fr 1fr; } }
+.cert-form { border: 1px solid var(--line); background: var(--surface-2); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.app-meta { align-items: center; margin-bottom: 10px; }
+.small-note { margin: 10px 0; font-size: 13px; }

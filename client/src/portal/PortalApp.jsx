@@ -238,7 +238,7 @@ function ProjectPage({ me, onLogout }) {
                 <p className="muted">{[v.project.location, v.project.client && `Client: ${v.project.client}`, `By ${v.company.name}`].filter(Boolean).join(' · ')}</p>
               </div>
             </div>
-            <PortalProjectView v={v} />
+            <PortalProjectView v={v} onReload={() => api.get(`/api/portal/projects/${id}`).then(setV)} />
           </>
         )}
         <PortalFooter company={v?.company?.name} />

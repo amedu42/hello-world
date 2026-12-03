@@ -15,7 +15,8 @@ import { renderProgressReportPdf } from './progressReportPdf.js';
 import { attendanceOverview } from './attendance.js';
 import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
-import { loadValuationById, paymentPosition, sendCertificatePdf } from './costs.js';
+import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
+import { notifyCostAlert } from './notifications.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -51,6 +52,8 @@ CREATE INDEX IF NOT EXISTS idx_project_clients_client ON project_clients(client_
 `);
 const projectCols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
 if (!projectCols.includes('portal_settings')) db.exec('ALTER TABLE projects ADD COLUMN portal_settings TEXT');
+// A client user can be the project's certifier (the client's QS / consultant), who certifies payment applications.
+if (!db.prepare('PRAGMA table_info(project_clients)').all().some((c) => c.name === 'role')) db.exec("ALTER TABLE project_clients ADD COLUMN role TEXT NOT NULL DEFAULT 'client'");
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -115,7 +118,7 @@ export function setDailyReportRenderer(fn) {
  * The curated project view, for clients (mode 'client') and for the contractor's preview ('staff').
  * Links point at the portal endpoints for clients and at the normal app endpoints for the preview.
  */
-export function buildPortalView(project, company, settings, mode) {
+export function buildPortalView(project, company, settings, mode, { certifier = false } = {}) {
   const L =
     mode === 'client'
       ? {
@@ -123,14 +126,16 @@ export function buildPortalView(project, company, settings, mode) {
           report: (rid) => `/api/portal/progress-reports/${rid}/pdf`,
           photo: (rid, f) => `/api/portal/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
           daily: (rid) => `/api/portal/daily-reports/${rid}/pdf`,
-          cert: (vid) => `/api/portal/certificates/${vid}/pdf`,
+          cert: (aid) => `/api/portal/applications/${aid}/certificate`,
+          application: (aid) => `/api/portal/applications/${aid}/pdf`,
         }
       : {
           logo: `/api/projects/${project.id}/logo`,
           report: (rid) => `/api/progress-reports/${rid}/pdf`,
           photo: (rid, f) => `/api/progress-reports/${rid}/photo/${encodeURIComponent(f)}`,
           daily: (rid) => `/api/reports/${rid}/pdf`,
-          cert: (vid) => `/api/valuations/${vid}/pdf`,
+          cert: (aid) => `/api/applications/${aid}/certificate`,
+          application: (aid) => `/api/applications/${aid}/pdf`,
         };
   const asOf = today();
   const data = computeReportData(project, 'milestone', null, asOf);
@@ -196,8 +201,10 @@ export function buildPortalView(project, company, settings, mode) {
     const a = attendanceOverview(project.id, asOf, 14);
     out.attendance = { history: a.history, active_workers: a.active_workers };
   }
-  // Payment certificates: only when the contractor shares them (set on the Cost control page). Never costs or budgets.
-  if (project.cost_share_certificates && planOf(project.company_id).features.costs) {
+  // Payment certificates: when the contractor shares them (Cost control page), and always for the certifier.
+  // Never costs, budgets or margins.
+  const costsOn = planOf(project.company_id).features.costs;
+  if (costsOn && (project.cost_share_certificates || certifier)) {
     const pos = paymentPosition(project.id);
     out.certificates = {
       currency: project.cost_currency || 'NGN',
@@ -207,7 +214,19 @@ export function buildPortalView(project, company, settings, mode) {
       certified_due: pos.certified_due,
       paid: pos.paid,
       outstanding: pos.outstanding,
-      list: pos.list.map((v) => ({ id: v.id, number: v.number, date: v.date, gross: v.gross, amount_due: v.amount_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date, pdf: L.cert(v.id) })),
+      list: pos.list.map((v) => ({ id: v.id, number: v.number, date: v.date, gross: v.cert_gross, amount_due: v.cert_due, applied: v.applied_due, status: v.status, paid_amount: v.paid_amount, paid_date: v.paid_date, cert_by: v.cert_by, pdf: L.cert(v.id) })),
+    };
+  }
+  if (costsOn && certifier) {
+    out.certifier = {
+      currency: project.cost_currency || 'NGN',
+      awaiting: db
+        .prepare("SELECT id FROM payment_applications WHERE project_id = ? AND status = 'submitted' ORDER BY number")
+        .all(project.id)
+        .map((r) => {
+          const a = loadApplication(r.id);
+          return { id: a.id, number: a.number, date: a.date, submitted_at: a.submitted_at, submitted_by: a.submitted_by, applied: a.applied.due, gross: a.applied.gross, pdf: L.application(a.id) };
+        }),
     };
   }
   if (settings.materials) {
@@ -258,7 +277,7 @@ const requireClient = (req, _res, next) => (req.portalClient ? next() : next(new
 function clientProject(req, projectId) {
   const row = db
     .prepare(
-      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
+      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, pc.role AS pc_role, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
        FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
        WHERE pc.client_user_id = ? AND p.id = ?`
     )
@@ -387,7 +406,7 @@ portalRouter.post(
 portalRouter.get('/me', requireClient, (req, res) => {
   const rows = db
     .prepare(
-      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
+      `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, pc.role AS pc_role, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
        FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
        WHERE pc.client_user_id = ? ORDER BY lower(c.name), lower(p.name)`
     )
@@ -414,7 +433,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
   const p = clientProject(req, req.params.id);
   db.prepare("UPDATE project_clients SET last_viewed_at = datetime('now') WHERE id = ?").run(p.pc_id);
   const company = { name: p.company_name, primary_color: p.primary_color, logo_filename: p.logo_filename };
-  res.json(buildPortalView(p, company, portalSettings(p), 'client'));
+  res.json({ ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier' }), role: p.pc_role });
 });
 
 portalRouter.get('/projects/:id/logo', requireClient, (req, res) => {
@@ -464,13 +483,45 @@ portalRouter.get('/daily-reports/:rid/pdf', requireClient, (req, res) => {
   renderDailyReport(Number(req.params.rid), p, branding, res, Boolean(req.query.inline));
 });
 
-portalRouter.get('/certificates/:vid/pdf', requireClient, (req, res) => {
-  const v = loadValuationById(Number(req.params.vid));
-  if (!v || v.status === 'draft') throw new HttpError(404, 'Certificate not found');
-  const p = clientProject(req, v.project_id);
-  if (!p.cost_share_certificates || !planOf(p.company_id).features.costs) throw new HttpError(404, 'Certificate not found');
-  const branding = { name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label };
-  sendCertificatePdf(v, p, branding, res, Boolean(req.query.inline));
+// ---------- payment applications and certificates
+/** An application on a project this client may see. Certifiers see submitted and certified ones; others only shared certificates. */
+function clientApplication(req, aid, { certifierOnly = false, certified = false } = {}) {
+  const a = loadApplication(Number(aid));
+  if (!a || a.status === 'draft') throw new HttpError(404, 'Not found');
+  const p = clientProject(req, a.project_id);
+  if (!planOf(p.company_id).features.costs) throw new HttpError(404, 'Not found');
+  const isCertifier = p.pc_role === 'certifier';
+  if (certifierOnly && !isCertifier) throw new HttpError(404, 'Not found');
+  if (!isCertifier && !(certified && p.cost_share_certificates)) throw new HttpError(404, 'Not found');
+  if (certified && !a.certified) throw new HttpError(404, 'Not certified yet');
+  return { a, p };
+}
+const ownerBranding = (p) => ({ name: p.company_name, color: p.primary_color, logoPath: p.logo_filename ? path.join(UPLOAD_DIR, p.logo_filename) : null, white_label: planOf(p.company_id).features.white_label });
+
+portalRouter.get('/applications/:aid', requireClient, (req, res) => {
+  const { a } = clientApplication(req, req.params.aid, { certifierOnly: true });
+  res.json(a);
+});
+portalRouter.get('/applications/:aid/pdf', requireClient, (req, res) => {
+  const { a, p } = clientApplication(req, req.params.aid, { certifierOnly: true });
+  sendApplicationPdf(a, p, ownerBranding(p), res, Boolean(req.query.inline));
+});
+portalRouter.get('/applications/:aid/certificate', requireClient, (req, res) => {
+  const { a, p } = clientApplication(req, req.params.aid, { certified: true });
+  sendCertificate(a, p, a.cert_method === 'self' ? ownerBranding(p) : { name: a.cert_org || a.cert_by }, res, Boolean(req.query.inline));
+});
+portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
+  const { a, p } = clientApplication(req, req.params.aid, { certifierOnly: true });
+  const b = req.body || {};
+  const out = certifyApplication(a, b, { method: 'portal', by: String(b.cert_by || req.portalClient.name).trim(), org: b.cert_org });
+  const cur = p.cost_currency === 'USD' ? '$' : '₦';
+  notifyCostAlert({
+    project: p,
+    key: `certified:${a.id}`,
+    title: `Payment Application No. ${a.number} certified`,
+    body: `${out.cert_by} certified ${cur}${Math.round(out.certified.due).toLocaleString('en-GB')} (applied ${cur}${Math.round(out.applied.due).toLocaleString('en-GB')}).`,
+  });
+  res.json(out);
 });
 
 portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
@@ -492,7 +543,7 @@ const requirePortal = (p) => {
 function clientsOf(projectId) {
   return db
     .prepare(
-      `SELECT cu.id, cu.name, cu.email, cu.password_hash IS NOT NULL AS active, cu.last_login, pc.created_at AS added_at, pc.last_viewed_at, pc.invited_by
+      `SELECT cu.id, cu.name, cu.email, cu.password_hash IS NOT NULL AS active, cu.last_login, pc.created_at AS added_at, pc.last_viewed_at, pc.invited_by, pc.role
        FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? ORDER BY pc.created_at, pc.id`
     )
     .all(projectId)
@@ -536,7 +587,7 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by) VALUES (?,?,?)').run(p.id, client.id, req.user.name);
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, req.body?.role === 'certifier' ? 'certifier' : 'client');
     let emailed = false;
     try {
       emailed = await sendInvite(req, client, p, ownerOf(p));
@@ -561,6 +612,14 @@ portalAdminRouter.post(
     res.json({ ...adminView(req, p), emailed, invite_link: emailed ? null : client.password_hash ? `${baseUrl(req)}/portal` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000) });
   })
 );
+
+// Make someone the project's certifier (the client's QS / consultant), or a regular client again.
+portalAdminRouter.put('/projects/:id/clients/:cid', (req, res) => {
+  const p = staffProject(req);
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
+  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run(req.body?.role === 'certifier' ? 'certifier' : 'client', p.id, req.params.cid);
+  res.json(adminView(req, p));
+});
 
 portalAdminRouter.delete('/projects/:id/clients/:cid', (req, res) => {
   const p = staffProject(req);
