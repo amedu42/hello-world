@@ -9,7 +9,7 @@ const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
 const statusCls = (s) => (/late|overdue|risk/i.test(s || '') ? 'bad-text' : /on time|complete/i.test(s || '') ? 'good-text' : '');
 
-const money = (n, cur) => (n == null ? '–' : `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString()}`);
+const money = (n, cur) => (n == null ? '–' : `${n < 0 ? '−' : ''}${cur === 'USD' ? '$' : '₦'}${Math.abs(Math.round(n)).toLocaleString()}`);
 
 export default function PortalProjectView({ v, onReload }) {
   const [certifying, setCertifying] = useState(null);
@@ -33,7 +33,9 @@ export default function PortalProjectView({ v, onReload }) {
           </div>
           <div className="portal-facts">
             {v.project.start_date && <div><span>Start</span><b>{d(v.project.start_date)}</b></div>}
-            {v.project.end_date && <div><span>Planned completion</span><b>{d(v.project.end_date)}</b></div>}
+            {v.completion ? (
+              <div><span>Completion (extended {v.completion.days} days)</span><b>{d(v.completion.revised)}</b></div>
+            ) : v.project.end_date && <div><span>Planned completion</span><b>{d(v.project.end_date)}</b></div>}
             {v.overall.forecast_finish && <div><span>Forecast completion</span><b>{d(v.overall.forecast_finish)}</b></div>}
             <div><span>Last site update</span><b>{d(v.last_site_update)}</b></div>
           </div>
@@ -131,6 +133,39 @@ export default function PortalProjectView({ v, onReload }) {
           )}
         </section>
       )}
+      {v.variations && (
+        <section className="card">
+          <h2 className="no-margin">Variations</h2>
+          {v.variations.list.length === 0 ? (
+            <p className="muted">No variations so far.</p>
+          ) : (
+            <>
+              <div className="pay-strip small">
+                <span>Approved <b>{money(v.variations.approved_total, v.variations.currency)}</b> ({v.variations.approved_count})</span>
+                <span>Awaiting approval <b>{money(v.variations.pending_total, v.variations.currency)}</b> ({v.variations.pending_count})</span>
+                <span>Time agreed <b>{v.variations.days_agreed} days</b></span>
+              </div>
+              <div className="table-scroll">
+                <table className="table stack-mobile">
+                  <thead><tr><th>Variation</th><th>Status</th><th className="num">Amount</th><th className="num">Days</th><th>Work done</th></tr></thead>
+                  <tbody>
+                    {v.variations.list.map((x) => (
+                      <tr key={x.code}>
+                        <td className="cell-title"><b>{x.code} {x.title}</b>{x.change_type === 'omission' && <span className="badge sm">omission</span>}</td>
+                        <td data-label="Status" className={x.status === 'approved' ? 'good-text' : x.status === 'rejected' ? 'bad-text' : 'warn-text'}>{{ approved: 'Approved', submitted: 'Awaiting approval', rejected: 'Rejected' }[x.status]}</td>
+                        <td className="num" data-label="Amount">{money(x.status === 'approved' ? x.agreed : x.quote, v.variations.currency)}</td>
+                        <td className="num" data-label="Days">{x.days || 0}</td>
+                        <td data-label="Work done">{x.progress == null ? '–' : pct(x.progress)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
       {v.certifier && (
         <section className="card certifier-card">
           <h2 className="no-margin">Variations to approve</h2>

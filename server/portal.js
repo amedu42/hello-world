@@ -17,7 +17,7 @@ import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
-import { decideVariation, loadVariation, notifyDecision, REASONS, sendVariationFile, sendVariationPdf } from './variations.js';
+import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -93,6 +93,7 @@ export const SHARE_OPTIONS = {
   issues: { label: 'Site issues', hint: 'Issues recorded in daily reports in the last 30 days', default: false },
   attendance: { label: 'Attendance', hint: 'Headcount on site over the last 14 days', default: false },
   materials: { label: 'Materials stock', hint: 'Materials on site and low-stock items', default: false },
+  variations: { label: 'Variations', hint: 'Approved and pending variations with amounts, extensions of time and progress. Drafts are never shared', default: false },
 };
 
 export function portalSettings(project) {
@@ -244,6 +245,12 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
         }),
     };
   }
+  if (costsOn && settings.variations) {
+    const vr = reportVariations(project.id, asOf);
+    out.variations = vr ? { currency: project.cost_currency || 'NGN', ...vr } : { currency: project.cost_currency || 'NGN', list: [] };
+  }
+  const eot = completionDates(project);
+  if (eot.days) out.completion = { original: eot.original, revised: eot.revised, days: eot.days };
   if (settings.materials) {
     const m = materialsPeriodData(project.id, '2000-01-01', asOf);
     out.materials = m.rows.filter((r) => r.active).map((r) => ({ name: r.name, unit: r.unit, in_stock: r.closing, low: r.low }));

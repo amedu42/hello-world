@@ -13,8 +13,8 @@ const qty = (n) => (n == null ? '–' : (Math.round(n * 100) / 100).toLocaleStri
 
 /** Order of blocks per report type. Text blocks are narrative sections; the rest are figures. */
 export const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -29,6 +29,7 @@ export const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones',
+  variations: 'Variations',
   payments: 'Payments',
   photos: 'Photos',
 };
@@ -248,6 +249,32 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
           s.materials.map((m) => Object.assign([m.name, m.unit, qty(m.delivered), qty(m.used), qty(m.wasted), qty(m.closing) + (m.low ? ' (low)' : '')], { raw: m }))
         );
       }
+    },
+    variations() {
+      const vr = d.variations;
+      if (!vr) return;
+      const m = (n) => (n == null ? '–' : `${n < 0 ? '-' : ''}${vr.currency} ${Math.abs(Math.round(n)).toLocaleString('en-GB')}`);
+      sectionTitle(doc, C, 'Variations');
+      table(doc, C, [{ label: 'Item', w: 0.6, bold: () => true }, { label: 'Value', w: 0.4, align: 'right' }], [
+        [`Approved variations (${vr.approved_count})`, m(vr.approved_total)],
+        [`Awaiting approval (${vr.pending_count})`, m(vr.pending_total)],
+        ['Extension of time agreed', `${vr.days_agreed} days`],
+      ]);
+      const st = { approved: 'Approved', submitted: 'Awaiting approval', rejected: 'Rejected' };
+      table(
+        doc,
+        C,
+        [
+          { label: 'No.', w: 0.08, bold: () => true },
+          { label: 'Variation', w: 0.36 },
+          { label: 'Status', w: 0.15, color: (r) => (r.raw.status === 'approved' ? C.good : r.raw.status === 'rejected' ? C.bad : C.warn) },
+          { label: 'Amount', w: 0.18, align: 'right' },
+          { label: 'Days', w: 0.08, align: 'right' },
+          { label: 'Done', w: 0.15, align: 'right' },
+        ],
+        vr.list.map((v) => Object.assign([v.code, v.title + (v.change_type === 'omission' ? ' (omission)' : ''), st[v.status], m(v.status === 'approved' ? v.agreed : v.quote), String(v.days || 0), v.progress == null ? '–' : `${v.progress}%`], { raw: v }))
+      );
+      doc.font('Helvetica').fontSize(8).fillColor(C.muted).text('Amounts awaiting approval are as quoted by the contractor.', doc.page.margins.left, doc.y);
     },
     payments() {
       const pm = d.payments;

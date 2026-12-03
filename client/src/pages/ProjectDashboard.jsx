@@ -46,8 +46,13 @@ export default function ProjectDashboard() {
           {p.code && <div className="eyebrow">{p.code}</div>}
           <h1>{p.name}</h1>
           <p className="muted">
-            {[p.client && `Client: ${p.client}`, p.location, p.start_date && `${fmtDate(p.start_date)} → ${fmtDate(p.end_date)}`].filter(Boolean).join(' · ')}
+            {[p.client && `Client: ${p.client}`, p.location, p.start_date && `${fmtDate(p.start_date)} → ${fmtDate(p.completion?.revised || p.end_date)}`].filter(Boolean).join(' · ')}
           </p>
+          {p.completion && (
+            <p className="small eot-note" title={p.completion.extensions.map((e) => `${e.code} ${e.title}: ${e.days} days`).join('\n')}>
+              Completion extended by <b>{p.completion.days} days</b> from {fmtDate(p.completion.original)} ({p.completion.extensions.map((e) => e.code).join(', ')})
+            </p>
+          )}
         </div>
         <div className="row gap wrap">
           <details className="menu">

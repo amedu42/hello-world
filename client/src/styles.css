@@ -1050,3 +1050,4 @@ tr.editing td { vertical-align: middle; }
 .decided-vars { margin-top: 10px; }
 .decided-vars ul { margin: 6px 0 0; padding-left: 18px; }
 .pre-wrap { white-space: pre-wrap; }
+.eot-note { margin: 2px 0 0; color: var(--warn); }

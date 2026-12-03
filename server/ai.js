@@ -368,3 +368,4 @@ export async function extractBoqWithAI({ pdfPath }) {
     lines: out.lines.filter((l) => l.name?.trim() && l.amount > 0).map((l) => ({ name: l.name.trim().slice(0, 120), budget: Math.round(l.amount * 100) / 100 })),
   };
 }
+
