@@ -10,7 +10,14 @@ import Papa from 'papaparse';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
+import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
+import { aiEnabled, describeAIError, extractBoqWithAI } from './ai.js';
+import { renderApplicationPdf, renderCertificatePdf } from './valuationPdf.js';
+import { notifyCostAlert } from './notifications.js';
+import { appUrl, applicationSubmittedEmail, sendMail } from './mail.js';
+import { appEvents } from './events.js';
+import { brandingForProject } from './auth.js';
 
 // ------------------------------------------------------------------ schema
 {
@@ -21,6 +28,8 @@ import { readXlsx } from './programme.js';
   if (!mcols.includes('cost_line_id')) db.exec('ALTER TABLE materials ADD COLUMN cost_line_id INTEGER');
   const mvcols = db.prepare('PRAGMA table_info(material_movements)').all().map((c) => c.name);
   if (!mvcols.includes('unit_price')) db.exec('ALTER TABLE material_movements ADD COLUMN unit_price REAL'); // price when delivered
+  if (!pcols.includes('cost_share_certificates')) db.exec('ALTER TABLE projects ADD COLUMN cost_share_certificates INTEGER NOT NULL DEFAULT 0');
+  if (!pcols.includes('cost_self_certify')) db.exec('ALTER TABLE projects ADD COLUMN cost_self_certify INTEGER NOT NULL DEFAULT 0'); // we are the certifier (consultants)
 }
 db.exec(`
 CREATE TABLE IF NOT EXISTS cost_lines (
@@ -50,6 +59,42 @@ CREATE TABLE IF NOT EXISTS costs (
   created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_costs_project_date ON costs(project_id, date);
+-- Payment applications: the contractor values the work and applies for payment; the certifier (client's QS /
+-- consultant) certifies, possibly a different amount. All money figures are cumulative to date.
+CREATE TABLE IF NOT EXISTS payment_applications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  date TEXT NOT NULL,                        -- work valued up to this date
+  status TEXT NOT NULL DEFAULT 'draft',      -- draft | submitted | certified | paid
+  retention_pct REAL NOT NULL DEFAULT 5,
+  mos REAL NOT NULL DEFAULT 0,               -- materials on site
+  advance REAL NOT NULL DEFAULT 0,           -- advance payment recovered to date
+  other_ded REAL NOT NULL DEFAULT 0,         -- other deductions / withholdings to date
+  other_note TEXT,
+  gross REAL, retention REAL, net REAL, previous REAL, amount_due REAL,   -- applied, frozen on submit
+  notes TEXT,
+  prepared_by TEXT, submitted_at TEXT, submitted_by TEXT,
+  cert_retention_pct REAL, cert_mos REAL, cert_advance REAL, cert_other_ded REAL, cert_other_note TEXT,
+  cert_gross REAL, cert_retention REAL, cert_net REAL, cert_previous REAL, cert_due REAL,
+  cert_by TEXT, cert_org TEXT, cert_date TEXT, cert_method TEXT,          -- portal | recorded | self
+  cert_notes TEXT, cert_file TEXT, cert_file_name TEXT, certified_at TEXT,
+  paid_amount REAL, paid_date TEXT, payment_ref TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(project_id, number)
+);
+CREATE TABLE IF NOT EXISTS payment_application_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  application_id INTEGER NOT NULL REFERENCES payment_applications(id) ON DELETE CASCADE,
+  line_id INTEGER,
+  name TEXT NOT NULL,
+  budget REAL NOT NULL DEFAULT 0,
+  progress REAL,                             -- recorded progress when the application was prepared
+  pct REAL NOT NULL DEFAULT 0,               -- % applied for
+  cert_pct REAL,                             -- % certified
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pai ON payment_application_items(application_id, sort_order);
 `);
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
@@ -354,6 +399,18 @@ function linesFromRows(rows) {
   return out;
 }
 
+/** BOQ files already uploaded to this project's AI programme generator. */
+function programmeBoqs(projectId) {
+  const row = db.prepare('SELECT files FROM programme_drafts WHERE project_id = ?').get(projectId);
+  let files = [];
+  try {
+    files = JSON.parse(row?.files || '[]');
+  } catch {}
+  return files
+    .filter((f) => f.kind === 'boq' && /\.(pdf|xlsx|xlsm|csv)$/i.test(f.original_name || '') && fs.existsSync(path.join(UPLOAD_DIR, f.filename)))
+    .map((f) => ({ id: f.filename, name: f.original_name }));
+}
+
 const tmpUpload = multer({
   storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `boq-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
   limits: { fileSize: 10 * 1024 * 1024, files: 1 },
@@ -391,6 +448,12 @@ costsRouter.get('/projects/:id/costs', (req, res) => {
     suggested: summary.lines.length ? null : suggestedLines(p.id),
     materials,
     currencies: COST_CURRENCIES,
+    programme_boqs: programmeBoqs(p.id),
+    ai: aiEnabled(),
+    applications: applicationList(p.id),
+    share_certificates: Boolean(p.cost_share_certificates),
+    self_certify: Boolean(p.cost_self_certify),
+    certifiers: certifiersOf(p.id).map((c) => ({ name: c.name, email: c.email })),
   });
 });
 
@@ -440,24 +503,44 @@ costsRouter.post(
     try {
       const p = costProject(req, req.params.id);
       requireCostAdmin(req);
-      if (!req.file) throw new HttpError(400, 'Choose an Excel (.xlsx) or CSV file.');
-      const ext = path.extname(req.file.originalname).toLowerCase();
-      let sets;
-      if (ext === '.xlsx' || ext === '.xlsm') sets = await readXlsx(req.file.path);
-      else if (ext === '.csv' || ext === '.txt' || ext === '.tsv') sets = [Papa.parse(fs.readFileSync(req.file.path, 'utf8').trim(), { skipEmptyLines: true }).data];
-      else throw new HttpError(400, 'Upload the BOQ or budget as Excel (.xlsx) or CSV. For a PDF, export it to Excel first.');
-      let lines = null;
-      for (const rows of sets) {
-        const got = linesFromRows(rows);
-        if (got?.length && (!lines || got.length > lines.length)) lines = got;
+      // The file: uploaded now, or a BOQ already uploaded to the AI programme generator for this project.
+      let filePath, name;
+      if (req.file) [filePath, name] = [req.file.path, req.file.originalname];
+      else if (req.body?.from_programme) {
+        const f = programmeBoqs(p.id).find((x) => x.id === req.body.from_programme);
+        if (!f) throw new HttpError(404, 'That BOQ is no longer in the programme generator.');
+        [filePath, name] = [path.join(UPLOAD_DIR, f.id), f.name];
+      } else throw new HttpError(400, 'Choose your BOQ: Excel (.xlsx), CSV or PDF.');
+      const ext = path.extname(name).toLowerCase();
+      let lines = null, method = 'columns', currency = null;
+      if (ext === '.pdf') {
+        if (!aiEnabled()) throw new HttpError(400, 'Reading PDF BOQs uses AI, which is not switched on for this server. Upload the BOQ as Excel or CSV instead.');
+        try {
+          const got = await extractBoqWithAI({ pdfPath: filePath });
+          lines = got.lines;
+          currency = COST_CURRENCIES.includes(got.currency) ? got.currency : null;
+          method = 'ai';
+        } catch (e) {
+          throw new HttpError(502, `The AI couldn't read this BOQ: ${describeAIError(e)}`);
+        }
+        if (!lines.length) throw new HttpError(400, 'No bills or amounts were found in this PDF. Check it is the priced BOQ, or upload it as Excel.');
+      } else {
+        let sets;
+        if (ext === '.xlsx' || ext === '.xlsm') sets = await readXlsx(filePath);
+        else if (ext === '.csv' || ext === '.txt' || ext === '.tsv') sets = [Papa.parse(fs.readFileSync(filePath, 'utf8').trim(), { skipEmptyLines: true }).data];
+        else throw new HttpError(400, 'Upload the BOQ or budget as Excel (.xlsx), CSV or PDF.');
+        for (const rows of sets) {
+          const got = linesFromRows(rows);
+          if (got?.length && (!lines || got.length > lines.length)) lines = got;
+        }
+        if (!lines?.length) throw new HttpError(400, 'No budget lines found. The sheet needs a description column (e.g. “Description”) and an amount column (e.g. “Amount” or “Total”).');
       }
-      if (!lines?.length) throw new HttpError(400, 'No budget lines found. The sheet needs a description column (e.g. “Description”) and an amount column (e.g. “Amount” or “Total”).');
       const sections = sectionsOf(p.id);
       const out = lines.slice(0, 300).map((l) => {
         const s = sections.find((x) => x.name.toLowerCase() === l.name.toLowerCase());
         return s ? { ...l, kind: 'section', section: s.name } : { ...l, kind: /contingenc/i.test(l.name) ? 'contingency' : 'overall', section: null };
       });
-      res.json({ lines: out, truncated: lines.length > 300, total: r2(out.reduce((s, l) => s + l.budget, 0)) });
+      res.json({ lines: out, method, currency, truncated: lines.length > 300, total: r2(out.reduce((s, l) => s + l.budget, 0)) });
     } finally {
       if (req.file) removeFile(req.file.filename);
     }
@@ -507,6 +590,7 @@ costsRouter.post(
         .prepare('INSERT INTO costs (project_id, line_id, date, category, description, amount, supplier, reference, receipt_filename, recorded_by, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
         .run(p.id, v.line_id, v.date, v.category, v.description, v.amount, v.supplier, v.reference, req.file?.filename || null, req.user.name, req.user.id).lastInsertRowid;
       res.status(201).json({ ok: true, id: Number(id) });
+      checkCostAlerts(p.id, req.user);
     } catch (e) {
       if (req.file) removeFile(req.file.filename);
       throw e;
@@ -530,6 +614,7 @@ costsRouter.put(
         v.line_id, v.date, v.category, v.description, v.amount, v.supplier, v.reference, receipt, c.id
       );
       res.json({ ok: true });
+      checkCostAlerts(c.project_id, req.user);
     } catch (e) {
       if (req.file) removeFile(req.file.filename);
       throw e;
@@ -550,3 +635,369 @@ costsRouter.get('/costs/:cid/receipt', (req, res) => {
   res.set('Cache-Control', 'private, max-age=86400');
   res.sendFile(path.join(UPLOAD_DIR, c.receipt_filename));
 });
+
+
+// ================================================================== payment applications and certificates
+// The contractor prepares a payment application (value of work per budget line, materials on site, retention and
+// deductions, all cumulative to date) and submits it. The certifier (the client's QS / consultant) certifies it,
+// possibly for a different amount: in the client portal, or the contractor records the certifier's certificate.
+// Companies that are themselves the certifier on a project can certify directly ("We certify on this project").
+// The next application deducts what was actually certified before.
+
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const num0 = (v) => {
+  const n = money(v);
+  return n == null || Number.isNaN(n) ? 0 : n;
+};
+
+/** Gross, retention, net, previous and due from items and adjustments. which: 'applied' | 'cert'. */
+function figures(a, items, which) {
+  const c = which === 'cert';
+  const pctOf = (i) => (c ? i.cert_pct ?? i.pct : i.pct);
+  const mos = c ? a.cert_mos ?? a.mos : a.mos;
+  const work = items.reduce((s, i) => s + (i.budget * pctOf(i)) / 100, 0);
+  const gross = r2(work + mos);
+  const retPct = c ? a.cert_retention_pct ?? a.retention_pct : a.retention_pct;
+  const retention = r2((gross * retPct) / 100);
+  const advance = c ? a.cert_advance ?? a.advance : a.advance;
+  const other = c ? a.cert_other_ded ?? a.other_ded : a.other_ded;
+  const net = r2(gross - retention - advance - other);
+  const prev = db
+    .prepare("SELECT cert_net FROM payment_applications WHERE project_id = ? AND status IN ('certified','paid') AND number < ? ORDER BY number DESC LIMIT 1")
+    .get(a.project_id, a.number);
+  const previous = prev ? r2(prev.cert_net) : 0;
+  return { work: r2(work), mos, gross, retention_pct: retPct, retention, advance, other, net, previous, due: r2(net - previous) };
+}
+
+export function loadApplication(id) {
+  const a = db.prepare('SELECT * FROM payment_applications WHERE id = ?').get(id);
+  if (!a) return null;
+  const items = db
+    .prepare('SELECT * FROM payment_application_items WHERE application_id = ? ORDER BY sort_order, id')
+    .all(a.id)
+    .map((i) => ({ ...i, value: r2((i.budget * i.pct) / 100), cert_value: i.cert_pct == null ? null : r2((i.budget * i.cert_pct) / 100) }));
+  // Drafts are live; submitted applications use the frozen applied figures.
+  const applied = a.status === 'draft' ? figures(a, items, 'applied') : { work: r2(a.gross - a.mos), mos: a.mos, gross: a.gross, retention_pct: a.retention_pct, retention: a.retention, advance: a.advance, other: a.other_ded, net: a.net, previous: a.previous, due: a.amount_due };
+  const certified = ['certified', 'paid'].includes(a.status)
+    ? { work: r2(a.cert_gross - a.cert_mos), mos: a.cert_mos, gross: a.cert_gross, retention_pct: a.cert_retention_pct, retention: a.cert_retention, advance: a.cert_advance, other: a.cert_other_ded, net: a.cert_net, previous: a.cert_previous, due: a.cert_due }
+    : null;
+  return { ...a, items, applied, certified };
+}
+
+const summaryOf = (a) => ({
+  id: a.id, number: a.number, date: a.date, status: a.status,
+  applied_gross: a.applied.gross, applied_due: a.applied.due,
+  cert_gross: a.certified?.gross ?? null, cert_due: a.certified?.due ?? null, cert_retention: a.certified?.retention ?? null,
+  cert_by: a.cert_by, cert_org: a.cert_org, cert_date: a.cert_date, cert_method: a.cert_method, has_cert_file: Boolean(a.cert_file),
+  submitted_at: a.submitted_at, paid_amount: a.paid_amount, paid_date: a.paid_date,
+});
+
+/** All applications of a project (newest first). */
+export function applicationList(projectId, { certifiedOnly = false, upTo = null, includeDrafts = true } = {}) {
+  const where = certifiedOnly ? "AND status IN ('certified','paid')" : includeDrafts ? '' : "AND status != 'draft'";
+  return db
+    .prepare(`SELECT id FROM payment_applications WHERE project_id = ? ${where} ${upTo ? 'AND date <= ?' : ''} ORDER BY number DESC`)
+    .all(...(upTo ? [projectId, upTo] : [projectId]))
+    .map((r) => summaryOf(loadApplication(r.id)));
+}
+
+/** Payment position from certified figures (dashboard, reports and the client portal). */
+export function paymentPosition(projectId, upTo = null) {
+  const list = applicationList(projectId, { certifiedOnly: true, upTo });
+  const latest = list[0];
+  const worksValue = r2(db.prepare("SELECT COALESCE(SUM(budget), 0) b FROM cost_lines WHERE project_id = ? AND kind != 'contingency'").get(projectId).b);
+  const certifiedDue = r2(list.reduce((s, v) => s + v.cert_due, 0));
+  const paid = r2(list.reduce((s, v) => s + (v.paid_amount || 0), 0));
+  const pending = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount_due), 0) s FROM payment_applications WHERE project_id = ? AND status = 'submitted'").get(projectId);
+  return {
+    works_value: worksValue,
+    certificates: list.length,
+    gross_certified: latest ? latest.cert_gross : 0,
+    retention_held: latest ? latest.cert_retention : 0,
+    certified_due: certifiedDue,
+    paid,
+    outstanding: r2(certifiedDue - paid),
+    awaiting: { count: pending.n, amount: r2(pending.s) },
+    list,
+  };
+}
+
+/** The client's certifiers on a project (client portal users with the certifier role). */
+export function certifiersOf(projectId) {
+  try {
+    return db
+      .prepare("SELECT cu.* FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND pc.role = 'certifier'")
+      .all(projectId)
+      .map((c) => ({ ...c }));
+  } catch {
+    return []; // portal tables not created yet
+  }
+}
+
+function applicationFor(req, aid) {
+  const row = db
+    .prepare(`SELECT a.id, a.project_id FROM payment_applications a JOIN projects p ON p.id = a.project_id WHERE a.id = ? AND ${projectScope(req).sql}`)
+    .get(aid, ...projectScope(req).params);
+  if (!row) throw new HttpError(404, 'Payment application not found');
+  const p = costProject(req, row.project_id);
+  requireCostAdmin(req);
+  return { a: loadApplication(row.id), p };
+}
+
+/** Adjustments (materials on site, retention, deductions) from a request body, falling back to `base`. */
+function readAdjust(b, base, prefix = '') {
+  const pick = (k, dflt) => (b[k] === undefined ? dflt : b[k]);
+  const ret = Number(pick('retention_pct', base[`${prefix}retention_pct`] ?? base.retention_pct));
+  if (!(ret >= 0 && ret <= 20)) throw new HttpError(400, 'Retention must be between 0% and 20%.');
+  const vals = {
+    retention_pct: ret,
+    mos: num0(pick('mos', base[`${prefix}mos`] ?? base.mos)),
+    advance: num0(pick('advance', base[`${prefix}advance`] ?? base.advance)),
+    other_ded: num0(pick('other_ded', base[`${prefix}other_ded`] ?? base.other_ded)),
+    other_note: b.other_note === undefined ? base[`${prefix}other_note`] ?? base.other_note : clean(b.other_note, 200),
+  };
+  if (vals.mos < 0 || vals.advance < 0 || vals.other_ded < 0) throw new HttpError(400, 'Amounts cannot be negative.');
+  return vals;
+}
+const readPct = (v) => {
+  const n = Number(v);
+  if (!(n >= 0 && n <= 100)) throw new HttpError(400, 'Each line must be between 0% and 100%.');
+  return r4(n);
+};
+
+costsRouter.post('/projects/:id/applications', (req, res) => {
+  const p = costProject(req, req.params.id);
+  requireCostAdmin(req);
+  if (db.prepare("SELECT 1 FROM payment_applications WHERE project_id = ? AND status IN ('draft','submitted')").get(p.id)) {
+    throw new HttpError(409, 'There is already an application in draft or awaiting certification. Finish that one first.');
+  }
+  const lines = db.prepare("SELECT * FROM cost_lines WHERE project_id = ? AND kind != 'contingency' ORDER BY sort_order, id").all(p.id);
+  if (!lines.length) throw new HttpError(400, 'Set up the budget first: applications value the work on each budget line.');
+  const date = isDate(req.body?.date) ? req.body.date : today();
+  const last = db.prepare('SELECT * FROM payment_applications WHERE project_id = ? ORDER BY number DESC LIMIT 1').get(p.id);
+  // Start from the recorded progress, never below what was certified (or applied for) last time.
+  const lastItems = last ? new Map(db.prepare('SELECT line_id, pct, cert_pct FROM payment_application_items WHERE application_id = ?').all(last.id).map((i) => [i.line_id, i.cert_pct ?? i.pct])) : new Map();
+  const prog = new Map(costSummary(p, date).lines.map((l) => [l.id, l.progress ?? 0]));
+  const id = tx(() => {
+    const aid = db
+      .prepare('INSERT INTO payment_applications (project_id, number, date, retention_pct, advance, other_ded, prepared_by) VALUES (?,?,?,?,?,?,?)')
+      .run(p.id, (last?.number || 0) + 1, date, last ? last.cert_retention_pct ?? last.retention_pct : 5, last ? last.cert_advance ?? last.advance : 0, last ? last.cert_other_ded ?? last.other_ded : 0, req.user.name).lastInsertRowid;
+    lines.forEach((l, i) => {
+      const progress = prog.get(l.id) ?? 0;
+      db.prepare('INSERT INTO payment_application_items (application_id, line_id, name, budget, progress, pct, sort_order) VALUES (?,?,?,?,?,?,?)').run(
+        aid, l.id, l.name, l.budget, progress, r4(Math.max(progress, lastItems.get(l.id) ?? 0)), i
+      );
+    });
+    return aid;
+  });
+  res.status(201).json(loadApplication(id));
+});
+
+costsRouter.get('/applications/:aid', (req, res) => res.json(applicationFor(req, req.params.aid).a));
+
+costsRouter.put('/applications/:aid', (req, res) => {
+  const { a } = applicationFor(req, req.params.aid);
+  if (a.status !== 'draft') throw new HttpError(400, 'Only draft applications can be changed. Withdraw it first.');
+  const b = req.body || {};
+  if (b.date !== undefined && !isDate(b.date)) throw new HttpError(400, 'Enter the date the work is valued to.');
+  const adj = readAdjust(b, a);
+  tx(() => {
+    db.prepare('UPDATE payment_applications SET date = ?, retention_pct = ?, mos = ?, advance = ?, other_ded = ?, other_note = ?, notes = ? WHERE id = ?').run(
+      b.date || a.date, adj.retention_pct, adj.mos, adj.advance, adj.other_ded, adj.other_note, b.notes === undefined ? a.notes : clean(b.notes, 2000), a.id
+    );
+    for (const it of Array.isArray(b.items) ? b.items : []) db.prepare('UPDATE payment_application_items SET pct = ? WHERE id = ? AND application_id = ?').run(readPct(it.pct), it.id, a.id);
+  });
+  res.json(loadApplication(a.id));
+});
+
+costsRouter.post(
+  '/applications/:aid/submit',
+  wrap(async (req, res) => {
+    const { a, p } = applicationFor(req, req.params.aid);
+    if (a.status !== 'draft') throw new HttpError(400, 'Already submitted.');
+    const f = a.applied;
+    if (f.gross <= 0) throw new HttpError(400, 'Value some work before submitting.');
+    db.prepare("UPDATE payment_applications SET status = 'submitted', gross = ?, retention = ?, net = ?, previous = ?, amount_due = ?, submitted_at = datetime('now'), submitted_by = ? WHERE id = ?").run(
+      f.gross, f.retention, f.net, f.previous, f.due, req.user.name, a.id
+    );
+    // Let the client's certifiers know (they certify in the client portal).
+    let emailed = 0;
+    const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
+    const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name || '';
+    const fmt = (n) => `${p.cost_currency === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    for (const c of certifiersOf(p.id)) {
+      try {
+        if (await sendMail({ to: c.email, ...applicationSubmittedEmail({ name: c.name, company, project: p.name, number: a.number, amount: fmt(f.due), link: `${base}/portal/projects/${p.id}` }) })) emailed++;
+      } catch (e) {
+        console.error('Certifier email failed:', e.message);
+      }
+    }
+    res.json({ ...loadApplication(a.id), emailed });
+  })
+);
+
+costsRouter.post('/applications/:aid/withdraw', (req, res) => {
+  const { a } = applicationFor(req, req.params.aid);
+  if (a.status !== 'submitted') throw new HttpError(400, 'Only applications awaiting certification can be withdrawn.');
+  db.prepare("UPDATE payment_applications SET status = 'draft', gross = NULL, retention = NULL, net = NULL, previous = NULL, amount_due = NULL, submitted_at = NULL, submitted_by = NULL WHERE id = ?").run(a.id);
+  res.json(loadApplication(a.id));
+});
+
+/**
+ * Certify an application. method: 'portal' (the certifier in the client portal), 'recorded' (the contractor enters
+ * the certifier's certificate) or 'self' (the company is the certifier on this project).
+ */
+export function certifyApplication(a, b, { method, by, org }) {
+  if (a.status !== 'submitted') throw new HttpError(400, a.status === 'draft' ? 'Submit the application first.' : 'Already certified.');
+  const adj = readAdjust(b, a);
+  const certDate = isDate(b.cert_date) ? b.cert_date : today();
+  const pcts = new Map((Array.isArray(b.items) ? b.items : []).map((it) => [Number(it.id), readPct(it.cert_pct)]));
+  const items = a.items.map((i) => ({ ...i, cert_pct: pcts.has(i.id) ? pcts.get(i.id) : i.pct }));
+  const f = figures({ ...a, cert_retention_pct: adj.retention_pct, cert_mos: adj.mos, cert_advance: adj.advance, cert_other_ded: adj.other_ded }, items, 'cert');
+  if (!by) throw new HttpError(400, "Enter the certifier's name.");
+  tx(() => {
+    for (const i of items) db.prepare('UPDATE payment_application_items SET cert_pct = ? WHERE id = ?').run(i.cert_pct, i.id);
+    db.prepare(
+      `UPDATE payment_applications SET status = 'certified', cert_retention_pct = ?, cert_mos = ?, cert_advance = ?, cert_other_ded = ?, cert_other_note = ?,
+        cert_gross = ?, cert_retention = ?, cert_net = ?, cert_previous = ?, cert_due = ?, cert_by = ?, cert_org = ?, cert_date = ?, cert_method = ?, cert_notes = ?,
+        certified_at = datetime('now') WHERE id = ?`
+    ).run(adj.retention_pct, adj.mos, adj.advance, adj.other_ded, adj.other_note, f.gross, f.retention, f.net, f.previous, f.due, clean(by, 120), clean(org, 160), certDate, method, clean(b.cert_notes, 2000), a.id);
+  });
+  return loadApplication(a.id);
+}
+
+const certFileUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `cert-${Date.now()}-${crypto.randomBytes(5).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (_r, f, cb) => cb(null, /^(image\/(jpeg|png)|application\/pdf)$/.test(f.mimetype)),
+});
+
+// Contractor: record the certifier's certificate, or certify directly when the company certifies on this project.
+costsRouter.post(
+  '/applications/:aid/certify',
+  certFileUpload.single('certificate'),
+  wrap(async (req, res) => {
+    try {
+      const { a, p } = applicationFor(req, req.params.aid);
+      const b = { ...req.body, items: typeof req.body?.items === 'string' ? JSON.parse(req.body.items || '[]') : req.body?.items };
+      const self = b.method === 'self';
+      if (self && !p.cost_self_certify) throw new HttpError(403, 'Turn on “We certify on this project” first, or record the certifier’s certificate.');
+      const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
+      const out = certifyApplication(a, b, self ? { method: 'self', by: clean(b.cert_by, 120) || req.user.name, org: clean(b.cert_org, 160) || company } : { method: 'recorded', by: clean(b.cert_by, 120), org: clean(b.cert_org, 160) });
+      if (req.file) db.prepare('UPDATE payment_applications SET cert_file = ?, cert_file_name = ? WHERE id = ?').run(req.file.filename, clean(req.file.originalname, 160), a.id);
+      res.json(loadApplication(out.id));
+    } catch (e) {
+      if (req.file) removeFile(req.file.filename);
+      throw e;
+    }
+  })
+);
+
+costsRouter.post('/applications/:aid/uncertify', (req, res) => {
+  const { a } = applicationFor(req, req.params.aid);
+  if (a.status !== 'certified') throw new HttpError(400, a.status === 'paid' ? 'Remove the payment first.' : 'Not certified.');
+  if (a.cert_method === 'portal') throw new HttpError(403, 'This was certified by the certifier in the client portal. Ask them if it needs to change.');
+  if (db.prepare('SELECT 1 FROM payment_applications WHERE project_id = ? AND number > ?').get(a.project_id, a.number)) throw new HttpError(400, 'Only the latest application can be changed.');
+  removeFile(a.cert_file);
+  db.prepare(
+    `UPDATE payment_applications SET status = 'submitted', cert_retention_pct = NULL, cert_mos = NULL, cert_advance = NULL, cert_other_ded = NULL, cert_other_note = NULL,
+      cert_gross = NULL, cert_retention = NULL, cert_net = NULL, cert_previous = NULL, cert_due = NULL, cert_by = NULL, cert_org = NULL, cert_date = NULL, cert_method = NULL,
+      cert_notes = NULL, cert_file = NULL, cert_file_name = NULL, certified_at = NULL WHERE id = ?`
+  ).run(a.id);
+  db.prepare('UPDATE payment_application_items SET cert_pct = NULL WHERE application_id = ?').run(a.id);
+  res.json(loadApplication(a.id));
+});
+
+costsRouter.post('/applications/:aid/payment', (req, res) => {
+  const { a } = applicationFor(req, req.params.aid);
+  if (!['certified', 'paid'].includes(a.status)) throw new HttpError(400, 'Payments are recorded against certified amounts.');
+  const b = req.body || {};
+  if (b.remove) {
+    db.prepare("UPDATE payment_applications SET status = 'certified', paid_amount = NULL, paid_date = NULL, payment_ref = NULL WHERE id = ?").run(a.id);
+    return res.json(loadApplication(a.id));
+  }
+  const amount = money(b.amount);
+  if (amount == null || Number.isNaN(amount) || amount <= 0) throw new HttpError(400, 'Enter the amount received.');
+  if (!isDate(b.date)) throw new HttpError(400, 'Enter the date it was received.');
+  db.prepare("UPDATE payment_applications SET status = 'paid', paid_amount = ?, paid_date = ?, payment_ref = ? WHERE id = ?").run(amount, b.date, clean(b.reference, 80), a.id);
+  res.json(loadApplication(a.id));
+});
+
+costsRouter.delete('/applications/:aid', (req, res) => {
+  const { a } = applicationFor(req, req.params.aid);
+  if (a.status !== 'draft') throw new HttpError(400, 'Only draft applications can be deleted.');
+  db.prepare('DELETE FROM payment_applications WHERE id = ?').run(a.id);
+  res.json({ ok: true });
+});
+
+// Settings: share certificates in the client portal; we are the certifier on this project.
+costsRouter.put('/projects/:id/cost-sharing', (req, res) => {
+  const p = costProject(req, req.params.id);
+  requireCostAdmin(req);
+  const b = req.body || {};
+  if (b.share_certificates !== undefined) db.prepare('UPDATE projects SET cost_share_certificates = ? WHERE id = ?').run(b.share_certificates ? 1 : 0, p.id);
+  if (b.self_certify !== undefined) db.prepare('UPDATE projects SET cost_self_certify = ? WHERE id = ?').run(b.self_certify ? 1 : 0, p.id);
+  res.json({ ok: true });
+});
+
+const fileName = (project, what, n, ext = 'pdf') => `${String(project.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_${what}_${n}.${ext}`;
+
+/** The contractor's payment application PDF. */
+export function sendApplicationPdf(a, project, branding, res, inline) {
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_application', a.number)}"`);
+  renderApplicationPdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+}
+/**
+ * The certificate: the certifier's own document when the contractor attached one, otherwise the certificate PDF
+ * (in the certifier's name when certified in the portal; a "record" when entered by the contractor without a file).
+ */
+export function sendCertificate(a, project, branding, res, inline) {
+  if (a.cert_file) {
+    res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${(a.cert_file_name || fileName(project, 'Certificate', a.number)).replace(/"/g, '')}"`);
+    return res.sendFile(path.join(UPLOAD_DIR, a.cert_file));
+  }
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_certificate', a.number)}"`);
+  renderCertificatePdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+}
+
+costsRouter.get('/applications/:aid/pdf', (req, res) => {
+  const { a, p } = applicationFor(req, req.params.aid);
+  sendApplicationPdf(a, p, brandingForProject(p), res, Boolean(req.query.inline));
+});
+costsRouter.get('/applications/:aid/certificate', (req, res) => {
+  const { a, p } = applicationFor(req, req.params.aid);
+  if (!a.certified) throw new HttpError(404, 'Not certified yet');
+  sendCertificate(a, p, a.cert_method === 'self' ? brandingForProject(p) : { name: a.cert_org || a.cert_by }, res, Boolean(req.query.inline));
+});
+
+// ================================================================== cost alerts (push)
+// Admins are told once when a budget line goes over budget, and once a week while cost runs ahead of the work done.
+const notifyCost = (a) => notifyCostAlert(a);
+// Priced material deliveries change costs too.
+appEvents.on('materials:changed', ({ projectId, user }) => checkCostAlerts(projectId, user));
+export function checkCostAlerts(projectId, byUser = null) {
+  try {
+    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+    if (!p?.company_id || !planOf(p.company_id).features.costs) return;
+    const sm = costSummary({ ...p });
+    if (!sm.lines.length) return;
+    const cur = sm.currency;
+    const fmt = (n) => `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    for (const l of sm.lines.filter((x) => x.status === 'over')) {
+      notifyCost({ project: p, key: `cost-over:${l.id}`, byUser, title: `Over budget – ${l.name}`, body: `${p.name}: ${fmt(l.cost)} spent against a budget of ${fmt(l.budget)}.` });
+    }
+    const t = sm.totals;
+    if (t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01) {
+      const week = (() => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+        return d.toISOString().slice(0, 10);
+      })();
+      notifyCost({ project: p, key: `cost-ahead:${p.id}:${week}`, byUser, title: `Cost ahead of work – ${p.name}`, body: `${fmt(t.cost)} spent for ${fmt(t.value)} of work done. Forecast final cost ${fmt(t.forecast)} against a budget of ${fmt(t.budget)}.` });
+    }
+  } catch (e) {
+    console.warn('Cost alert check failed:', e.message);
+  }
+}

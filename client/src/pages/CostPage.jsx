@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
+import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
+import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/PaymentApplication.jsx';
 
 const SYM = { NGN: '₦', USD: '$' };
 export const fmtMoney = (n, cur = 'NGN') => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
@@ -88,7 +90,7 @@ export default function CostPage() {
 
       {admin && (
         <div className="segmented" role="tablist">
-          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['budget', 'Budget']].map(([k, label]) => (
+          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['payments', `Payments (${data.applications.length})`], ['budget', 'Budget']].map(([k, label]) => (
             <label key={k} className={tab === k ? 'on' : ''}>
               <input type="radio" name="tab" checked={tab === k} onChange={() => setTab(k)} /> {label}
             </label>
@@ -97,6 +99,7 @@ export default function CostPage() {
       )}
 
       {admin && tab === 'overview' && <Overview data={data} onSetup={() => setTab('budget')} />}
+      {admin && tab === 'payments' && <Applications data={data} reload={load} setNotice={setNotice} />}
       {admin && tab === 'budget' && <BudgetEditor data={data} onSaved={(msg) => { setNotice(msg); load(); }} />}
       {(!admin || tab === 'costs') && <CostList data={data} admin={admin} onEdit={setEdit} onDelete={removeCost} />}
 
@@ -136,6 +139,7 @@ function Overview({ data, onSetup }) {
         <div className="stat"><div className="stat-label">Cost to date</div><div className={`stat-value ${t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 ? 'bad' : ''}`}>{fmtShort(t.cost, cur)}</div><div className="stat-sub">{pct(t.spent_pct)} of the budget</div></div>
         <div className="stat"><div className="stat-label">Forecast final cost</div><div className={`stat-value ${over ? 'bad' : ''}`}>{fmtShort(t.forecast, cur)}</div><div className="stat-sub">{over ? `${fmtShort(-t.variance, cur)} over budget` : t.variance > 0 ? `${fmtShort(t.variance, cur)} under budget` : 'on budget'}</div></div>
       </div>
+      {data.applications.length > 0 && <PaymentStrip data={data} />}
       {t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 && (
         <div className="note warn"><span><b>Cost is running ahead of the work done:</b> {fmtMoney(t.cost, cur)} spent for {fmtMoney(t.value, cur)} of work. Check the lines marked below.</span></div>
       )}
@@ -467,14 +471,17 @@ function BudgetEditor({ data, onSaved }) {
       setBusy(false);
     }
   };
-  const importFile = async (file) => {
-    if (!file) return;
+  const importFile = async (file, fromProgramme) => {
+    if (!file && !fromProgramme) return;
     setError(null);
-    setBusy(true);
+    setBusy(/\.pdf$/i.test(file?.name || fromProgramme?.name || '') ? 'ai' : true);
     try {
       const fd = new FormData();
-      fd.append('file', file);
-      setPreview(await api.post(`/api/projects/${data.project.id}/cost-budget/import`, fd));
+      if (file) fd.append('file', file);
+      else fd.append('from_programme', fromProgramme.id);
+      const got = await api.post(`/api/projects/${data.project.id}/cost-budget/import`, fd);
+      if (got.currency && got.currency !== currency) setCurrency(got.currency);
+      setPreview(got);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -494,8 +501,8 @@ function BudgetEditor({ data, onSaved }) {
         <div className="row between wrap gap">
           <h2 className="no-margin">Budget</h2>
           <div className="row gap wrap">
-            <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => importFile(e.target.files[0])} />
-            <button className="btn ghost sm" disabled={busy} onClick={() => fileRef.current?.click()}>Import BOQ (Excel/CSV)</button>
+            <input ref={fileRef} type="file" accept={data.ai ? '.xlsx,.xlsm,.csv,.pdf' : '.xlsx,.xlsm,.csv'} hidden onChange={(e) => importFile(e.target.files[0])} />
+            <button className="btn ghost sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy === 'ai' ? 'Reading the BOQ with AI…' : data.ai ? 'Import BOQ (Excel, CSV or PDF)' : 'Import BOQ (Excel/CSV)'}</button>
             <select className="inline-select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency">
               {data.currencies.map((c) => <option key={c} value={c}>{c === 'NGN' ? '₦ Naira' : '$ US dollars'}</option>)}
             </select>
@@ -505,6 +512,14 @@ function BudgetEditor({ data, onSaved }) {
           One line per bill or programme section works best. Link a line to a programme section so its value of work done follows that section's progress;
           other lines follow the project's overall progress. {!data.lines.length && data.suggested && 'We started you off with your programme sections.'}
         </p>
+        {data.programme_boqs?.length > 0 && (
+          <p className="small">
+            Or use the BOQ you gave the AI programme generator:{' '}
+            {data.programme_boqs.map((f) => (
+              <button key={f.id} className="link-btn" disabled={!!busy} onClick={() => importFile(null, f)}>{f.name}</button>
+            ))}
+          </p>
+        )}
         <ErrorNote error={error} onClose={() => setError(null)} />
         <div className="table-scroll">
           <table className="table budget-table">
@@ -549,6 +564,7 @@ function BudgetEditor({ data, onSaved }) {
           footer={<><button className="btn ghost" onClick={() => setPreview(null)}>Cancel</button>{lines.length > 0 && <button className="btn ghost" onClick={() => usePreview(false)}>Add to my lines</button>}<button className="btn primary" onClick={() => usePreview(true)}>{lines.length ? 'Replace my lines' : 'Use these lines'}</button></>}
         >
           <p className="muted small">{preview.lines.length} lines, total {fmtMoney(preview.total, currency)}{preview.truncated ? ' (only the first 300 rows were read)' : ''}. Check them, then save the budget.</p>
+          {preview.method === 'ai' && <div className="note info"><span>Read from the PDF by AI. Check the names and amounts against your BOQ before saving.</span></div>}
           <div className="table-scroll tall">
             <table className="table compact">
               <thead><tr><th>Line</th><th>Follows</th><th className="num">Budget</th></tr></thead>
@@ -612,5 +628,246 @@ function MaterialPrices({ data, onSaved }) {
       </div>
       <div className="row end budget-actions"><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save prices'}</button></div>
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ payment applications and certificates
+
+function PaymentStrip({ data }) {
+  const cur = data.currency;
+  const done = data.applications.filter((v) => v.cert_due != null);
+  const due = done.reduce((s, v) => s + v.cert_due, 0);
+  const paid = done.reduce((s, v) => s + (v.paid_amount || 0), 0);
+  const waiting = data.applications.find((v) => v.status === 'submitted');
+  return (
+    <div className="pay-strip small">
+      <span>Certified for payment <b>{fmtMoney(due, cur)}</b></span>
+      <span>Paid <b>{fmtMoney(paid, cur)}</b></span>
+      <span className={due - paid > 0 ? 'warn-text' : ''}>Outstanding <b>{fmtMoney(due - paid, cur)}</b></span>
+      {waiting && <span>Application No. {waiting.number} awaiting certification: <b>{fmtMoney(waiting.applied_due, cur)}</b></span>}
+    </div>
+  );
+}
+
+const METHOD = { portal: 'in the client portal', recorded: 'recorded from their certificate', self: 'by us, as certifier' };
+
+function Applications({ data, reload, setNotice }) {
+  const cur = data.currency;
+  const [openId, setOpenId] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [share, setShare] = useState(data.share_certificates);
+  const [self, setSelf] = useState(data.self_certify);
+  const open = data.applications.find((v) => ['draft', 'submitted'].includes(v.status));
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const v = await api.post(`/api/projects/${data.project.id}/applications`, {});
+      await reload();
+      setOpenId(v.id);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setting = async (patch, msg) => {
+    try {
+      await api.put(`/api/projects/${data.project.id}/cost-sharing`, patch);
+      setNotice(msg);
+      reload();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  if (!data.lines.length) {
+    return (
+      <section className="card empty-state">
+        <h2>Payment applications</h2>
+        <p className="muted">Set up the budget first. Each application values the work done on every budget line.</p>
+      </section>
+    );
+  }
+  return (
+    <>
+      <section className="card">
+        <div className="row between wrap gap">
+          <div>
+            <h2 className="no-margin">Payment applications and certificates</h2>
+            <p className="muted small">
+              Prepare an application from the progress in your daily reports and submit it. {self ? 'You certify on this project, so you can certify it yourself.' : "The client's certifier (QS or consultant) certifies the amount, in the client portal or on their own certificate, which you record here."}
+            </p>
+          </div>
+          {!open && <button className="btn primary" disabled={busy} onClick={create}>{busy ? 'Preparing…' : `+ Application No. ${(data.applications[0]?.number || 0) + 1}`}</button>}
+        </div>
+        <ErrorNote error={error} onClose={() => setError(null)} />
+        {!self && (
+          <div className="note info small-note">
+            <span>
+              {data.certifiers.length
+                ? <>Certifier{data.certifiers.length > 1 ? 's' : ''} on this project: <b>{data.certifiers.map((c) => c.name).join(', ')}</b>. They're emailed when you submit an application.</>
+                : <>No certifier yet. Invite the client's QS or consultant on the <Link to={`/projects/${data.project.id}/clients`}>Client portal</Link> page as a <b>certifier</b> so they can certify online, or record their certificate here when it arrives.</>}
+            </span>
+          </div>
+        )}
+        {data.applications.length > 0 && (
+          <div className="table-scroll">
+            <table className="table stack-mobile">
+              <thead><tr><th>No.</th><th>Valued to</th><th>Status</th><th className="num">Applied for</th><th className="num">Certified</th><th>Paid</th><th /></tr></thead>
+              <tbody>
+                {data.applications.map((v) => (
+                  <tr key={v.id}>
+                    <td className="cell-title"><b>Application No. {v.number}</b>{v.cert_by && <div className="muted small">Certified by {v.cert_by}</div>}</td>
+                    <td data-label="Valued to">{fmtDate(v.date)}</td>
+                    <td data-label="Status"><span className={`status-tag ${APP_STATUS[v.status][1]}`}>{APP_STATUS[v.status][0]}</span></td>
+                    <td className="num" data-label="Applied for">{fmtMoney(v.applied_due, cur)}</td>
+                    <td className={`num ${v.cert_due != null && Math.round(v.cert_due) < Math.round(v.applied_due) ? 'warn-text' : ''}`} data-label="Certified"><b>{v.cert_due == null ? '–' : fmtMoney(v.cert_due, cur)}</b></td>
+                    <td data-label="Paid">{v.paid_amount != null ? `${fmtMoney(v.paid_amount, cur)} · ${fmtDate(v.paid_date)}` : v.cert_due != null ? <span className="warn-text">Not yet</span> : '–'}</td>
+                    <td className="nowrap right"><button className="btn ghost sm" onClick={() => setOpenId(v.id)}>{v.status === 'draft' ? 'Edit' : 'Open'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="cost-settings">
+          <label className="check">
+            <input type="checkbox" checked={self} onChange={(e) => { setSelf(e.target.checked); setting({ self_certify: e.target.checked }, e.target.checked ? 'You can now certify applications on this project.' : "Applications on this project are certified by the client's certifier."); }} />
+            <span><b>We certify on this project</b><br /><span className="muted">For consultants and project managers who are the certifier. Leave off when the client's QS or consultant certifies.</span></span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={share} onChange={(e) => { setShare(e.target.checked); setting({ share_certificates: e.target.checked }, e.target.checked ? 'Payment certificates are now shared in the client portal.' : 'Payment certificates are no longer shared in the client portal.'); }} />
+            <span><b>Share payment certificates in the client portal</b><br /><span className="muted">Clients see certified amounts and payments, with the certificates. Drafts, your costs, budget and margins are never shared. Certifiers always see applications.</span></span>
+          </label>
+        </div>
+      </section>
+      {openId && <ApplicationModal id={openId} cur={cur} selfCertify={self} onClose={() => setOpenId(null)} onChanged={(msg) => { if (msg) setNotice(msg); reload(); }} />}
+    </>
+  );
+}
+
+function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
+  const { me } = useAuth() || {};
+  const [a, setA] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState(null);
+  const [cert, setCert] = useState(null); // {method, by, org, date, notes, file} while certifying / recording
+  useEffect(() => {
+    api.get(`/api/applications/${id}`).then(setA).catch((e) => setError(e.message));
+  }, [id]);
+  const run = async (fn, msg, close) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fn();
+      if (out?.id) setA(out);
+      onChanged(msg);
+      if (close) onClose();
+      return true;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!a) return <Modal title="Payment application" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const st = a.status;
+  const save = () =>
+    api.put(`/api/applications/${a.id}`, {
+      date: a.date, retention_pct: a.retention_pct, mos: a.mos, advance: a.advance, other_ded: a.other_ded, other_note: a.other_note || '', notes: a.notes || '',
+      items: a.items.map((i) => ({ id: i.id, pct: i.pct })),
+    });
+  const startCert = (method) => {
+    setCert({ method, by: method === 'self' ? me?.user?.name || '' : '', org: method === 'self' ? me?.company?.name || '' : '', date: todayISO(), notes: '', file: null });
+    setA(forCertifying(a));
+  };
+  const submitCert = () => {
+    const fd = new FormData();
+    fd.append('method', cert.method);
+    fd.append('cert_by', cert.by);
+    fd.append('cert_org', cert.org);
+    fd.append('cert_date', cert.date);
+    fd.append('cert_notes', cert.notes);
+    fd.append('retention_pct', a.cert_retention_pct);
+    fd.append('mos', a.cert_mos);
+    fd.append('advance', a.cert_advance);
+    fd.append('other_ded', a.cert_other_ded);
+    fd.append('other_note', a.cert_other_note || '');
+    fd.append('items', JSON.stringify(a.items.map((i) => ({ id: i.id, cert_pct: i.cert_pct }))));
+    if (cert.file) fd.append('certificate', cert.file);
+    return run(async () => { const out = await api.post(`/api/applications/${a.id}/certify`, fd); setCert(null); return out; }, `Application No. ${a.number} certified.`);
+  };
+  const mode = st === 'draft' ? 'draft' : cert ? 'certify' : 'view';
+  const footer = cert ? (
+    <>
+      <button className="btn ghost" onClick={() => { setCert(null); api.get(`/api/applications/${a.id}`).then(setA); }}>Cancel</button>
+      <button className="btn primary" disabled={busy || !cert.by.trim()} onClick={submitCert}>{cert.method === 'self' ? 'Certify' : 'Save certified amounts'}</button>
+    </>
+  ) : st === 'draft' ? (
+    <>
+      <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm('Delete this draft application?') && run(() => api.del(`/api/applications/${a.id}`), 'Draft application deleted.', true)}>Delete draft</button>
+      <a className="btn ghost" href={`/api/applications/${a.id}/pdf?inline=1`} target="_blank" rel="noreferrer">Preview PDF</a>
+      <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Application saved.')}>Save draft</button>
+      <button className="btn primary" disabled={busy} onClick={() => confirm(`Submit Application No. ${a.number}? ${selfCertify ? '' : "The certifier will be asked to certify it. "}You can withdraw it until it is certified.`) && run(async () => { await save(); const out = await api.post(`/api/applications/${a.id}/submit`); return out; }, `Application No. ${a.number} submitted.`)}>Submit</button>
+    </>
+  ) : st === 'submitted' ? (
+    <>
+      <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/applications/${a.id}/withdraw`), `Application No. ${a.number} withdrawn to draft.`)}>Withdraw</button>
+      <a className="btn ghost" href={`/api/applications/${a.id}/pdf?inline=1`} target="_blank" rel="noreferrer">Application PDF</a>
+      {selfCertify ? <button className="btn primary" onClick={() => startCert('self')}>Certify</button> : <button className="btn primary" onClick={() => startCert('recorded')}>Record the certificate</button>}
+    </>
+  ) : (
+    <>
+      {st === 'certified' && a.cert_method !== 'portal' && <button className="btn ghost" disabled={busy} onClick={() => confirm('Undo the certification? The application goes back to awaiting certification.') && run(() => api.post(`/api/applications/${a.id}/uncertify`), 'Certification removed.')}>Undo certification</button>}
+      <a className="btn ghost" href={`/api/applications/${a.id}/pdf?inline=1`} target="_blank" rel="noreferrer">Application PDF</a>
+      <a className="btn ghost" href={`/api/applications/${a.id}/certificate?inline=1`} target="_blank" rel="noreferrer">{a.cert_file ? "Certifier's certificate" : 'Certificate PDF'}</a>
+      {st === 'certified' && <button className="btn primary" onClick={() => setPay({ amount: String(Math.round(a.certified.due * 100) / 100), date: todayISO(), reference: '' })}>Record payment</button>}
+      {st === 'paid' && <button className="btn ghost" disabled={busy} onClick={() => confirm('Remove the recorded payment?') && run(() => api.post(`/api/applications/${a.id}/payment`, { remove: true }), 'Payment removed.')}>Remove payment</button>}
+    </>
+  );
+  return (
+    <Modal title={`Payment Application No. ${a.number}`} wide onClose={onClose} footer={footer}>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      <div className="row wrap gap app-meta">
+        <span className={`status-tag ${APP_STATUS[st][1]}`}>{APP_STATUS[st][0]}</span>
+        {a.submitted_at && <span className="muted small">Submitted {fmtDate(a.submitted_at.slice(0, 10))} by {a.submitted_by}</span>}
+        {a.certified && <span className="muted small">Certified {fmtDate(a.cert_date)} by {[a.cert_by, a.cert_org].filter(Boolean).join(', ')} ({METHOD[a.cert_method]})</span>}
+      </div>
+      {cert && (
+        <div className="cert-form">
+          <h3 className="no-margin">{cert.method === 'self' ? 'Certify this application' : "Record the certifier's certificate"}</h3>
+          <p className="muted small">{cert.method === 'self' ? 'Adjust any line you don’t agree with, then certify.' : 'Enter the amounts exactly as certified: change the certified % on any line the certifier adjusted, and any deductions.'}</p>
+          <div className="cost-grid2">
+            <Field label="Certified by (name)"><input value={cert.by} onChange={(e) => setCert({ ...cert, by: e.target.value })} required maxLength={120} /></Field>
+            <Field label="Organisation / role"><input value={cert.org} onChange={(e) => setCert({ ...cert, org: e.target.value })} maxLength={160} placeholder="e.g. Quantity Surveyor, ABC Consultants" /></Field>
+            <Field label="Date certified"><input type="date" value={cert.date} max={todayISO()} onChange={(e) => setCert({ ...cert, date: e.target.value })} /></Field>
+            {cert.method === 'recorded' && <Field label="Their certificate (PDF or photo)" hint="Recommended: the signed certificate is the governing document."><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setCert({ ...cert, file: e.target.files[0] || null })} /></Field>}
+          </div>
+        </div>
+      )}
+      {st === 'draft' && (
+        <div className="cost-grid2">
+          <Field label="Work valued up to"><input type="date" value={a.date} onChange={(e) => setA({ ...a, date: e.target.value })} /></Field>
+        </div>
+      )}
+      <ApplicationFigures a={a} cur={cur} mode={mode} onChange={setA} />
+      {st === 'draft' && <Field label="Notes (optional)"><textarea rows={2} value={a.notes || ''} onChange={(e) => setA({ ...a, notes: e.target.value })} maxLength={2000} /></Field>}
+      {cert && <Field label="Certifier's notes (optional)"><textarea rows={2} value={cert.notes} onChange={(e) => setCert({ ...cert, notes: e.target.value })} maxLength={2000} /></Field>}
+      {!cert && a.cert_notes && <p className="small"><b>Certifier's notes:</b> {a.cert_notes}</p>}
+      {st === 'paid' && <p className="good-text small">Paid {fmtMoney(a.paid_amount, cur)} on {fmtDate(a.paid_date)}{a.payment_ref ? ` · ref ${a.payment_ref}` : ''}</p>}
+      {pay && (
+        <form className="pay-form stack" onSubmit={(e) => { e.preventDefault(); run(() => api.post(`/api/applications/${a.id}/payment`, pay), `Payment recorded for Application No. ${a.number}.`).then((ok) => ok && setPay(null)); }}>
+          <h3 className="no-margin">Record payment</h3>
+          <div className="cost-grid2">
+            <Field label={`Amount received (${SYM[cur]})`}><input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
+            <Field label="Date received"><input type="date" value={pay.date} max={todayISO()} onChange={(e) => setPay({ ...pay, date: e.target.value })} required /></Field>
+          </div>
+          <Field label="Payment reference (optional)"><input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} maxLength={80} /></Field>
+          <div className="row gap"><button className="btn primary" disabled={busy}>Save payment</button><button type="button" className="btn ghost" onClick={() => setPay(null)}>Cancel</button></div>
+        </form>
+      )}
+    </Modal>
   );
 }

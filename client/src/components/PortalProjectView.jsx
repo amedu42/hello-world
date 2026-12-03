@@ -1,13 +1,19 @@
 // The client portal's project page. Used by clients in the portal and by the contractor's "Preview as client".
-import { fmtDate } from '../api.js';
+import { useEffect, useState } from 'react';
+import { api, fmtDate, todayISO } from '../api.js';
 import ProgressChart from './ProgressChart.jsx';
-import { ProgressBar } from './ui.jsx';
+import { ErrorNote, Field, Modal, ProgressBar, Spinner } from './ui.jsx';
+import { ApplicationFigures, forCertifying } from './PaymentApplication.jsx';
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
 const statusCls = (s) => (/late|overdue|risk/i.test(s || '') ? 'bad-text' : /on time|complete/i.test(s || '') ? 'good-text' : '');
 
-export default function PortalProjectView({ v }) {
+const money = (n, cur) => (n == null ? '–' : `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString()}`);
+
+export default function PortalProjectView({ v, onReload }) {
+  const [certifying, setCertifying] = useState(null);
+  const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
     <div className="portal-view">
@@ -94,6 +100,78 @@ export default function PortalProjectView({ v }) {
           </div>
         )}
       </section>
+
+      {v.certifier && (
+        <section className="card certifier-card">
+          <h2 className="no-margin">Payment applications to certify</h2>
+          <p className="muted small">You're the certifier on this project. Review each application, adjust any line you don't agree with, and certify the amount.</p>
+          {notice && <div className="note success"><span>{notice}</span></div>}
+          {v.certifier.awaiting.length === 0 ? (
+            <p className="muted">Nothing is waiting for certification.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Application</th><th>Valued to</th><th className="num">Applied for</th><th /></tr></thead>
+                <tbody>
+                  {v.certifier.awaiting.map((a) => (
+                    <tr key={a.id}>
+                      <td className="cell-title"><b>Application No. {a.number}</b><div className="muted small">Submitted {a.submitted_at ? d(a.submitted_at.slice(0, 10)) : ''}{a.submitted_by ? ` by ${a.submitted_by}` : ''}</div></td>
+                      <td data-label="Valued to">{d(a.date)}</td>
+                      <td className="num" data-label="Applied for"><b>{money(a.applied, v.certifier.currency)}</b></td>
+                      <td className="nowrap right">
+                        <a className="btn ghost sm" href={a.pdf} target="_blank" rel="noreferrer">PDF</a>{' '}
+                        <button className="btn primary sm" onClick={() => setCertifying(a.id)}>Review and certify</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+      {certifying && (
+        <CertifyModal
+          id={certifying}
+          cur={v.certifier.currency}
+          onClose={() => setCertifying(null)}
+          onDone={(msg) => { setCertifying(null); setNotice(msg); onReload?.(); }}
+        />
+      )}
+
+      {v.certificates && (
+        <section className="card">
+          <h2 className="no-margin">Payment certificates</h2>
+          {v.certificates.list.length === 0 ? (
+            <p className="muted">No payment certificates have been issued yet.</p>
+          ) : (
+            <>
+              <div className="pay-strip small">
+                <span>Certified for payment <b>{money(v.certificates.certified_due, v.certificates.currency)}</b></span>
+                <span>Paid <b>{money(v.certificates.paid, v.certificates.currency)}</b></span>
+                <span>Outstanding <b>{money(v.certificates.outstanding, v.certificates.currency)}</b></span>
+                <span>Retention held <b>{money(v.certificates.retention_held, v.certificates.currency)}</b></span>
+              </div>
+              <div className="table-scroll">
+                <table className="table stack-mobile">
+                  <thead><tr><th>Certificate</th><th>Valued to</th><th className="num">Amount certified</th><th>Paid</th><th /></tr></thead>
+                  <tbody>
+                    {v.certificates.list.map((c) => (
+                      <tr key={c.id}>
+                        <td className="cell-title"><b>Certificate No. {c.number}</b>{c.cert_by && <div className="muted small">Certified by {c.cert_by}</div>}</td>
+                        <td data-label="Valued to">{d(c.date)}</td>
+                        <td className="num" data-label="Amount due">{money(c.amount_due, v.certificates.currency)}</td>
+                        <td data-label="Paid">{c.paid_amount != null ? `${money(c.paid_amount, v.certificates.currency)} · ${d(c.paid_date)}` : 'Not yet'}</td>
+                        <td className="right"><a className="btn ghost sm" href={c.pdf} target="_blank" rel="noreferrer">PDF</a></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {v.photos.length > 0 && (
         <section className="card">
@@ -205,5 +283,60 @@ export default function PortalProjectView({ v }) {
         </section>
       )}
     </div>
+  );
+}
+
+/** The certifier reviews a payment application and certifies the amount (in the client portal). */
+function CertifyModal({ id, cur, onClose, onDone }) {
+  const [a, setA] = useState(null);
+  const [who, setWho] = useState({ by: '', org: '', date: todayISO(), notes: '' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    Promise.all([api.get(`/api/portal/applications/${id}`), api.get('/api/portal/me')])
+      .then(([app, me]) => {
+        setA(forCertifying(app));
+        setWho((w) => ({ ...w, by: me.client?.name || me.name || '' }));
+      })
+      .catch((e) => setError(e.message));
+  }, [id]);
+  const certify = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api.post(`/api/portal/applications/${id}/certify`, {
+        cert_by: who.by, cert_org: who.org, cert_date: who.date, cert_notes: who.notes,
+        retention_pct: a.cert_retention_pct, mos: a.cert_mos, advance: a.cert_advance, other_ded: a.cert_other_ded, other_note: a.cert_other_note,
+        items: a.items.map((i) => ({ id: i.id, cert_pct: i.cert_pct })),
+      });
+      onDone(`Application No. ${out.number} certified for ${money(out.certified.due, cur)}. The contractor has been notified.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={a ? `Certify Payment Application No. ${a.number}` : 'Payment application'}
+      wide
+      onClose={onClose}
+      footer={a && <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !who.by.trim()} onClick={() => confirm('Certify this amount? The contractor will be notified and the certificate issued.') && certify()}>{busy ? 'Certifying…' : 'Certify'}</button></>}
+    >
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {!a ? (
+        !error && <Spinner label="Loading…" />
+      ) : (
+        <>
+          <p className="muted small">The contractor's figures are filled in. Change the certified % on any line or the deductions if you don't agree; the amount certified is what the client pays.</p>
+          <ApplicationFigures a={a} cur={cur} mode="certify" onChange={setA} />
+          <div className="adj-grid">
+            <Field label="Your name"><input value={who.by} onChange={(e) => setWho({ ...who, by: e.target.value })} maxLength={120} /></Field>
+            <Field label="Organisation / role" className="span2"><input value={who.org} onChange={(e) => setWho({ ...who, org: e.target.value })} maxLength={160} placeholder="e.g. Quantity Surveyor, ABC Consultants" /></Field>
+            <Field label="Date"><input type="date" value={who.date} max={todayISO()} onChange={(e) => setWho({ ...who, date: e.target.value })} /></Field>
+          </div>
+          <Field label="Notes to the contractor (optional)"><textarea rows={2} value={who.notes} onChange={(e) => setWho({ ...who, notes: e.target.value })} maxLength={2000} placeholder="e.g. Roofing reduced to 20%: sheets delivered but not fixed." /></Field>
+        </>
+      )}
+    </Modal>
   );
 }

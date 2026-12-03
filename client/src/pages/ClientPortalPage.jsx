@@ -12,7 +12,7 @@ export default function ClientPortalPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [form, setForm] = useState({ name: '', email: '' });
+  const [form, setForm] = useState({ name: '', email: '', role: 'client' });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [showPreview, setShowPreview] = useState(false);
@@ -103,7 +103,7 @@ export default function ClientPortalPage() {
                 <li key={c.id}>
                   <div className="avatar sm" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</div>
                   <div className="grow">
-                    <b>{c.name}</b>
+                    <b>{c.name}</b>{c.role === 'certifier' && <span className="badge sm">Certifier</span>}
                     <div className="muted small break">{c.email}</div>
                     <div className="small">
                       {c.paused ? <span className="badge sm warn-badge">paused: over plan limit</span> : c.active ? <span className="status-tag ahead">Active</span> : <span className="status-tag risk">Invited</span>}
@@ -111,6 +111,19 @@ export default function ClientPortalPage() {
                     </div>
                   </div>
                   <div className="row gap">
+                    <select
+                      className="inline-select"
+                      aria-label={`Role for ${c.name}`}
+                      value={c.role || 'client'}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const role = e.target.value;
+                        run(async () => { setData(await api.put(`/api/projects/${id}/clients/${c.id}`, { role })); setNotice(role === 'certifier' ? `${c.name} can now certify payment applications.` : `${c.name} is now a regular client.`); });
+                      }}
+                    >
+                      <option value="client">Client</option>
+                      <option value="certifier">Certifier (QS / consultant)</option>
+                    </select>
                     {!c.active && (
                       <button className="btn ghost sm" disabled={busy} onClick={() => run(async () => resultNote(await api.post(`/api/projects/${id}/clients/${c.id}/resend`), c.email))}>Resend</button>
                     )}
@@ -135,16 +148,22 @@ export default function ClientPortalPage() {
                 e.preventDefault();
                 run(async () => {
                   resultNote(await api.post(`/api/projects/${id}/clients`, form), form.email);
-                  setForm({ name: '', email: '' });
+                  setForm({ name: '', email: '', role: 'client' });
                 });
               }}
             >
               <Field label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required placeholder="e.g. Mr. Pius" /></Field>
               <Field label="Email"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required placeholder="client@example.com" /></Field>
-              <button className="btn primary" disabled={busy}>{busy ? 'Inviting…' : 'Invite client'}</button>
+              <Field label="Role">
+                <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                  <option value="client">Client or stakeholder</option>
+                  <option value="certifier">Certifier (client's QS / consultant)</option>
+                </select>
+              </Field>
+              <button className="btn primary" disabled={busy}>{busy ? 'Inviting…' : 'Invite'}</button>
             </form>
           )}
-          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>.</p>
+          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>. A <b>certifier</b> also reviews and certifies your payment applications there.</p>
         </section>
 
         <section className="card">

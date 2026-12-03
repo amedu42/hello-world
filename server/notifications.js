@@ -62,6 +62,7 @@ export const TYPES = {
   high_issue: 'High-severity site issue',
   low_stock: 'Low stock',
   behind: 'Behind schedule',
+  cost_alert: 'Cost alerts (over budget, cost ahead of work)',
 };
 
 function defaultPrefs(role) {
@@ -75,6 +76,7 @@ function defaultPrefs(role) {
       high_issue: true,
       low_stock: true,
       behind: admin,
+      cost_alert: admin,
     },
     register_time: '08:00',
     report_time: '17:00',
@@ -215,6 +217,21 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
             });
           }
         }
+      }
+    })()
+  );
+}
+
+/** Cost alerts go to the company's admins only (members don't see costs). Each `key` is sent once per person. */
+export function notifyCostAlert({ project, key, byUser, title, body }) {
+  fire(
+    (async () => {
+      const admins = new Set(
+        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+      );
+      for (const u of recipients(project.company_id, 'cost_alert', null)) {
+        if (!admins.has(u.id) || !once(`${key}:${u.id}`)) continue;
+        await sendToUser(u.id, { title, body, url: `/projects/${project.id}/costs`, tag: key }, { companyId: project.company_id });
       }
     })()
   );

@@ -295,3 +295,19 @@ Once you accept, you can switch between your companies from the menu in the top-
   <p style="color:#44505f">Once you accept, you can switch between your companies from the menu in the top-right corner.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `${inviter} invited you to join ${company} on Proj4D`, text, html };
 }
+
+export function applicationSubmittedEmail({ name, company, project, number, amount, link }) {
+  const text = `Hi ${name},
+
+${company} has submitted Payment Application No. ${number} for ${project}, applying for ${amount}.
+
+Review it and certify the amount in the client portal: ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(company)}</b> has submitted <b>Payment Application No. ${esc(number)}</b> for <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0">Amount applied for: <b>${esc(amount)}</b></div>
+  <p>Review the valuation, adjust anything you don't agree with, and certify the amount in the client portal.</p>
+  <p style="margin:22px 0">${button(link, 'Review and certify')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `Payment Application No. ${number} for ${project}`, text, html };
+}

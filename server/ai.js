@@ -333,3 +333,38 @@ Rules:
   });
   return structured({ system, content, schema, effort: 'medium', maxTokens: 12000 });
 }
+
+// ---------------------------------------------------------------- BOQ (PDF) -> budget lines
+
+const BoqSchema = z.object({
+  lines: z.array(
+    z.object({
+      name: z.string().describe('bill or section name, e.g. "Bill No. 2: Substructure" shortened to "Substructure"'),
+      amount: z.number().describe('total amount for the bill/section in the BOQ currency, as a plain number'),
+    })
+  ),
+  currency: z.string().nullable().describe('NGN, USD or another ISO code if stated, else null'),
+});
+
+const BOQ_SYSTEM = `You read construction bills of quantities (BOQs) and return a budget summary.
+Return one line per bill or main section (Preliminaries, Substructure, Superstructure, Roofing, Finishes, External works, Provisional sums, Contingency…), with its total amount.
+Prefer the BOQ's own summary / collection page when there is one. Never return individual measured items unless the document has no bills or sections.
+Do not include grand totals, sub-totals carried forward, VAT or page totals as lines. Amounts are plain numbers without currency symbols or thousands separators.`;
+
+/** Reads a BOQ PDF into bill-level budget lines: [{ name, budget }] and the currency if stated. */
+export async function extractBoqWithAI({ pdfPath }) {
+  const out = await structured({
+    system: BOQ_SYSTEM,
+    content: [
+      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fs.readFileSync(pdfPath).toString('base64') } },
+      { type: 'text', text: 'Summarise this bill of quantities into budget lines.' },
+    ],
+    schema: BoqSchema,
+    effort: 'medium',
+    maxTokens: 16000,
+  });
+  return {
+    currency: out.currency,
+    lines: out.lines.filter((l) => l.name?.trim() && l.amount > 0).map((l) => ({ name: l.name.trim().slice(0, 120), budget: Math.round(l.amount * 100) / 100 })),
+  };
+}

@@ -13,8 +13,8 @@ const qty = (n) => (n == null ? '–' : (Math.round(n * 100) / 100).toLocaleStri
 
 /** Order of blocks per report type. Text blocks are narrative sections; the rest are figures. */
 export const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -29,6 +29,7 @@ export const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones',
+  payments: 'Payments',
   photos: 'Photos',
 };
 
@@ -247,6 +248,27 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
           s.materials.map((m) => Object.assign([m.name, m.unit, qty(m.delivered), qty(m.used), qty(m.wasted), qty(m.closing) + (m.low ? ' (low)' : '')], { raw: m }))
         );
       }
+    },
+    payments() {
+      const pm = d.payments;
+      if (!pm) return;
+      const cur = pm.currency;
+      const m = (n) => (n == null ? '–' : `${cur} ${Math.round(n).toLocaleString('en-GB')}`);
+      sectionTitle(doc, C, 'Payments');
+      table(doc, C, [{ label: 'Item', w: 0.6, bold: () => true }, { label: 'Amount', w: 0.4, align: 'right' }], [
+        ['Value of the works', m(pm.works_value)],
+        ['Gross value certified to date', m(pm.gross_certified)],
+        ['Retention held', m(pm.retention_held)],
+        ['Certified for payment to date', m(pm.certified_due)],
+        ['Paid to date', m(pm.paid)],
+        ['Outstanding', m(pm.outstanding)],
+      ]);
+      table(
+        doc,
+        C,
+        [{ label: 'Certificate', w: 0.18 }, { label: 'Date', w: 0.18 }, { label: 'Gross to date', w: 0.22, align: 'right' }, { label: 'Amount due', w: 0.21, align: 'right' }, { label: 'Paid', w: 0.21, align: 'right' }],
+        pm.list.map((v) => [`No. ${v.number}`, fmtShort(v.date), m(v.gross), m(v.amount_due), v.paid_amount != null ? m(v.paid_amount) : 'Not yet'])
+      );
     },
     milestones() {
       const ms = report.content.milestones || [];
