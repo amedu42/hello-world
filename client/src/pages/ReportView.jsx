@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
-import { Sparkle, useStatus } from '../App.jsx';
+import { Sparkle, useAuth, useStatus } from '../App.jsx';
 import { ErrorNote, ProgressBar, Spinner } from '../components/ui.jsx';
 import { fmtQty } from './MaterialsPage.jsx';
 
@@ -10,6 +10,8 @@ export default function ReportView() {
   const navigate = useNavigate();
   const location = useLocation();
   const ai = useStatus().features?.summaries;
+  const { me } = useAuth() || {};
+  const riskOn = Boolean(me?.company?.billing?.features?.risks); // site issue → risk register (Business)
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [regen, setRegen] = useState(false);
@@ -152,7 +154,13 @@ export default function ReportView() {
         </section>
       </div>
 
-      <ListCard title="Site issues" rows={r.issues} empty="No issues reported." cols={[['category', 'Category'], ['description', 'Description'], ['severity', 'Severity'], ['action', 'Action']]} />
+      <ListCard
+        title="Site issues"
+        rows={r.issues}
+        empty="No issues reported."
+        cols={[['category', 'Category'], ['description', 'Description'], ['severity', 'Severity'], ['action', 'Action']]}
+        rowAction={riskOn ? (row, i) => <Link className="btn ghost sm nowrap" to={`/projects/${r.project_id}/risks?issue=${r.id}:${i}`}>Add to risks</Link> : null}
+      />
       {registers.materials?.movement_count ? (
         <MaterialsSection mat={registers.materials} projectId={project.id} date={r.report_date} />
       ) : (
@@ -191,20 +199,21 @@ export default function ReportView() {
   );
 }
 
-function ListCard({ title, rows, cols, empty }) {
+function ListCard({ title, rows, cols, empty, rowAction }) {
   return (
     <section className="card">
       <h2>{title}</h2>
       {rows.length === 0 ? <p className="muted">{empty}</p> : (
         <div className="table-scroll">
           <table className="table stack-mobile">
-            <thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+            <thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}{rowAction && <th />}</tr></thead>
             <tbody>
               {rows.map((row, i) => (
                 <tr key={i}>
                   {cols.map(([k, l], ci) => (
                     <td key={k} className={ci === 0 ? 'cell-title' : ''} data-label={ci === 0 ? undefined : l}>{k === 'severity' ? <span className={`sev ${String(row[k]).toLowerCase()}`}>{row[k]}</span> : row[k]}</td>
                   ))}
+                  {rowAction && <td className="right">{rowAction(row, i)}</td>}
                 </tr>
               ))}
             </tbody>

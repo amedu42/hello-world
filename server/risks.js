@@ -3,7 +3,11 @@
 // Everyone on the team can raise risks, re-score them and tick off their own actions; admins also close and delete
 // risks and see cost exposure.
 import express from 'express';
-import { db, tx } from './db.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import multer from 'multer';
+import { db, tx, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, isPlatformAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { aiEnabled, describeAIError, suggestRisksWithAI } from './ai.js';
@@ -495,3 +499,262 @@ setInterval(() => {
     console.warn('Risk reminders failed:', e.message);
   }
 }, 3600000).unref();
+
+// ================================================================== site issue → risk
+const ISSUE_CATEGORY = { safety: 'safety', delay: 'programme', quality: 'quality', 'design/rfi': 'design', design: 'design', resources: 'supply', access: 'access', utilities: 'other', environmental: 'environmental' };
+const SEVERITY_SCORE = { high: [4, 4], medium: [3, 3], low: [2, 2] };
+
+// A site issue from a daily report, as a pre-filled risk (nothing is saved until the person adds it).
+risksRouter.get('/projects/:id/risks/from-issue', (req, res) => {
+  const p = riskProject(req, req.params.id);
+  const rep = db.prepare('SELECT report_date, issues FROM reports WHERE id = ? AND project_id = ?').get(req.query.report, p.id);
+  if (!rep) throw new HttpError(404, 'Report not found');
+  let issues = [];
+  try {
+    issues = JSON.parse(rep.issues || '[]');
+  } catch {}
+  const i = issues[Number(req.query.index)];
+  if (!i) throw new HttpError(404, 'Issue not found');
+  const [l, im] = SEVERITY_SCORE[String(i.severity || '').toLowerCase()] || [3, 3];
+  res.json({
+    title: line1(i.description, 120) || 'Site issue',
+    cause: `Site issue reported on ${rep.report_date}: ${i.description || ''}`.slice(0, 1000),
+    event: '',
+    effect: '',
+    category: ISSUE_CATEGORY[String(i.category || '').toLowerCase()] || 'other',
+    likelihood: l,
+    impact: im,
+    actions: i.action ? [{ text: line1(i.action, 300), owner_user_id: '', due_date: '' }] : [],
+  });
+});
+
+// ================================================================== health and safety incidents
+db.exec(`
+CREATE TABLE IF NOT EXISTS incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  type TEXT NOT NULL,                     -- near_miss | first_aid | medical | lost_time | dangerous | property | environmental
+  date TEXT NOT NULL, time TEXT,
+  location TEXT,
+  description TEXT NOT NULL,
+  people TEXT,                            -- people involved (names, trade / employer)
+  injury TEXT,                            -- nature of injury and body part
+  days_lost INTEGER,
+  immediate_action TEXT,
+  root_cause TEXT, corrective_action TEXT,
+  status TEXT NOT NULL DEFAULT 'open',    -- open | closed
+  investigated_by TEXT, closed_at TEXT,
+  risk_id INTEGER,                        -- a risk raised from this incident
+  reported_by TEXT, user_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(project_id, number)
+);
+CREATE TABLE IF NOT EXISTS incident_photos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  original_name TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_project ON incidents(project_id, date);
+`);
+
+export const INCIDENT_TYPES = {
+  near_miss: 'Near miss', first_aid: 'First aid injury', medical: 'Medical treatment injury', lost_time: 'Lost-time injury',
+  dangerous: 'Dangerous occurrence', property: 'Property / plant damage', environmental: 'Environmental incident',
+};
+const INJURY = new Set(['first_aid', 'medical', 'lost_time']);
+const icode = (n) => `INC-${String(n.number ?? n).padStart(3, '0')}`;
+
+function loadIncident(id) {
+  const i = db.prepare('SELECT * FROM incidents WHERE id = ?').get(id);
+  if (!i) return null;
+  const photos = db.prepare('SELECT id, original_name FROM incident_photos WHERE incident_id = ? ORDER BY id').all(i.id).map((x) => ({ ...x }));
+  const risk = i.risk_id ? db.prepare('SELECT id, number, title FROM risks WHERE id = ?').get(i.risk_id) : null;
+  return { ...i, code: icode(i), injury_type: INJURY.has(i.type), photos, risk: risk ? { id: risk.id, code: code(risk), title: risk.title } : null };
+}
+
+/** Safety statistics for a project (optionally only incidents up to a date). */
+export function safetyStats(project, upTo = today()) {
+  const all = db.prepare('SELECT type, date FROM incidents WHERE project_id = ? AND date <= ? ORDER BY date').all(project.id, upTo);
+  const lastLti = [...all].reverse().find((i) => i.type === 'lost_time');
+  const since = lastLti ? lastLti.date : project.start_date && project.start_date <= upTo ? project.start_date : null;
+  const days = since ? Math.max(0, Math.round((Date.parse(upTo) - Date.parse(since)) / 86400000)) : null;
+  const month = upTo.slice(0, 7);
+  const byType = (list) => Object.fromEntries(Object.keys(INCIDENT_TYPES).map((k) => [k, list.filter((i) => i.type === k).length]));
+  return {
+    days_since_lti: days,
+    since_lti_from: lastLti ? 'last_lti' : since ? 'start' : null,
+    total: all.length,
+    this_month: all.filter((i) => i.date.startsWith(month)).length,
+    by_type: byType(all),
+    month_by_type: byType(all.filter((i) => i.date.startsWith(month))),
+    open: db.prepare("SELECT COUNT(*) n FROM incidents WHERE project_id = ? AND status = 'open'").get(project.id).n,
+  };
+}
+
+function incidentFor(req, iid) {
+  const row = db
+    .prepare(`SELECT i.id, i.project_id FROM incidents i JOIN projects p ON p.id = i.project_id WHERE i.id = ? AND ${projectScope(req).sql}`)
+    .get(iid, ...projectScope(req).params);
+  if (!row) throw new HttpError(404, 'Incident not found');
+  const p = riskProject(req, row.project_id);
+  return { i: loadIncident(row.id), p };
+}
+
+const photoStore = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `inc-${Date.now()}-${crypto.randomBytes(5).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 10 },
+  fileFilter: (_r, f, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(f.mimetype)),
+});
+const dropFiles = (files) => (files || []).forEach((f) => fs.rm(f.path, { force: true }, () => {}));
+
+function readIncident(b, cur = {}) {
+  const d = (k) => (b[k] === undefined ? cur[k] : b[k]);
+  const type = INCIDENT_TYPES[d('type')] ? d('type') : null;
+  if (!type) throw new HttpError(400, 'Choose the type of incident.');
+  const date = d('date');
+  if (!isDate(date)) throw new HttpError(400, 'Enter the date of the incident.');
+  if (date > today()) throw new HttpError(400, 'The incident date can’t be in the future.');
+  const description = text(d('description'), 4000);
+  if (!description) throw new HttpError(400, 'Describe what happened.');
+  const time = /^\d{2}:\d{2}$/.test(d('time') || '') ? d('time') : null;
+  const daysLost = d('days_lost') === '' || d('days_lost') == null ? null : Math.max(0, Math.round(Number(d('days_lost')) || 0));
+  return {
+    type, date, time, description, location: line1(d('location'), 160), people: text(d('people'), 1000), injury: text(d('injury'), 1000), days_lost: daysLost,
+    immediate_action: text(d('immediate_action'), 2000),
+  };
+}
+
+risksRouter.get('/projects/:id/incidents', (req, res) => {
+  const p = riskProject(req, req.params.id);
+  res.json({
+    types: INCIDENT_TYPES,
+    stats: safetyStats(p),
+    incidents: db.prepare('SELECT id FROM incidents WHERE project_id = ? ORDER BY date DESC, number DESC').all(p.id).map((r) => loadIncident(r.id)),
+  });
+});
+
+// Anyone on the team reports an incident (usually from their phone, with photos). Injuries alert the admins.
+risksRouter.post(
+  '/projects/:id/incidents',
+  photoStore.array('photos', 10),
+  wrap(async (req, res) => {
+    try {
+      const p = riskProject(req, req.params.id);
+      const f = readIncident(req.body || {});
+      const id = tx(() => {
+        const n = (db.prepare('SELECT MAX(number) m FROM incidents WHERE project_id = ?').get(p.id).m || 0) + 1;
+        const iid = db
+          .prepare('INSERT INTO incidents (project_id, number, type, date, time, location, description, people, injury, days_lost, immediate_action, reported_by, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(p.id, n, f.type, f.date, f.time, f.location, f.description, f.people, f.injury, f.days_lost, f.immediate_action, req.user.name, req.user.id).lastInsertRowid;
+        for (const file of req.files || []) db.prepare('INSERT INTO incident_photos (incident_id, filename, original_name) VALUES (?,?,?)').run(iid, file.filename, line1(file.originalname, 160));
+        return Number(iid);
+      });
+      const inc = loadIncident(id);
+      if (inc.injury_type || inc.type === 'dangerous') {
+        notifyRisk({ project: p, key: `incident:${inc.id}`, title: `${INCIDENT_TYPES[inc.type]} – ${p.name}`, body: `${inc.code} reported by ${req.user.name}${inc.location ? ` at ${inc.location}` : ''}: ${inc.description.slice(0, 140)}`, url: `/projects/${p.id}/risks?tab=safety` });
+      }
+      res.status(201).json(inc);
+    } catch (e) {
+      dropFiles(req.files);
+      throw e;
+    }
+  })
+);
+
+risksRouter.get('/incidents/:iid', (req, res) => res.json(incidentFor(req, req.params.iid).i));
+
+// Edit the report (whoever reported it, or an admin) and record the investigation (admins).
+risksRouter.put('/incidents/:iid', (req, res) => {
+  const { i } = incidentFor(req, req.params.iid);
+  const admin = isAdmin(req);
+  if (!admin && i.user_id !== req.user.id) throw new HttpError(403, 'Only whoever reported it or an admin can change this incident.');
+  if (i.status === 'closed') throw new HttpError(400, 'Reopen the incident to change it.');
+  const b = req.body || {};
+  const f = readIncident(b, i);
+  db.prepare('UPDATE incidents SET type=?, date=?, time=?, location=?, description=?, people=?, injury=?, days_lost=?, immediate_action=? WHERE id=?').run(
+    f.type, f.date, f.time, f.location, f.description, f.people, f.injury, f.days_lost, f.immediate_action, i.id
+  );
+  if (admin && (b.root_cause !== undefined || b.corrective_action !== undefined)) {
+    db.prepare('UPDATE incidents SET root_cause = ?, corrective_action = ?, investigated_by = ? WHERE id = ?').run(
+      b.root_cause === undefined ? i.root_cause : text(b.root_cause, 2000), b.corrective_action === undefined ? i.corrective_action : text(b.corrective_action, 2000), req.user.name, i.id
+    );
+  }
+  res.json(loadIncident(i.id));
+});
+
+risksRouter.post('/incidents/:iid/photos', photoStore.array('photos', 10), wrap(async (req, res) => {
+  try {
+    const { i } = incidentFor(req, req.params.iid);
+    if (!isAdmin(req) && i.user_id !== req.user.id) throw new HttpError(403, 'Only whoever reported it or an admin can add photos.');
+    if (!req.files?.length) throw new HttpError(400, 'Choose photos (JPEG or PNG).');
+    for (const file of req.files) db.prepare('INSERT INTO incident_photos (incident_id, filename, original_name) VALUES (?,?,?)').run(i.id, file.filename, line1(file.originalname, 160));
+    res.json(loadIncident(i.id));
+  } catch (e) {
+    dropFiles(req.files);
+    throw e;
+  }
+}));
+
+risksRouter.get('/incidents/:iid/photos/:pid', (req, res) => {
+  const { i } = incidentFor(req, req.params.iid);
+  const ph = db.prepare('SELECT * FROM incident_photos WHERE id = ? AND incident_id = ?').get(req.params.pid, i.id);
+  if (!ph) throw new HttpError(404, 'Photo not found');
+  res.set('Cache-Control', 'private, max-age=604800');
+  res.sendFile(path.join(UPLOAD_DIR, ph.filename));
+});
+
+// Close (admins, after the investigation) or reopen.
+risksRouter.post('/incidents/:iid/status', (req, res) => {
+  const { i } = incidentFor(req, req.params.iid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close or reopen incidents.');
+  const close = req.body?.status === 'closed';
+  if (close && (!i.root_cause || !i.corrective_action)) throw new HttpError(400, 'Record the root cause and corrective action before closing the incident.');
+  db.prepare(`UPDATE incidents SET status = ?, closed_at = ${close ? "datetime('now')" : 'NULL'} WHERE id = ?`).run(close ? 'closed' : 'open', i.id);
+  res.json(loadIncident(i.id));
+});
+
+risksRouter.delete('/incidents/:iid', (req, res) => {
+  const { i } = incidentFor(req, req.params.iid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete incidents.');
+  const files = db.prepare('SELECT filename FROM incident_photos WHERE incident_id = ?').all(i.id);
+  db.prepare('DELETE FROM incidents WHERE id = ?').run(i.id);
+  for (const f of files) fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {});
+  res.json({ ok: true });
+});
+
+// Raise a risk from an incident (pre-filled; linked back to the incident).
+risksRouter.post('/incidents/:iid/raise-risk', (req, res) => {
+  const { i, p } = incidentFor(req, req.params.iid);
+  if (i.risk_id) throw new HttpError(409, 'A risk has already been raised from this incident.');
+  const fields = readRisk(
+    // The title can be shown to clients, so it names the type and place only; the details stay in the cause.
+    { title: `Repeat of a ${INCIDENT_TYPES[i.type].toLowerCase()}${i.location ? ` at ${i.location}` : ''}`.slice(0, 150), cause: i.root_cause || `${icode(i)} on ${i.date}: ${i.description}`, event: 'A similar incident happens again', effect: i.injury_type ? 'Injury to workers; lost time and possible stop-work' : 'Damage, delay and cost', category: i.type === 'environmental' ? 'environmental' : 'safety', likelihood: 3, impact: i.type === 'lost_time' || i.type === 'dangerous' ? 5 : i.injury_type ? 4 : 3, review_date: null },
+    { review_date: null },
+    p,
+    isAdmin(req)
+  );
+  const rid = createRisk(p, fields, i.corrective_action ? [{ text: i.corrective_action.slice(0, 300) }] : [], req);
+  db.prepare('UPDATE incidents SET risk_id = ? WHERE id = ?').run(rid, i.id);
+  res.status(201).json(loadRisk(rid, { admin: isAdmin(req) }));
+});
+
+// ================================================================== client-facing summaries (reports and the portal)
+/** Open risks without cost exposure, plus incident numbers (no names or injury details). */
+export function riskReport(project, asOf = today()) {
+  const risks = db
+    .prepare("SELECT id FROM risks WHERE project_id = ? AND status != 'closed' AND substr(created_at, 1, 10) <= ?")
+    .all(project.id, asOf)
+    .map((r) => loadRisk(r.id, { admin: false }))
+    .sort((a, b) => b.score - a.score);
+  const stats = safetyStats(project, asOf);
+  if (!risks.length && !stats.total) return null;
+  const count = (k) => risks.filter((r) => r.rating === k).length;
+  return {
+    counts: { critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low'), occurred: risks.filter((r) => r.status === 'occurred').length },
+    risks: risks.slice(0, 12).map((r) => ({ code: r.code, title: r.title, category: CATEGORIES[r.category], score: r.score, rating: r.rating, status: r.status, owner: r.owner_name, response: RESPONSES[r.response], actions_open: r.actions_open, actions: r.actions.length, trend: r.trend })),
+    safety: { days_since_lti: stats.days_since_lti, total: stats.total, this_month: stats.this_month, by_type: stats.by_type },
+  };
+}

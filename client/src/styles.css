@@ -1102,3 +1102,4 @@ tr.editing td { vertical-align: middle; }
 .risk-card-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0; }
 .risk-card-top { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .risk-main .badge { align-self: flex-start; margin: 2px 0; }
+.inc-photo img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
