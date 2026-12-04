@@ -16,6 +16,7 @@ export default function PortalProjectView({ v, onReload }) {
   const [deciding, setDeciding] = useState(null);
   const [holdId, setHoldId] = useState(null);
   const [raising, setRaising] = useState(false);
+  const [answering, setAnswering] = useState(null);
   const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
@@ -138,7 +139,7 @@ export default function PortalProjectView({ v, onReload }) {
       {v.inspector && (
         <section className="card certifier-card">
           <h2 className="no-margin">Quality: for your approval</h2>
-          <p className="muted small">You're the inspector on this project. Approve hold points before work continues, and verify snags the contractor has fixed.</p>
+          <p className="muted small">You're the client's consultant on this project. Approve hold points before work continues, and verify snags the contractor has fixed.</p>
           {notice && <div className="note success"><span>{notice}</span></div>}
           <h3>Hold points ({v.inspector.hold_points.length})</h3>
           {v.inspector.hold_points.length === 0 ? <p className="muted small">No hold points waiting.</p> : (
@@ -175,6 +176,64 @@ export default function PortalProjectView({ v, onReload }) {
               ))}
             </div>
           )}
+        </section>
+      )}
+      {v.rfis && (
+        <section className="card certifier-card">
+          <h2 className="no-margin">RFIs: questions for you</h2>
+          <p className="muted small">The contractor needs these answered to carry on with the work. Your answer is recorded with your name and the date.</p>
+          {notice && !v.inspector && <div className="note success"><span>{notice}</span></div>}
+          {v.rfis.to_answer.length === 0 ? <p className="muted small">No questions waiting.</p> : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>RFI</th><th>Discipline</th><th>Needed by</th><th /></tr></thead>
+                <tbody>
+                  {v.rfis.to_answer.map((r) => (
+                    <tr key={r.id}>
+                      <td className="cell-title"><b>{r.code} {r.subject}</b>{(r.location || r.task) && <div className="muted small">{[r.location, r.task].filter(Boolean).join(' · ')}</div>}</td>
+                      <td data-label="Discipline">{r.discipline}</td>
+                      <td data-label="Needed by" className={r.overdue ? 'bad-text' : ''}>{r.needed_by ? d(r.needed_by) : '–'}{r.overdue ? ' (overdue)' : ''}</td>
+                      <td className="right"><button className="btn primary sm" onClick={() => setAnswering(r)}>Answer</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {v.rfis.answered.length > 0 && (
+            <details className="rfi-answered">
+              <summary className="small">Answered RFIs ({v.rfis.answered.length})</summary>
+              {v.rfis.answered.map((r) => (
+                <div key={r.id} className="rfi-qa small">
+                  <b>{r.code} {r.subject}</b>
+                  <p><span className="muted">Q:</span> {r.question}</p>
+                  <p><span className="muted">A ({r.answered_by}{r.answered_org ? `, ${r.answered_org}` : ''}, {d(r.answered_at.slice(0, 10))}):</span> {r.answer}</p>
+                </div>
+              ))}
+            </details>
+          )}
+        </section>
+      )}
+      {answering && <AnswerRfiModal r={answering} onClose={() => setAnswering(null)} onDone={(msg) => { setAnswering(null); setNotice(msg); onReload?.(); }} />}
+      {v.documents?.length > 0 && (
+        <section className="card">
+          <h2 className="no-margin">Drawings and documents</h2>
+          <div className="table-scroll">
+            <table className="table stack-mobile">
+              <thead><tr><th>Document</th><th>Rev</th><th>Status</th><th>Issued</th><th /></tr></thead>
+              <tbody>
+                {v.documents.map((x) => (
+                  <tr key={x.url}>
+                    <td className="cell-title"><b>{x.doc_number}</b> {x.title}<div className="muted small">{x.discipline}{x.via !== 'Shared' ? ` · issued in ${x.via}` : ''}</div></td>
+                    <td data-label="Rev">{x.rev}{x.superseded && <div className="small warn-text">superseded</div>}</td>
+                    <td data-label="Status">{x.status}</td>
+                    <td data-label="Issued">{d(x.issue_date)}</td>
+                    <td className="right"><a className="btn ghost sm" href={x.url} target="_blank" rel="noreferrer">Open</a></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
       {raising && <RaiseNcrModal projectId={v.project.id} labels={v.inspector} onClose={() => setRaising(false)} onDone={(msg) => { setRaising(false); setNotice(msg); onReload?.(); }} />}
@@ -605,7 +664,7 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
   );
 }
 
-/** The inspector reviews an inspection's checklist and photos and approves or rejects the hold point. */
+/** The client's consultant reviews an inspection's checklist and photos and approves or rejects the hold point. */
 function HoldModal({ id, onClose, onDone }) {
   const [i, setI] = useState(null);
   const [f, setF] = useState({ decision: 'approve', by: '', org: '', note: '' });
@@ -761,5 +820,52 @@ function NcrCloseout({ n, onDone }) {
         {n.status === 'awaiting_closeout' && <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reject', note }, `${n.code} returned to the contractor.`); }}>Not yet</button>}
       </div>
     </div>
+  );
+}
+
+/** A consultant answers an RFI, with sketches or marked-up drawings if needed. */
+function AnswerRfiModal({ r, onClose, onDone }) {
+  const [f, setF] = useState({ answer: '', by: '', org: '' });
+  const [files, setFiles] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/api/portal/me').then((me) => setF((o) => ({ ...o, by: me.client?.name || '' }))).catch(() => {});
+  }, []);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      Object.entries(f).forEach(([k, val]) => fd.append(k, val));
+      for (const file of files) fd.append('files', file);
+      const out = await api.post(`/api/portal/rfis/${r.id}/answer`, fd);
+      onDone(`${out.code} answered. The contractor has been notified.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const qFiles = r.files.filter((x) => x.kind === 'question');
+  return (
+    <Modal title={`${r.code} ${r.subject}`} wide onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.answer.trim() || !f.by.trim()} onClick={submit}>Send answer</button></>}>
+      <ErrorNote error={error} />
+      <p className="muted small">{[r.discipline, r.location, r.task, `raised by ${r.raised_by}`, r.needed_by ? `needed by ${d(r.needed_by)}` : null].filter(Boolean).join(' · ')}</p>
+      <div className="rfi-question"><p style={{ whiteSpace: 'pre-line', margin: 0 }}>{r.question}</p></div>
+      {(r.documents.length > 0 || qFiles.length > 0) && (
+        <div className="row wrap gap">
+          {r.documents.map((x) => (x.url ? <a key={x.id} className="file-chip" href={x.url} target="_blank" rel="noreferrer">{x.doc_number} rev {x.rev}</a> : <span key={x.id} className="file-chip">{x.doc_number}</span>))}
+          {qFiles.map((x) => <a key={x.url} className="file-chip" href={x.url} target="_blank" rel="noreferrer">{x.name || 'Attachment'}</a>)}
+        </div>
+      )}
+      {(r.cost_impact === 'yes' || r.time_impact === 'yes') && <p className="small warn-text">The contractor expects this could affect {[r.cost_impact === 'yes' && 'the cost', r.time_impact === 'yes' && 'the programme'].filter(Boolean).join(' and ')}.</p>}
+      <Field label="Your answer"><textarea rows={5} value={f.answer} onChange={set('answer')} maxLength={6000} /></Field>
+      <div className="adj-grid">
+        <Field label="Your name"><input value={f.by} onChange={set('by')} maxLength={120} /></Field>
+        <Field label="Organisation / role" className="span2"><input value={f.org} onChange={set('org')} maxLength={160} placeholder="e.g. Adeyemi Architects" /></Field>
+      </div>
+      <Field label="Sketches or marked-up drawings" hint="PDF or photos, optional"><input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+    </Modal>
   );
 }

@@ -17,6 +17,7 @@ import PmServicePage from './pages/PmServicePage.jsx';
 import CostPage from './pages/CostPage.jsx';
 import RisksPage from './pages/RisksPage.jsx';
 import QualityPage from './pages/QualityPage.jsx';
+import CommsPage from './pages/CommsPage.jsx';
 import ProgressReportsPage from './pages/ProgressReportsPage.jsx';
 import ProgressReportEditor from './pages/ProgressReportEditor.jsx';
 import ReportForm from './pages/ReportForm.jsx';
@@ -199,6 +200,7 @@ export default function App() {
               <Route path="/projects/:id/costs" element={<CostPage />} />
               <Route path="/projects/:id/risks" element={<RisksPage />} />
               <Route path="/projects/:id/quality" element={<QualityPage />} />
+              <Route path="/projects/:id/communication" element={<CommsPage />} />
               <Route path="/progress-reports/:rid" element={<ProgressReportEditor />} />
               <Route path="/reports/:rid" element={<ReportView />} />
               <Route path="/reports/:rid/edit" element={<ReportForm />} />

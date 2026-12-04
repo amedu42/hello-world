@@ -65,6 +65,9 @@ export default function ProjectDashboard() {
                   Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
                 </button>
               )}
+              <button onClick={() => navigate(`/projects/${p.id}/communication`)}>
+                Communication: RFIs and documents{!me.company.billing?.features.comms && <span className="premium-tag">Pro</span>}
+              </button>
               <button onClick={() => navigate(`/projects/${p.id}/quality`)}>
                 Quality: inspections and snags{!me.company.billing?.features.quality && <span className="premium-tag">Business</span>}
               </button>
@@ -137,6 +140,7 @@ export default function ProjectDashboard() {
         </div>
       </section>
 
+      <CommsCard projectId={p.id} />
       <QualityCard projectId={p.id} />
       <RiskCard projectId={p.id} />
       <AttendancePanel projectId={p.id} />
@@ -466,6 +470,30 @@ function RiskCard({ projectId }) {
           </ul>
         </>
       )}
+    </section>
+  );
+}
+
+/** RFIs at a glance (Professional and Business). */
+function CommsCard({ projectId }) {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    api.get(`/api/projects/${projectId}/comms/summary`).then(setS).catch(() => setS(null));
+  }, [projectId]);
+  if (!s?.available || (!s.rfis_open && !s.rfis_answered && !s.rfis_draft && !s.documents)) return null;
+  return (
+    <section className="card risk-card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">RFIs and documents</h2>
+        <Link className="btn ghost sm" to={`/projects/${projectId}/communication`}>Communication</Link>
+      </div>
+      <div className="risk-card-stats small">
+        <span><b>{s.rfis_open}</b> RFI{s.rfis_open === 1 ? '' : 's'} awaiting answer</span>
+        {s.rfis_overdue > 0 && <span className="bad-text"><b>{s.rfis_overdue}</b> overdue</span>}
+        {s.rfis_answered > 0 && <span>{s.rfis_answered} answered, to close</span>}
+        {s.avg_response_days != null && <span>Average response <b>{s.avg_response_days} days</b></span>}
+        <span>{s.documents} document{s.documents === 1 ? '' : 's'} in the register</span>
+      </div>
     </section>
   );
 }

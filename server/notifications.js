@@ -65,6 +65,7 @@ export const TYPES = {
   cost_alert: 'Cost alerts (over budget, cost ahead of work)',
   risk_alert: 'Risk reminders (reviews due, overdue actions, weekly summary)',
   quality_alert: 'Quality (hold point decisions, snags to verify, overdue snags)',
+  rfi_alert: 'RFIs (answers received, overdue RFIs)',
 };
 
 function defaultPrefs(role) {
@@ -81,6 +82,7 @@ function defaultPrefs(role) {
       cost_alert: admin,
       risk_alert: true,
       quality_alert: true,
+      rfi_alert: true,
     },
     register_time: '08:00',
     report_time: '17:00',
@@ -237,6 +239,22 @@ export function notifyQuality({ project, userId = null, key, title, body, url })
         if (userId ? u.id !== userId : !admins.has(u.id)) continue;
         if (!once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/quality`, tag: key }, { companyId: project.company_id });
+      }
+    })()
+  );
+}
+
+/** RFI notices (answers received, overdue RFIs): to whoever raised the RFI (userId) plus the company's admins. Each key once per person. */
+export function notifyComms({ project, userId = null, key, title, body, url }) {
+  fire(
+    (async () => {
+      const admins = new Set(
+        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+      );
+      for (const u of recipients(project.company_id, 'rfi_alert', null)) {
+        if (!admins.has(u.id) && u.id !== userId) continue;
+        if (!once(`${key}:${u.id}`)) continue;
+        await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/communication`, tag: key }, { companyId: project.company_id });
       }
     })()
   );

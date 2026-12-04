@@ -156,7 +156,7 @@ export function renderNcrPdf({ project, n, photos = [], admin, branding = {}, la
     ['Category', labels.NCR_CATEGORIES[n.category]],
     ['Location', n.location || '–'],
     n.activity ? ['Programme task', n.activity.name] : null,
-    ['Raised by', `${[n.raised_by, n.raised_org].filter(Boolean).join(', ')}${n.raised_via === 'portal' ? ' (client’s inspector)' : n.raised_via === 'test' ? ` (from failed test ${n.test?.code || ''})` : ''} on ${fmtDate(n.created_at.slice(0, 10))}`],
+    ['Raised by', `${[n.raised_by, n.raised_org].filter(Boolean).join(', ')}${n.raised_via === 'portal' ? ' (client’s consultant)' : n.raised_via === 'test' ? ` (from failed test ${n.test?.code || ''})` : ''} on ${fmtDate(n.created_at.slice(0, 10))}`],
   ].filter(Boolean));
   const block = (title, body) => {
     if (!body) return;
@@ -172,14 +172,14 @@ export function renderNcrPdf({ project, n, photos = [], admin, branding = {}, la
     ['Corrective action', n.corrective_action || '–'],
     ['Preventive action', n.preventive_action || '–'],
     admin && n.cost_to_fix ? ['Cost to fix (internal)', Math.round(n.cost_to_fix).toLocaleString('en-GB')] : null,
-    ['Close-out', n.status === 'closed' ? `Closed by ${[n.closed_by, n.closed_org].filter(Boolean).join(', ')} on ${fmtDate(n.closed_at.slice(0, 10))}${n.closeout_note ? `: ${n.closeout_note}` : ''}` : n.status === 'awaiting_closeout' ? 'Awaiting the inspector’s close-out' : 'Open'],
+    ['Close-out', n.status === 'closed' ? `Closed by ${[n.closed_by, n.closed_org].filter(Boolean).join(', ')} on ${fmtDate(n.closed_at.slice(0, 10))}${n.closeout_note ? `: ${n.closeout_note}` : ''}` : n.status === 'awaiting_closeout' ? 'Awaiting the consultant’s close-out' : 'Open'],
   ].filter(Boolean));
   if (photos.length) {
     sectionTitle(doc, C, 'Photos');
     photoGrid(doc, C, photos);
   }
   doc.moveDown(1);
-  signOff(doc, C, 'Contractor (corrective action complete)', n.raised_via === 'portal' ? 'Inspector (close-out accepted)' : 'Site manager (closed out)');
+  signOff(doc, C, 'Contractor (corrective action complete)', n.raised_via === 'portal' ? 'Consultant (close-out accepted)' : 'Site manager (closed out)');
   drawFooters(doc, C, [branding.name, project.name, n.code], branding);
   doc.end();
 }

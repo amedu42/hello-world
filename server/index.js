@@ -13,6 +13,7 @@ import { costsRouter } from './costs.js';
 import { completionDates, variationsRouter } from './variations.js';
 import { risksRouter } from './risks.js';
 import { inspectionBlock, qualityRouter } from './quality.js';
+import { commsRouter, sharedRouter } from './comms.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
@@ -66,6 +67,7 @@ app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
 app.use('/api/public', publicRouter); // homepage forms (no login)
 app.use('/api/portal', portalRouter); // client portal: its own login, separate from company users
+app.use('/shared', sharedRouter); // documents issued by transmittal: secure link, no login
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
@@ -674,6 +676,7 @@ app.use('/api', costsRouter);
 app.use('/api', variationsRouter);
 app.use('/api', risksRouter);
 app.use('/api', qualityRouter);
+app.use('/api', commsRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/admin/demo-requests', demoAdminRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

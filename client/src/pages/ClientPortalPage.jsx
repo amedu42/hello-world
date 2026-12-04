@@ -103,7 +103,7 @@ export default function ClientPortalPage() {
                 <li key={c.id}>
                   <div className="avatar sm" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</div>
                   <div className="grow">
-                    <b>{c.name}</b>{c.role === 'certifier' && <span className="badge sm">Certifier</span>}{c.role === 'inspector' && <span className="badge sm">Inspector</span>}
+                    <b>{c.name}</b>{c.role === 'certifier' && <span className="badge sm">Certifier</span>}{c.role === 'consultant' && <span className="badge sm">Consultant</span>}
                     <div className="muted small break">{c.email}</div>
                     <div className="small">
                       {c.paused ? <span className="badge sm warn-badge">paused: over plan limit</span> : c.active ? <span className="status-tag ahead">Active</span> : <span className="status-tag risk">Invited</span>}
@@ -118,12 +118,12 @@ export default function ClientPortalPage() {
                       disabled={busy}
                       onChange={(e) => {
                         const role = e.target.value;
-                        run(async () => { setData(await api.put(`/api/projects/${id}/clients/${c.id}`, { role })); setNotice(role === 'certifier' ? `${c.name} can now certify payment applications.` : role === 'inspector' ? `${c.name} can now approve hold points and verify snags.` : `${c.name} is now a regular client.`); });
+                        run(async () => { setData(await api.put(`/api/projects/${id}/clients/${c.id}`, { role })); setNotice(role === 'certifier' ? `${c.name} can now certify payment applications.` : role === 'consultant' ? `${c.name} can now answer RFIs, approve hold points, verify snags and raise NCRs.` : `${c.name} is now a regular client.`); });
                       }}
                     >
                       <option value="client">Client</option>
-                      <option value="certifier">Certifier (QS / consultant)</option>
-                      <option value="inspector">Inspector (quality / consultant)</option>
+                      <option value="certifier">Certifier (client's QS)</option>
+                      <option value="consultant">Consultant (architect / engineer)</option>
                     </select>
                     {!c.active && (
                       <button className="btn ghost sm" disabled={busy} onClick={() => run(async () => resultNote(await api.post(`/api/projects/${id}/clients/${c.id}/resend`), c.email))}>Resend</button>
@@ -158,14 +158,14 @@ export default function ClientPortalPage() {
               <Field label="Role">
                 <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                   <option value="client">Client or stakeholder</option>
-                  <option value="certifier">Certifier (client's QS / consultant)</option>
-                  <option value="inspector">Inspector (approves hold points, verifies snags)</option>
+                  <option value="certifier">Certifier (client's QS, certifies payments)</option>
+                  <option value="consultant">Consultant (architect / engineer: RFIs and quality)</option>
                 </select>
               </Field>
               <button className="btn primary" disabled={busy}>{busy ? 'Inviting…' : 'Invite'}</button>
             </form>
           )}
-          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>. A <b>certifier</b> also reviews and certifies your payment applications there.</p>
+          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>. A <b>certifier</b> also reviews and certifies your payment applications there. A <b>consultant</b> answers your RFIs, approves hold points, verifies fixed snags and raises NCRs (certifiers can answer RFIs too).</p>
         </section>
 
         <section className="card">
