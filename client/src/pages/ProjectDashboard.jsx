@@ -65,6 +65,9 @@ export default function ProjectDashboard() {
                   Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
                 </button>
               )}
+              <button onClick={() => navigate(`/projects/${p.id}/risks`)}>
+                Risk register{!me.company.billing?.features.risks && <span className="premium-tag">Business</span>}
+              </button>
               <button onClick={() => navigate(`/projects/${p.id}/costs`)}>
                 {me.user.role === 'admin' ? 'Cost control' : 'Costs and variations'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
               </button>
@@ -131,6 +134,7 @@ export default function ProjectDashboard() {
         </div>
       </section>
 
+      <RiskCard projectId={p.id} />
       <AttendancePanel projectId={p.id} />
       <MaterialsPanel projectId={p.id} />
 
@@ -421,6 +425,41 @@ function ReportsPanel({ project }) {
           ))}
         </ul>
         {scroll.overflowing && <div className="scroll-hint">Showing {scroll.visible} of {scroll.total} reports · scroll the list for more</div>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Open High/Critical risks and anything overdue (Business plan). */
+function RiskCard({ projectId }) {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    api.get(`/api/projects/${projectId}/risks/summary`).then(setS).catch(() => setS(null));
+  }, [projectId]);
+  if (!s?.available) return null;
+  const overdue = s.overdue_actions + s.overdue_reviews;
+  return (
+    <section className="card risk-card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">Risks</h2>
+        <Link className="btn ghost sm" to={`/projects/${projectId}/risks`}>Open risk register</Link>
+      </div>
+      {s.open + s.occurred === 0 ? (
+        <p className="muted small">No open risks. Add the risks you can see coming, or let AI suggest some from your daily reports.</p>
+      ) : (
+        <>
+          <div className="risk-card-stats small">
+            <span className={s.critical ? 'bad-text' : ''}><b>{s.critical}</b> critical</span>
+            <span><b>{s.high}</b> high</span>
+            <span>{s.open} open{s.occurred ? ` · ${s.occurred} occurred` : ''}</span>
+            <span className={overdue ? 'bad-text' : ''}><b>{overdue}</b> overdue ({s.overdue_actions} actions, {s.overdue_reviews} reviews)</span>
+          </div>
+          <ul className="risk-card-top">
+            {s.top.map((r) => (
+              <li key={r.id}><span className={`rating-pill ${r.rating}`}>{r.score}</span> <Link to={`/projects/${projectId}/risks`}>{r.code} {r.title}</Link></li>
+            ))}
+          </ul>
         </>
       )}
     </section>

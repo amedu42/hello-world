@@ -369,3 +369,39 @@ export async function extractBoqWithAI({ pdfPath }) {
   };
 }
 
+
+// ---------------------------------------------------------------- project data -> suggested risks
+
+const RiskSuggestionSchema = z.object({
+  risks: z.array(
+    z.object({
+      title: z.string().describe('short risk title'),
+      cause: z.string().describe('the cause or source, from the project data'),
+      event: z.string().describe('what could happen (the risk itself)'),
+      effect: z.string().describe('the consequence for time, cost, quality or safety'),
+      category: z.string().describe('one of: safety, programme, cost, quality, design, contract, supply, weather, access, environmental, permits, other'),
+      likelihood: z.number().describe('1 rare, 2 unlikely, 3 possible, 4 likely, 5 almost certain'),
+      impact: z.number().describe('1 minor, 2 moderate, 3 significant, 4 major, 5 severe'),
+      response: z.string().describe('one of: avoid, reduce, transfer, accept'),
+      actions: z.array(z.string()).describe('1-3 practical mitigation actions for a site team'),
+      basis: z.string().describe('which records in the data point to this risk, in one sentence'),
+    })
+  ),
+});
+
+const RISK_SYSTEM = `You are an experienced construction project manager reviewing a project's live data to spot risks early.
+Suggest up to 6 specific, forward-looking risks that the data actually supports (recurring site issues, slipping tasks, weather losses, low stock,
+attendance problems, cost running ahead of work). Each risk must be grounded in the records given; never invent facts. Do not repeat risks already
+in the register. Score likelihood and impact honestly on 1-5 scales. Keep wording short and practical for a site team.`;
+
+/** Suggests risks from a compact JSON summary of the project's recent data. */
+export async function suggestRisksWithAI({ context }) {
+  const out = await structured({
+    system: RISK_SYSTEM,
+    content: [{ type: 'text', text: `Project data (JSON):\n${JSON.stringify(context)}\n\nSuggest risks for the register.` }],
+    schema: RiskSuggestionSchema,
+    effort: 'medium',
+    maxTokens: 8000,
+  });
+  return out.risks || [];
+}
