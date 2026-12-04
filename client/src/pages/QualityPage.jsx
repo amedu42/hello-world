@@ -1,0 +1,475 @@
+// Quality (Business plan): inspections from checklists (pass / fail / N/A, hold points approved by the client's
+// inspector), snag lists (open → fixed → verified) and checklist templates.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { api, fmtDate, todayISO } from '../api.js';
+import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+
+const ISTATUS = { open: ['Open', 'risk'], awaiting_approval: ['Awaiting approval', 'risk'], passed: ['Passed', 'ahead'], failed: ['Failed', 'behind'] };
+const SSTATUS = { open: ['Open', 'behind'], fixed: ['Fixed – to verify', 'risk'], closed: ['Closed', 'ahead'] };
+const PRIORITY = { low: 'Low', medium: 'Medium', high: 'High' };
+
+export default function QualityPage() {
+  const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const tab = ['snags', 'checklists'].includes(params.get('tab')) ? params.get('tab') : 'inspections';
+  const setTab = (t) => setParams(t === 'inspections' ? {} : { tab: t }, { replace: true });
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [blocked, setBlocked] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [openInsp, setOpenInsp] = useState(null);
+  const [openSnag, setOpenSnag] = useState(null);
+  const [newInsp, setNewInsp] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.get(`/api/projects/${id}/quality`));
+    } catch (e) {
+      if (e.code === 'upgrade') setBlocked(e.message);
+      else setError(e.message);
+    }
+  }, [id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (blocked) {
+    return (
+      <div>
+        <nav className="crumbs"><Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>Project</Link> / <span>Quality</span></nav>
+        <section className="card upgrade-card">
+          <h1 className="no-margin">Quality <span className="premium-tag">Business</span></h1>
+          <p>Run inspection checklists on site, get hold points approved by the client's consultant online, and track every snag until it's fixed and verified.</p>
+          <p className="muted">{blocked}</p>
+          <Link className="btn primary" to="/billing">See plans</Link>
+        </section>
+      </div>
+    );
+  }
+  if (error && !data) return <ErrorNote error={error} />;
+  if (!data) return <Spinner label="Loading quality…" />;
+  const s = data.summary;
+  const admin = data.role === 'admin';
+  const changed = (msg, close, which) => {
+    if (msg) setNotice(msg);
+    load();
+    if (close) which(null);
+  };
+
+  return (
+    <div className="quality-page">
+      <nav className="crumbs"><Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>{data.project.name}</Link> / <span>Quality</span></nav>
+      <div className="page-head">
+        <div>
+          <h1>Quality</h1>
+          <p className="muted">Inspect the work against checklists, get hold points approved, and close out every snag.</p>
+        </div>
+        <div className="row gap wrap">
+          <button className="btn ghost" onClick={() => setOpenSnag('new')}>+ Snag</button>
+          <button className="btn primary" onClick={() => setNewInsp(true)}>+ Inspection</button>
+        </div>
+      </div>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
+
+      <div className="kpi-row">
+        <div className="stat"><div className="stat-label">First-time pass rate</div><div className={`stat-value ${s.first_time_pass != null && s.first_time_pass < 80 ? 'bad' : 'good'}`}>{s.first_time_pass == null ? '–' : `${s.first_time_pass}%`}</div><div className="stat-sub">{s.inspections_done} inspections signed off</div></div>
+        <div className="stat"><div className="stat-label">Awaiting approval</div><div className="stat-value">{s.awaiting_approval}</div><div className="stat-sub">hold points with the inspector</div></div>
+        <div className="stat"><div className="stat-label">Open snags</div><div className={`stat-value ${s.snags_open ? 'bad' : ''}`}>{s.snags_open}</div><div className="stat-sub">{s.snags_fixed} fixed, to verify</div></div>
+        <div className="stat"><div className="stat-label">Overdue</div><div className={`stat-value ${s.snags_overdue + s.overdue_inspections ? 'bad' : ''}`}>{s.snags_overdue + s.overdue_inspections}</div><div className="stat-sub">{s.snags_overdue} snags · {s.overdue_inspections} inspections</div></div>
+      </div>
+
+      <div className="segmented" role="tablist">
+        {[['inspections', `Inspections (${data.inspections.length})`], ['snags', `Snags (${data.snags.filter((x) => x.status !== 'closed').length})`], ...(admin ? [['checklists', 'Checklists']] : [])].map(([k, label]) => (
+          <label key={k} className={tab === k ? 'on' : ''}><input type="radio" name="qtab" checked={tab === k} onChange={() => setTab(k)} /> {label}</label>
+        ))}
+      </div>
+
+      {tab === 'inspections' && <Inspections data={data} onOpen={setOpenInsp} projectId={id} onSettings={async (v) => { await api.put(`/api/projects/${id}/quality/settings`, { require_inspection: v }); setNotice(v ? 'Tasks with an inspection now need it passed before they can be reported 100% complete.' : 'Tasks can be reported complete without a passed inspection.'); load(); }} />}
+      {tab === 'snags' && <Snags data={data} projectId={id} onOpen={setOpenSnag} />}
+      {tab === 'checklists' && admin && <Checklists data={data} projectId={id} onSaved={(m) => { setNotice(m); load(); }} />}
+
+      {newInsp && <NewInspection data={data} projectId={id} onClose={() => setNewInsp(false)} onCreated={(i) => { setNewInsp(false); load(); setOpenInsp(i.id); }} />}
+      {openInsp && <InspectionModal id={openInsp} data={data} onClose={() => setOpenInsp(null)} onChanged={(m, c) => changed(m, c, setOpenInsp)} onOpenInspection={(nid) => { load(); setOpenInsp(nid); }} />}
+      {openSnag && <SnagModal id={openSnag === 'new' ? null : openSnag} data={data} projectId={id} onClose={() => setOpenSnag(null)} onChanged={(m, c) => changed(m, c, setOpenSnag)} onCreated={(sid) => { load(); setOpenSnag(sid); }} />}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ inspections
+function Inspections({ data, onOpen, onSettings }) {
+  const admin = data.role === 'admin';
+  return (
+    <section className="card">
+      {data.inspections.length === 0 ? (
+        <p className="muted">No inspections yet. Start one from a checklist before covering up work: reinforcement before a pour, pipes before plastering, and so on.</p>
+      ) : (
+        <div className="risk-list">
+          {data.inspections.map((i) => (
+            <button key={i.id} className="risk-row" onClick={() => onOpen(i.id)}>
+              <span className={`status-tag ${ISTATUS[i.status][1]}`}>{ISTATUS[i.status][0]}</span>
+              <span className="risk-main">
+                <b>{i.code} {i.template_name}{i.has_hold && <span className="badge sm">hold point</span>}</b>
+                <span className="muted small">{[i.location, i.activity?.name, i.reinspect_of ? 're-inspection' : null].filter(Boolean).join(' · ') || '–'}</span>
+              </span>
+              <span className="small muted nowrap">{i.status === 'open' ? (i.planned_date ? `Planned ${fmtDate(i.planned_date)}` : 'Not started') : `${i.counts.pass}✓ ${i.counts.fail}✗ ${i.counts.na} N/A`}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {admin && (
+        <label className="check q-setting">
+          <input type="checkbox" checked={data.require_inspection} onChange={(e) => onSettings(e.target.checked)} />
+          <span><b>Tasks need a passed inspection before they're 100% complete</b><br /><span className="muted">Applies to programme tasks that have an inspection. Daily reports can't mark them complete until it has passed.</span></span>
+        </label>
+      )}
+      {!data.inspectors.length && <p className="muted small">Hold points are approved by the client's consultant. Invite them on the <Link to={`/projects/${data.project.id}/clients`}>Client portal</Link> page with the <b>Inspector</b> role.</p>}
+    </section>
+  );
+}
+
+function NewInspection({ data, projectId, onClose, onCreated }) {
+  const [f, setF] = useState({ template_id: data.templates[0]?.id || '', activity_id: '', location: '', planned_date: todayISO() });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const t = data.templates.find((x) => x.id === Number(f.template_id));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      onCreated(await api.post(`/api/projects/${projectId}/inspections`, { ...f, activity_id: f.activity_id || null }));
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="New inspection" onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.template_id} onClick={submit}>Start inspection</button></>}>
+      <ErrorNote error={error} />
+      <div className="stack">
+        <Field label="Checklist"><select value={f.template_id} onChange={(e) => setF({ ...f, template_id: e.target.value })}>{data.templates.map((x) => <option key={x.id} value={x.id}>{x.name}{x.category ? ` (${x.category})` : ''}</option>)}</select></Field>
+        {t && <p className="muted small">{t.items.length} checks{t.items.some((x) => x.hold) ? `, including ${t.items.filter((x) => x.hold).length} hold point${t.items.filter((x) => x.hold).length === 1 ? '' : 's'}` : ''}.</p>}
+        <Field label="Programme task (optional)"><select value={f.activity_id} onChange={(e) => setF({ ...f, activity_id: e.target.value })}><option value="">–</option>{data.activities.map((a) => <option key={a.id} value={a.id}>{a.name}{a.section ? ` · ${a.section}` : ''}</option>)}</select></Field>
+        <Field label="Location"><input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} maxLength={160} placeholder="e.g. Block B, 1st floor slab" /></Field>
+        <Field label="Planned date"><input type="date" value={f.planned_date} onChange={(e) => setF({ ...f, planned_date: e.target.value })} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
+  const admin = data.role === 'admin';
+  const [i, setI] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [hold, setHold] = useState(null);
+  const fileRef = useRef(null);
+  const [photoFor, setPhotoFor] = useState(null);
+  useEffect(() => {
+    api.get(`/api/inspections/${id}`).then(setI).catch((e) => setError(e.message));
+  }, [id]);
+  const run = async (fn, msg, close) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fn();
+      if (out?.id === id) setI(out);
+      onChanged(msg, close);
+      return out;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!i) return <Modal title="Inspection" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const open = i.status === 'open';
+  const setItem = (k, patch) => setI({ ...i, items: i.items.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
+  const save = () => api.put(`/api/inspections/${i.id}`, { location: i.location || '', notes: i.notes || '', items: i.items.map((x) => ({ id: x.id, result: x.result, comment: x.comment || '' })) });
+  const todo = i.items.filter((x) => !x.result).length;
+  const addPhotos = (files) => {
+    const fd = new FormData();
+    for (const f of files) fd.append('photos', f);
+    if (photoFor) fd.append('item_id', photoFor);
+    run(async () => { await save(); return api.post(`/api/inspections/${i.id}/photos`, fd); }, 'Photo added.');
+  };
+  const footer = (
+    <>
+      {(admin || (open && i.user_id === data.me)) && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${i.code}?`) && run(() => api.del(`/api/inspections/${i.id}`), 'Inspection deleted.', true)}>Delete</button>}
+      {!open && <a className="btn ghost" href={`/api/inspections/${i.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>}
+      {i.status === 'failed' && <button className="btn ghost" disabled={busy} onClick={async () => { const n = await run(() => api.post(`/api/inspections/${i.id}/reinspect`, {}), 'Re-inspection started.'); if (n?.id) onOpenInspection(n.id); }}>Re-inspect</button>}
+      {i.status === 'awaiting_approval' && admin && <button className="btn ghost" onClick={() => setHold({ decision: 'approve', by: '', org: '', note: '' })}>Record approval</button>}
+      {open && <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Progress saved.')}>Save</button>}
+      {open && (
+        <button className="btn primary" disabled={busy || todo > 0} title={todo ? `${todo} items left` : ''} onClick={() => confirm(`Sign off ${i.code}? ${i.items.some((x) => x.result === 'fail') ? 'Failed items will become snags.' : i.has_hold ? 'The hold point goes to the inspector for approval.' : ''}`) && run(async () => { await save(); const out = await api.post(`/api/inspections/${i.id}/submit`); return out; }, 'Inspection signed off.')}>
+          {todo ? `Sign off (${todo} left)` : 'Sign off'}
+        </button>
+      )}
+    </>
+  );
+  return (
+    <Modal title={`${i.code} ${i.template_name}`} wide onClose={onClose} footer={footer}>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      <div className="row wrap gap app-meta">
+        <span className={`status-tag ${ISTATUS[i.status][1]}`}>{ISTATUS[i.status][0]}</span>
+        {i.activity && <span className="small">Task: <b>{i.activity.name}</b></span>}
+        {i.inspected_by && <span className="muted small">Signed off by {i.inspected_by}, {fmtDate(i.inspected_at.slice(0, 10))}</span>}
+      </div>
+      {i.hold_decision && <div className={`note ${i.hold_decision === 'approved' ? 'success' : 'error'}`}><span>Hold point {i.hold_decision === 'approved' ? 'approved' : 'not approved'} by <b>{[i.hold_by, i.hold_org].filter(Boolean).join(', ')}</b>{i.hold_note ? `: ${i.hold_note}` : ''}</span></div>}
+      {i.status === 'awaiting_approval' && !i.hold_decision && <div className="note info"><span>Waiting for the client's inspector to approve the hold point in the client portal.</span></div>}
+      <Field label="Location"><input value={i.location || ''} disabled={!open} onChange={(e) => setI({ ...i, location: e.target.value })} maxLength={160} /></Field>
+      <ol className="checklist">
+        {i.items.map((it, k) => (
+          <li key={it.id} className={it.result || ''}>
+            <div className="check-text">{it.text}{it.hold && <span className="badge sm hold">hold point</span>}{it.snag_id && <span className="badge sm">snag raised</span>}</div>
+            <div className="pfn" role="radiogroup" aria-label={`Result for ${it.text}`}>
+              {[['pass', 'Pass'], ['fail', 'Fail'], ['na', 'N/A']].map(([v, l]) => (
+                <button key={v} type="button" disabled={!open} className={`${v} ${it.result === v ? 'on' : ''}`} onClick={() => setItem(k, { result: it.result === v ? null : v })}>{l}</button>
+              ))}
+            </div>
+            {(open || it.comment) && <input className="check-comment" disabled={!open} value={it.comment || ''} placeholder={it.result === 'fail' ? 'What is wrong? (becomes the snag)' : 'Comment (optional)'} onChange={(e) => setItem(k, { comment: e.target.value })} maxLength={1000} />}
+            <div className="row wrap gap">
+              {i.photos.filter((p) => p.item_id === it.id).map((p) => <a key={p.id} className="inc-photo" href={`/api/inspections/${i.id}/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/inspections/${i.id}/photos/${p.id}`} alt="" /></a>)}
+              {open && <button type="button" className="link-btn small" onClick={() => { setPhotoFor(it.id); fileRef.current?.click(); }}>+ photo</button>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} />
+      <Field label="Notes"><textarea rows={2} value={i.notes || ''} disabled={!open} onChange={(e) => setI({ ...i, notes: e.target.value })} maxLength={2000} /></Field>
+      {hold && (
+        <div className="cert-form">
+          <h3 className="no-margin">Record the hold-point decision</h3>
+          <p className="muted small">For when the inspector signed off on site or on paper.</p>
+          <div className="segmented">{[['approve', 'Approved'], ['reject', 'Not approved']].map(([k, l]) => <label key={k} className={hold.decision === k ? 'on' : ''}><input type="radio" checked={hold.decision === k} onChange={() => setHold({ ...hold, decision: k })} /> {l}</label>)}</div>
+          <div className="cost-grid2">
+            <Field label="Inspector's name"><input value={hold.by} onChange={(e) => setHold({ ...hold, by: e.target.value })} /></Field>
+            <Field label="Organisation / role"><input value={hold.org} onChange={(e) => setHold({ ...hold, org: e.target.value })} /></Field>
+          </div>
+          <Field label={hold.decision === 'reject' ? 'What needs fixing (required)' : 'Note (optional)'}><input value={hold.note} onChange={(e) => setHold({ ...hold, note: e.target.value })} /></Field>
+          <div className="row gap"><button className="btn primary sm" disabled={busy || !hold.by.trim()} onClick={async () => { const ok = await run(() => api.post(`/api/inspections/${i.id}/hold`, hold), 'Hold-point decision recorded.'); if (ok) setHold(null); }}>Save</button><button className="btn ghost sm" onClick={() => setHold(null)}>Cancel</button></div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ snags
+function Snags({ data, projectId, onOpen }) {
+  const [f, setF] = useState({ status: 'active', group: 'location', trade: '', sub: '' });
+  const list = useMemo(() => data.snags.filter((s) => (f.status === 'all' || (f.status === 'active' ? s.status !== 'closed' : s.status === f.status)) && (!f.trade || s.trade === f.trade) && (!f.sub || s.subcontractor === f.sub)), [data, f]);
+  const groups = useMemo(() => {
+    const m = new Map();
+    for (const s of list) {
+      const k = (f.group === 'trade' ? s.trade : f.group === 'subcontractor' ? s.subcontractor : s.location) || (f.group === 'location' ? 'No location' : 'Unassigned');
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(s);
+    }
+    return [...m.entries()];
+  }, [list, f.group]);
+  const pdf = `/api/projects/${projectId}/snags.pdf?inline=1${f.sub ? `&subcontractor=${encodeURIComponent(f.sub)}` : f.trade ? `&trade=${encodeURIComponent(f.trade)}` : ''}`;
+  return (
+    <section className="card">
+      <div className="risk-filters">
+        <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} aria-label="Status"><option value="active">Open and fixed</option><option value="open">Open</option><option value="fixed">Fixed – to verify</option><option value="closed">Closed</option><option value="all">All</option></select>
+        <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })} aria-label="Group by"><option value="location">By area</option><option value="trade">By trade</option><option value="subcontractor">By subcontractor</option></select>
+        {data.trades.length > 0 && <select value={f.trade} onChange={(e) => setF({ ...f, trade: e.target.value })} aria-label="Trade"><option value="">All trades</option>{data.trades.map((t) => <option key={t}>{t}</option>)}</select>}
+        {data.subcontractors.length > 0 && <select value={f.sub} onChange={(e) => setF({ ...f, sub: e.target.value })} aria-label="Subcontractor"><option value="">All subcontractors</option>{data.subcontractors.map((t) => <option key={t}>{t}</option>)}</select>}
+        <a className="btn ghost sm" href={pdf} target="_blank" rel="noreferrer">{f.sub ? `PDF for ${f.sub}` : f.trade ? `PDF for ${f.trade}` : 'Snag list PDF'}</a>
+      </div>
+      {list.length === 0 ? <p className="muted">No snags here.</p> : groups.map(([g, rows]) => (
+        <div key={g} className="snag-group">
+          <h3>{g} <span className="muted small">({rows.length})</span></h3>
+          <div className="risk-list">
+            {rows.map((s) => (
+              <button key={s.id} className={`risk-row ${s.status}`} onClick={() => onOpen(s.id)}>
+                <span className={`status-tag ${SSTATUS[s.status][1]}`}>{SSTATUS[s.status][0]}</span>
+                <span className="risk-main">
+                  <b>{s.code} {s.title}{s.priority === 'high' && <span className="badge sm hold">high</span>}{s.reopened > 0 && <span className="badge sm">reopened</span>}</b>
+                  <span className="muted small">{[f.group !== 'location' && s.location, f.group !== 'trade' && s.trade, f.group !== 'subcontractor' && s.subcontractor, s.inspection && `from ${s.inspection.code}`].filter(Boolean).join(' · ')}</span>
+                </span>
+                <span className={`small nowrap ${s.overdue ? 'bad-text' : 'muted'}`}>{s.due_date ? `Due ${fmtDate(s.due_date)}` : ''}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function SnagModal({ id, data, projectId, onClose, onChanged, onCreated }) {
+  const admin = data.role === 'admin';
+  const [s, setS] = useState(id ? null : { title: '', description: '', location: '', trade: '', subcontractor: '', priority: 'medium', due_date: '', photos: [], status: 'open' });
+  const [files, setFiles] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [fix, setFix] = useState(null);
+  const beforeRef = useRef(null);
+  const afterRef = useRef(null);
+  useEffect(() => {
+    if (id) api.get(`/api/snags/${id}`).then((x) => setS({ ...x, due_date: x.due_date || '' })).catch((e) => setError(e.message));
+  }, [id]);
+  const run = async (fn, msg, close) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fn();
+      if (out?.id && out.code?.startsWith('SN')) setS({ ...out, due_date: out.due_date || '' });
+      onChanged(msg, close);
+      return out;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!s) return <Modal title="Snag" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const set = (k) => (e) => setS({ ...s, [k]: e.target.value });
+  const closed = s.status === 'closed';
+  const fields = () => ({ title: s.title, description: s.description || '', location: s.location || '', trade: s.trade || '', subcontractor: s.subcontractor || '', priority: s.priority, due_date: s.due_date || '' });
+  const save = async () => {
+    if (!s.id) {
+      const fd = new FormData();
+      Object.entries(fields()).forEach(([k, v]) => fd.append(k, v));
+      for (const f of files) fd.append('photos', f);
+      const out = await api.post(`/api/projects/${projectId}/snags`, fd);
+      onCreated(out.id);
+      return out;
+    }
+    return api.put(`/api/snags/${s.id}`, fields());
+  };
+  const photos = (kind, list) => {
+    if (!s.id) return setFiles([...files, ...list]);
+    const fd = new FormData();
+    fd.append('kind', kind);
+    for (const f of list) fd.append('photos', f);
+    run(() => api.post(`/api/snags/${s.id}/photos`, fd), 'Photo added.');
+  };
+  const footer = (
+    <>
+      {s.id && admin && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${s.code}?`) && run(() => api.del(`/api/snags/${s.id}`), 'Snag deleted.', true)}>Delete</button>}
+      {s.status === 'open' && s.id && <button className="btn ghost" onClick={() => setFix({ note: '' })}>Mark fixed</button>}
+      {s.status === 'fixed' && admin && <button className="btn ghost" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) run(() => api.post(`/api/snags/${s.id}/verify`, { decision: 'reopen', note }), 'Snag reopened.'); }}>Not fixed</button>}
+      {s.status === 'fixed' && admin && <button className="btn primary" disabled={busy} onClick={() => run(() => api.post(`/api/snags/${s.id}/verify`, {}), 'Snag verified and closed.')}>Verify and close</button>}
+      {closed && admin && <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/snags/${s.id}/reopen`, { note: prompt('Why reopen it?') || '' }), 'Snag reopened.')}>Reopen</button>}
+      {!closed && <button className={`btn ${s.status === 'open' || !s.id ? 'primary' : 'ghost'}`} disabled={busy || !s.title.trim()} onClick={() => run(save, s.id ? 'Snag saved.' : 'Snag added.')}>{s.id ? 'Save' : 'Add snag'}</button>}
+    </>
+  );
+  const before = s.photos.filter((p) => p.kind !== 'after');
+  const after = s.photos.filter((p) => p.kind === 'after');
+  return (
+    <Modal title={s.id ? `${s.code} ${s.title}` : 'New snag'} wide onClose={onClose} footer={footer}>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {s.id && (
+        <div className="row wrap gap app-meta">
+          <span className={`status-tag ${SSTATUS[s.status][1]}`}>{SSTATUS[s.status][0]}</span>
+          <span className="muted small">Raised by {s.raised_by}{s.inspection ? ` from ${s.inspection.code}` : ''}</span>
+          {s.fixed_by && <span className="muted small">· fixed by {s.fixed_by}</span>}
+          {s.verified_by && <span className="muted small">· verified by {[s.verified_by, s.verified_org].filter(Boolean).join(', ')}{s.verified_method === 'portal' ? ' (client portal)' : ''}</span>}
+        </div>
+      )}
+      {s.reopen_note && s.status === 'open' && <div className="note error"><span><b>Reopened:</b> {s.reopen_note}</span></div>}
+      <fieldset className="var-fields" disabled={closed}>
+        <Field label="What's wrong?"><input value={s.title} onChange={set('title')} maxLength={160} placeholder="e.g. Cracked floor tile by the lift door" /></Field>
+        <Field label="Details"><textarea rows={2} value={s.description || ''} onChange={set('description')} maxLength={2000} /></Field>
+        <div className="cost-grid2">
+          <Field label="Location"><input value={s.location || ''} onChange={set('location')} maxLength={160} placeholder="e.g. Flat 3B, kitchen" /></Field>
+          <Field label="Trade"><input value={s.trade || ''} onChange={set('trade')} maxLength={60} list="qa-trades" placeholder="e.g. Tiling" /></Field>
+          <Field label="Subcontractor"><input value={s.subcontractor || ''} onChange={set('subcontractor')} maxLength={120} list="qa-subs" /></Field>
+          <Field label="Priority"><select value={s.priority} onChange={set('priority')}>{Object.entries(PRIORITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          <Field label="Fix by"><input type="date" value={s.due_date || ''} onChange={set('due_date')} /></Field>
+        </div>
+        <datalist id="qa-trades">{data.trades.map((t) => <option key={t} value={t} />)}</datalist>
+        <datalist id="qa-subs">{data.subcontractors.map((t) => <option key={t} value={t} />)}</datalist>
+      </fieldset>
+      <div className="var-files">
+        <b className="small">Photos</b>
+        <div className="row wrap gap">
+          {before.map((p) => <a key={p.id} className="inc-photo" href={`/api/snags/${s.id}/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/snags/${s.id}/photos/${p.id}`} alt="Before" /></a>)}
+          {files.map((f, k) => <span key={k} className="file-chip">{f.name}</span>)}
+          {!closed && <><input ref={beforeRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { photos('before', [...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => beforeRef.current?.click()}>+ Photo</button></>}
+        </div>
+        {(after.length > 0 || fix) && (
+          <>
+            <b className="small">After the fix</b>
+            <div className="row wrap gap">
+              {after.map((p) => <a key={p.id} className="inc-photo" href={`/api/snags/${s.id}/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/snags/${s.id}/photos/${p.id}`} alt="After" /></a>)}
+            </div>
+          </>
+        )}
+        {s.fixed_note && <p className="small"><b>Fix:</b> {s.fixed_note}</p>}
+      </div>
+      {fix && (
+        <div className="cert-form">
+          <h3 className="no-margin">Mark as fixed</h3>
+          <div className="row wrap gap"><input ref={afterRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { photos('after', [...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => afterRef.current?.click()}>+ “After” photo</button><span className="muted small">A photo of the fix helps it get verified first time.</span></div>
+          <Field label="What was done"><input value={fix.note} onChange={(e) => setFix({ note: e.target.value })} maxLength={1000} placeholder="e.g. Tile replaced and regrouted" /></Field>
+          <div className="row gap"><button className="btn primary sm" disabled={busy} onClick={async () => { const ok = await run(() => api.post(`/api/snags/${s.id}/fixed`, { note: fix.note }), 'Marked fixed. It now needs verifying.'); if (ok) setFix(null); }}>Mark fixed</button><button className="btn ghost sm" onClick={() => setFix(null)}>Cancel</button></div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ checklists (admins)
+function Checklists({ data, projectId, onSaved }) {
+  const [edit, setEdit] = useState(null);
+  return (
+    <section className="card">
+      <div className="row between wrap gap">
+        <p className="muted small no-margin">Your company's checklists. Changes apply to new inspections; past inspections keep the checks they were done with.</p>
+        <button className="btn ghost sm" onClick={() => setEdit({ name: '', category: '', items: [{ text: '', hold: false }] })}>+ New checklist</button>
+      </div>
+      <div className="tpl-grid">
+        {data.templates.map((t) => (
+          <button key={t.id} className="tpl" onClick={() => setEdit({ ...t, items: t.items.map((x) => ({ ...x })) })}>
+            <b>{t.name}</b>
+            <span className="muted small">{t.category || '–'} · {t.items.length} checks{t.items.some((x) => x.hold) ? ' · hold point' : ''}</span>
+          </button>
+        ))}
+      </div>
+      {edit && <TemplateModal t={edit} projectId={projectId} onClose={() => setEdit(null)} onSaved={(m) => { setEdit(null); onSaved(m); }} />}
+    </section>
+  );
+}
+
+function TemplateModal({ t: t0, projectId, onClose, onSaved }) {
+  const [t, setT] = useState(t0);
+  const [error, setError] = useState(null);
+  const upd = (k, patch) => setT({ ...t, items: t.items.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
+  const save = async () => {
+    try {
+      const body = { name: t.name, category: t.category, items: t.items.filter((x) => x.text.trim()) };
+      if (t.id) await api.put(`/api/quality/templates/${t.id}`, body);
+      else await api.post(`/api/projects/${projectId}/quality/templates`, body);
+      onSaved('Checklist saved.');
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <Modal
+      title={t.id ? 'Edit checklist' : 'New checklist'}
+      wide
+      onClose={onClose}
+      footer={<>{t.id && <button className="btn ghost danger-text" onClick={async () => { if (confirm('Remove this checklist? Past inspections keep their copy.')) { await api.del(`/api/quality/templates/${t.id}`); onSaved('Checklist removed.'); } }}>Remove</button>}<button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!t.name.trim()} onClick={save}>Save</button></>}
+    >
+      <ErrorNote error={error} />
+      <div className="cost-grid2">
+        <Field label="Name"><input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} maxLength={120} /></Field>
+        <Field label="Category"><input value={t.category || ''} onChange={(e) => setT({ ...t, category: e.target.value })} maxLength={60} placeholder="e.g. Structure" /></Field>
+      </div>
+      <b className="small">Checks</b>
+      {t.items.map((it, k) => (
+        <div key={k} className="tpl-item">
+          <input value={it.text} onChange={(e) => upd(k, { text: e.target.value })} maxLength={300} aria-label="Check" placeholder="What to check" />
+          <label className="check-inline small"><input type="checkbox" checked={it.hold} onChange={(e) => upd(k, { hold: e.target.checked })} /> Hold point</label>
+          <button className="icon-btn" aria-label="Remove check" onClick={() => setT({ ...t, items: t.items.filter((_, j) => j !== k) })}>✕</button>
+        </div>
+      ))}
+      <button className="btn ghost sm" onClick={() => setT({ ...t, items: [...t.items, { text: '', hold: false }] })}>+ Add check</button>
+      <p className="muted small">A hold point needs the client's inspector to approve it before work continues.</p>
+    </Modal>
+  );
+}

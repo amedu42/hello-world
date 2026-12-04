@@ -65,6 +65,9 @@ export default function ProjectDashboard() {
                   Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
                 </button>
               )}
+              <button onClick={() => navigate(`/projects/${p.id}/quality`)}>
+                Quality: inspections and snags{!me.company.billing?.features.quality && <span className="premium-tag">Business</span>}
+              </button>
               <button onClick={() => navigate(`/projects/${p.id}/risks`)}>
                 Risk register{!me.company.billing?.features.risks && <span className="premium-tag">Business</span>}
               </button>
@@ -134,6 +137,7 @@ export default function ProjectDashboard() {
         </div>
       </section>
 
+      <QualityCard projectId={p.id} />
       <RiskCard projectId={p.id} />
       <AttendancePanel projectId={p.id} />
       <MaterialsPanel projectId={p.id} />
@@ -461,6 +465,35 @@ function RiskCard({ projectId }) {
             ))}
           </ul>
         </>
+      )}
+    </section>
+  );
+}
+
+/** Quality at a glance (Business plan). */
+function QualityCard({ projectId }) {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    api.get(`/api/projects/${projectId}/quality/summary`).then(setS).catch(() => setS(null));
+  }, [projectId]);
+  if (!s?.available) return null;
+  const empty = !s.inspections_done && !s.open_inspections && !s.snags_open && !s.snags_fixed;
+  return (
+    <section className="card risk-card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">Quality</h2>
+        <Link className="btn ghost sm" to={`/projects/${projectId}/quality`}>Inspections and snags</Link>
+      </div>
+      {empty ? (
+        <p className="muted small">No inspections or snags yet. Inspect work against a checklist before it's covered up, and log snags as you find them.</p>
+      ) : (
+        <div className="risk-card-stats small">
+          <span>First-time pass <b>{s.first_time_pass == null ? '–' : `${s.first_time_pass}%`}</b></span>
+          <span>{s.awaiting_approval} hold point{s.awaiting_approval === 1 ? '' : 's'} awaiting approval</span>
+          <span className={s.snags_open ? 'bad-text' : ''}><b>{s.snags_open}</b> open snags{s.by_trade.length ? ` (${s.by_trade.slice(0, 3).map((t) => `${t.trade} ${t.n}`).join(', ')})` : ''}</span>
+          <span>{s.snags_fixed} to verify</span>
+          {s.snags_overdue > 0 && <span className="bad-text"><b>{s.snags_overdue}</b> overdue</span>}
+        </div>
       )}
     </section>
   );

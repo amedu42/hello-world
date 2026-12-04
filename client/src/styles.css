@@ -1103,3 +1103,24 @@ tr.editing td { vertical-align: middle; }
 .risk-card-top { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .risk-main .badge { align-self: flex-start; margin: 2px 0; }
 .inc-photo img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+
+/* Quality */
+.q-setting { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.checklist { list-style: none; counter-reset: chk; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
+.checklist li { counter-increment: chk; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+.checklist li.pass { border-left: 4px solid var(--good); } .checklist li.fail { border-left: 4px solid var(--bad); background: color-mix(in srgb, var(--bad-bg) 40%, var(--surface)); } .checklist li.na { border-left: 4px solid var(--line-2); }
+.check-text::before { content: counter(chk) '. '; color: var(--muted); font-weight: 700; }
+.badge.hold { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.pfn { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.pfn button { min-width: 74px; min-height: 40px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); font: inherit; font-weight: 700; cursor: pointer; color: var(--ink); }
+.pfn button.pass.on { background: var(--good); border-color: var(--good); color: #fff; }
+.pfn button.fail.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.pfn button.na.on { background: var(--muted); border-color: var(--muted); color: #fff; }
+.check-comment { width: 100%; }
+.snag-group h3 { margin: 14px 0 6px; font-size: 14px; }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }
+.tpl { text-align: left; display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); font: inherit; color: inherit; cursor: pointer; }
+.tpl:hover { border-color: var(--line-2); background: var(--surface-2); }
+.tpl-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin: 6px 0; }
+.snag-verify { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.certifier-card h3 { margin: 14px 0 6px; font-size: 15px; }

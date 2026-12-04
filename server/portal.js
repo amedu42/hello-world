@@ -18,6 +18,8 @@ import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
 import { riskReport } from './risks.js';
+import { decideHold, loadInspection, loadSnag, notifyHold, sendInspectionPdf, sendQaPhoto, verifySnag } from './quality.js';
+import { notifyQuality } from './notifications.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -122,7 +124,7 @@ export function setDailyReportRenderer(fn) {
  * The curated project view, for clients (mode 'client') and for the contractor's preview ('staff').
  * Links point at the portal endpoints for clients and at the normal app endpoints for the preview.
  */
-export function buildPortalView(project, company, settings, mode, { certifier = false } = {}) {
+export function buildPortalView(project, company, settings, mode, { certifier = false, inspector = false } = {}) {
   const L =
     mode === 'client'
       ? {
@@ -245,6 +247,23 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
           const a = loadApplication(r.id);
           return { id: a.id, number: a.number, date: a.date, submitted_at: a.submitted_at, submitted_by: a.submitted_by, applied: a.applied.due, gross: a.applied.gross, pdf: L.application(a.id) };
         }),
+    };
+  }
+  // The client's inspector: hold points to approve and fixed snags to verify.
+  if (inspector && planOf(project.company_id).features.quality) {
+    out.inspector = {
+      hold_points: db.prepare("SELECT id FROM inspections WHERE project_id = ? AND status = 'awaiting_approval' ORDER BY inspected_at").all(project.id).map((r) => {
+        const i = loadInspection(r.id);
+        return { id: i.id, code: i.code, checklist: i.template_name, location: i.location, task: i.activity?.name || null, inspected_by: i.inspected_by, inspected_at: i.inspected_at, counts: i.counts };
+      }),
+      snags_to_verify: db.prepare("SELECT id FROM snags WHERE project_id = ? AND status = 'fixed' ORDER BY fixed_at").all(project.id).map((r) => {
+        const sn = loadSnag(r.id);
+        return { id: sn.id, code: sn.code, title: sn.title, location: sn.location, trade: sn.trade, fixed_by: sn.fixed_by, fixed_note: sn.fixed_note, photos: sn.photos.map((ph) => ({ kind: ph.kind, url: `/api/portal/snags/${sn.id}/photos/${ph.id}` })) };
+      }),
+      recent: db.prepare("SELECT id FROM inspections WHERE project_id = ? AND hold_decision IS NOT NULL ORDER BY hold_at DESC LIMIT 10").all(project.id).map((r) => {
+        const i = loadInspection(r.id);
+        return { id: i.id, code: i.code, checklist: i.template_name, location: i.location, decision: i.hold_decision, by: i.hold_by, at: i.hold_at };
+      }),
     };
   }
   if (settings.risks && planOf(project.company_id).features.risks) out.risks = riskReport(project, asOf) || { counts: null, risks: [], safety: null };
@@ -458,7 +477,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
   const p = clientProject(req, req.params.id);
   db.prepare("UPDATE project_clients SET last_viewed_at = datetime('now') WHERE id = ?").run(p.pc_id);
   const company = { name: p.company_name, primary_color: p.primary_color, logo_filename: p.logo_filename };
-  res.json({ ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier' }), role: p.pc_role });
+  res.json({ ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'inspector' }), role: p.pc_role });
 });
 
 portalRouter.get('/projects/:id/logo', requireClient, (req, res) => {
@@ -535,6 +554,53 @@ portalRouter.get('/applications/:aid/certificate', requireClient, (req, res) => 
   const { a, p } = clientApplication(req, req.params.aid, { certified: true });
   sendCertificate(a, p, a.cert_method === 'self' ? ownerBranding(p) : { name: a.cert_org || a.cert_by }, res, Boolean(req.query.inline));
 });
+// ---------- quality (the client's inspector)
+function inspectorProject(req, projectId) {
+  const p = clientProject(req, projectId);
+  if (!planOf(p.company_id).features.quality || p.pc_role !== 'inspector') throw new HttpError(404, 'Not found');
+  return p;
+}
+function inspectorInspection(req, iid) {
+  const i = loadInspection(Number(iid));
+  if (!i || i.status === 'open') throw new HttpError(404, 'Not found');
+  return { i, p: inspectorProject(req, i.project_id) };
+}
+portalRouter.get('/inspections/:iid', requireClient, (req, res) => {
+  const { i } = inspectorInspection(req, req.params.iid);
+  res.json({ ...i, photos: i.photos.map((ph) => ({ ...ph, url: `/api/portal/inspections/${i.id}/photos/${ph.id}` })) });
+});
+portalRouter.get('/inspections/:iid/photos/:pid', requireClient, (req, res) => {
+  const { i } = inspectorInspection(req, req.params.iid);
+  sendQaPhoto(req.params.pid, res, { sql: 'inspection_id = ?', params: [i.id] });
+});
+portalRouter.get('/inspections/:iid/pdf', requireClient, (req, res) => {
+  const { i, p } = inspectorInspection(req, req.params.iid);
+  sendInspectionPdf(i, p, ownerBranding(p), res, Boolean(req.query.inline));
+});
+portalRouter.post('/inspections/:iid/decide', requireClient, (req, res) => {
+  const { i, p } = inspectorInspection(req, req.params.iid);
+  const b = req.body || {};
+  const out = decideHold(i, b, { by: String(b.by || req.portalClient.name).trim(), org: b.org });
+  notifyHold(p, out);
+  res.json(out);
+});
+function inspectorSnag(req, sid) {
+  const sn = loadSnag(Number(sid));
+  if (!sn) throw new HttpError(404, 'Not found');
+  return { sn, p: inspectorProject(req, sn.project_id) };
+}
+portalRouter.get('/snags/:sid/photos/:pid', requireClient, (req, res) => {
+  const { sn } = inspectorSnag(req, req.params.sid);
+  sendQaPhoto(req.params.pid, res, { sql: 'snag_id = ?', params: [sn.id] });
+});
+portalRouter.post('/snags/:sid/verify', requireClient, (req, res) => {
+  const { sn, p } = inspectorSnag(req, req.params.sid);
+  const b = req.body || {};
+  const out = verifySnag(sn, b, { by: String(b.by || req.portalClient.name).trim(), org: b.org, method: 'portal' });
+  if (out.status === 'open') notifyQuality({ project: p, key: `snag-reopened:${out.id}:${out.reopened}`, title: `${out.code} not accepted`, body: `${req.portalClient.name}: ${out.reopen_note || ''}`.slice(0, 200) });
+  res.json(out);
+});
+
 // ---------- variations (certifiers approve or reject)
 function certifierVariation(req, vid) {
   const v = loadVariation(Number(vid));
@@ -640,7 +706,7 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, req.body?.role === 'certifier' ? 'certifier' : 'client');
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (['certifier', 'inspector'].includes(req.body?.role) ? req.body.role : 'client'));
     let emailed = false;
     try {
       emailed = await sendInvite(req, client, p, ownerOf(p));
@@ -670,7 +736,7 @@ portalAdminRouter.post(
 portalAdminRouter.put('/projects/:id/clients/:cid', (req, res) => {
   const p = staffProject(req);
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
-  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run(req.body?.role === 'certifier' ? 'certifier' : 'client', p.id, req.params.cid);
+  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((['certifier', 'inspector'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
   res.json(adminView(req, p));
 });
 

@@ -328,3 +328,20 @@ Review it and approve or reject it in the client portal: ${link}
   <p style="margin:22px 0">${button(link, 'Review the variation')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `Variation ${code} for ${project}: ${title}`, text, html };
 }
+
+export function holdPointEmail({ name, company, project, code, checklist, location, link }) {
+  const where = location ? ` at ${location}` : '';
+  const text = `Hi ${name},
+
+${company} has completed inspection ${code} (${checklist})${where} on ${project}. It includes a hold point that needs your approval before work continues.
+
+Review the checklist and photos and approve or reject it in the client portal: ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(company)}</b> has completed inspection <b>${esc(code)}</b> on <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(checklist)}</b>${location ? `<br><span style="color:#687384">${esc(location)}</span>` : ''}</div>
+  <p>It includes a <b>hold point</b>: work shouldn't continue until you approve it. Review the checklist and photos, then approve or reject it.</p>
+  <p style="margin:22px 0">${button(link, 'Review the inspection')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `Hold point for approval: ${code} ${checklist} – ${project}`, text, html };
+}
