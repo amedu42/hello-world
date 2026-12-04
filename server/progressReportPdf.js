@@ -13,8 +13,8 @@ const qty = (n) => (n == null ? '–' : (Math.round(n * 100) / 100).toLocaleStri
 
 /** Order of blocks per report type. Text blocks are narrative sections; the rest are figures. */
 export const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'variations', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'variations', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'risk_register', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -29,6 +29,7 @@ export const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones',
+  risk_register: 'Risk register and safety',
   variations: 'Variations',
   payments: 'Payments',
   photos: 'Photos',
@@ -247,6 +248,36 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
           C,
           [{ label: 'Material', w: 0.34 }, { label: 'Unit', w: 0.1 }, { label: 'Received', w: 0.14, align: 'right' }, { label: 'Used', w: 0.14, align: 'right' }, { label: 'Wasted', w: 0.12, align: 'right' }, { label: 'In stock', w: 0.16, align: 'right', color: (r) => (r.raw.low ? C.bad : C.ink) }],
           s.materials.map((m) => Object.assign([m.name, m.unit, qty(m.delivered), qty(m.used), qty(m.wasted), qty(m.closing) + (m.low ? ' (low)' : '')], { raw: m }))
+        );
+      }
+    },
+    risk_register() {
+      const rr = d.risk_register;
+      if (!rr) return;
+      const RATING = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+      const INK = { low: C.good, medium: C.warn, high: '#a2440f', critical: C.bad };
+      sectionTitle(doc, C, 'Risk register and safety');
+      const s = rr.safety;
+      table(doc, C, [{ label: 'Item', w: 0.6, bold: () => true }, { label: 'Value', w: 0.4, align: 'right' }], [
+        ['Open risks: critical / high / medium / low', `${rr.counts.critical} / ${rr.counts.high} / ${rr.counts.medium} / ${rr.counts.low}`],
+        ['Risks that occurred', String(rr.counts.occurred)],
+        ['Days since the last lost-time injury', s.days_since_lti == null ? '–' : String(s.days_since_lti)],
+        rr.period_incidents != null ? ['Safety incidents this period', String(rr.period_incidents)] : ['Safety incidents this month', String(s.this_month)],
+        ['Near misses recorded to date', String(s.by_type.near_miss || 0)],
+      ]);
+      if (rr.risks.length) {
+        table(
+          doc,
+          C,
+          [
+            { label: 'No.', w: 0.08, bold: () => true },
+            { label: 'Risk', w: 0.36 },
+            { label: 'Rating', w: 0.13, bold: () => true, color: (r) => INK[r.raw.rating] },
+            { label: 'Owner', w: 0.17 },
+            { label: 'Response', w: 0.12 },
+            { label: 'Actions done', w: 0.14, align: 'right' },
+          ],
+          rr.risks.map((r) => Object.assign([r.code, r.title + (r.status === 'occurred' ? ' (occurred)' : ''), `${r.score} ${RATING[r.rating]}`, r.owner || '–', r.response, `${r.actions - r.actions_open}/${r.actions}`], { raw: r }))
         );
       }
     },

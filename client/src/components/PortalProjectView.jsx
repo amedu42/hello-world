@@ -133,6 +133,39 @@ export default function PortalProjectView({ v, onReload }) {
           )}
         </section>
       )}
+      {v.risks && (
+        <section className="card">
+          <h2 className="no-margin">Risks and safety</h2>
+          {v.risks.safety && (
+            <div className="pay-strip small">
+              <span>Days since a lost-time injury <b>{v.risks.safety.days_since_lti ?? '–'}</b></span>
+              <span>Incidents this month <b>{v.risks.safety.this_month}</b></span>
+              <span>Near misses reported <b>{v.risks.safety.by_type.near_miss || 0}</b></span>
+            </div>
+          )}
+          {!v.risks.risks.length ? (
+            <p className="muted">No open risks.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Risk</th><th>Rating</th><th>Owner</th><th>Response</th><th className="num">Actions done</th></tr></thead>
+                <tbody>
+                  {v.risks.risks.map((r) => (
+                    <tr key={r.code}>
+                      <td className="cell-title"><b>{r.code} {r.title}</b>{r.status === 'occurred' && <span className="badge sm">occurred</span>}<div className="muted small">{r.category}</div></td>
+                      <td data-label="Rating"><span className={`rating-pill ${r.rating}`}>{r.score} {{ low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }[r.rating]}</span></td>
+                      <td data-label="Owner">{r.owner || '–'}</td>
+                      <td data-label="Response">{r.response}</td>
+                      <td className="num" data-label="Actions done">{r.actions - r.actions_open}/{r.actions}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
       {v.variations && (
         <section className="card">
           <h2 className="no-margin">Variations</h2>

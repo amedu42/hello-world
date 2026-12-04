@@ -9,8 +9,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { StatusTag } from './ProgressReportsPage.jsx';
 
 const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'variations', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'issues', 'variations', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'risk_register', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -24,6 +24,7 @@ const BLOCK_NAMES = {
   issues: 'Site issues',
   resources: 'Resources and site conditions',
   milestones: 'Milestones: target vs actual',
+  risk_register: 'Risk register and safety',
   variations: 'Variations',
   payments: 'Payments (certified amounts)',
   photos: 'Photos',
@@ -216,7 +217,7 @@ export default function ProgressReportEditor() {
         ))}
       </div>
 
-      {LAYOUT[r.type].filter((block) => (block !== 'payments' || r.data.payments) && (block !== 'variations' || r.data.variations)).map((block) => {
+      {LAYOUT[r.type].filter((block) => (block !== 'payments' || r.data.payments) && (block !== 'variations' || r.data.variations) && (block !== 'risk_register' || r.data.risk_register)).map((block) => {
         const s = sectionByKey.get(block);
         if (s) {
           return (
@@ -330,6 +331,21 @@ function Figure({ block, r, locked, setContent, onUpload, uploading, photoUrl })
           {s.materials.length > 0 && (
             <Table cols={[{ label: 'Material', get: (x) => x.name }, { label: 'Received', num: 1, get: (x) => `${x.delivered} ${x.unit}` }, { label: 'Used', num: 1, get: (x) => x.used }, { label: 'In stock', num: 1, get: (x) => x.closing + (x.low ? ' (low)' : ''), cls: (x) => (x.low ? 'bad-text' : '') }]} rows={s.materials} />
           )}
+        </>
+      );
+    }
+    case 'risk_register': {
+      const rr = D.risk_register;
+      const RATING = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+      return (
+        <>
+          <p className="small">
+            Open risks: <b>{rr.counts.critical}</b> critical · <b>{rr.counts.high}</b> high · {rr.counts.medium} medium · {rr.counts.low} low{rr.counts.occurred ? ` · ${rr.counts.occurred} occurred` : ''}
+            <br />
+            Days since the last lost-time injury: <b>{rr.safety.days_since_lti ?? '–'}</b> · Incidents {rr.period_incidents != null ? 'this period' : 'this month'}: <b>{rr.period_incidents ?? rr.safety.this_month}</b> · Near misses to date: {rr.safety.by_type.near_miss || 0}
+          </p>
+          <Table cols={[{ label: 'No.', get: (x) => x.code }, { label: 'Risk', get: (x) => x.title }, { label: 'Rating', get: (x) => `${x.score} ${RATING[x.rating]}`, cls: (x) => (x.rating === 'critical' ? 'bad-text' : x.rating === 'high' ? 'warn-text' : '') }, { label: 'Owner', get: (x) => x.owner || '–' }, { label: 'Actions done', num: 1, get: (x) => `${x.actions - x.actions_open}/${x.actions}` }]} rows={rr.risks} empty="No open risks." />
+          <p className="muted small">Cost exposure, names and injury details are never included.</p>
         </>
       );
     }

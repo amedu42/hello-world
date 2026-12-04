@@ -1,7 +1,8 @@
 // Risk register for a project (Business plan): heat map, list, risk details with actions and reviews,
 // and AI-suggested risks to accept or dismiss.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import SafetyPanel from './SafetyPanel.jsx';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 
@@ -13,6 +14,9 @@ const addDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0
 
 export default function RisksPage() {
   const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'safety' ? 'safety' : 'risks';
+  const [prefill, setPrefill] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [blocked, setBlocked] = useState(null);
@@ -33,6 +37,14 @@ export default function RisksPage() {
   useEffect(() => {
     load();
   }, [load]);
+  // Opened from a site issue in a daily report: start a new risk filled in from the issue.
+  useEffect(() => {
+    const issue = params.get('issue');
+    if (!issue) return;
+    const [report, index] = issue.split(':');
+    api.get(`/api/projects/${id}/risks/from-issue?report=${report}&index=${index}`).then((p) => { setPrefill(p); setOpen('new'); }).catch((e) => setError(e.message));
+    setParams({}, { replace: true });
+  }, [params, id, setParams]);
 
   const shown = useMemo(() => {
     if (!data) return [];
@@ -107,6 +119,12 @@ export default function RisksPage() {
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
 
+      <div className="segmented" role="tablist">
+        {[['risks', `Risks (${active.length})`], ['safety', 'Safety incidents']].map(([k, label]) => (
+          <label key={k} className={tab === k ? 'on' : ''}><input type="radio" name="rtab" checked={tab === k} onChange={() => setParams(k === 'risks' ? {} : { tab: k }, { replace: true })} /> {label}</label>
+        ))}
+      </div>
+      {tab === 'safety' ? <SafetyPanel projectId={id} meta={data} setNotice={setNotice} onRiskRaised={(rid) => { load(); setParams({}, { replace: true }); setOpen(rid); }} /> : (<>
       {data.suggestions.length > 0 && (
         <section className="card suggestions">
           <h2 className="no-margin">Suggested by AI ({data.suggestions.length})</h2>
@@ -181,7 +199,8 @@ export default function RisksPage() {
         </section>
       </div>
 
-      {open && <RiskModal id={open === 'new' ? null : open} projectId={id} meta={data} onClose={() => setOpen(null)} onChanged={(msg, close) => { if (msg) setNotice(msg); load(); if (close) setOpen(null); }} onCreated={(rid) => setOpen(rid)} />}
+      </>)}
+      {open && <RiskModal prefill={open === 'new' ? prefill : null} id={open === 'new' ? null : open} projectId={id} meta={data} onClose={() => { setOpen(null); setPrefill(null); }} onChanged={(msg, close) => { if (msg) setNotice(msg); load(); if (close) setOpen(null); }} onCreated={(rid) => setOpen(rid)} />}
     </div>
   );
 }
@@ -226,11 +245,11 @@ function ScorePicker({ label, value, onChange, labels, disabled }) {
   );
 }
 
-function RiskModal({ id, projectId, meta, onClose, onChanged, onCreated }) {
+function RiskModal({ id, projectId, meta, onClose, onChanged, onCreated, prefill }) {
   const admin = meta.role === 'admin';
   const blank = { title: '', cause: '', event: '', effect: '', category: 'programme', likelihood: 3, impact: 3, residual_likelihood: '', residual_impact: '', response: 'reduce', owner_user_id: meta.me, cost_exposure: '', time_exposure: '', review_date: addDays(14), actions: [], reviews: [], status: 'open' };
-  const [r, setR] = useState(id ? null : blank);
-  const [newActions, setNewActions] = useState(id ? [] : [{ text: '', owner_user_id: '', due_date: '' }]);
+  const [r, setR] = useState(id ? null : { ...blank, ...(prefill || {}), actions: [] });
+  const [newActions, setNewActions] = useState(id ? [] : prefill?.actions?.length ? prefill.actions : [{ text: '', owner_user_id: '', due_date: '' }]);
   const [review, setReview] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);

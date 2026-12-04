@@ -16,6 +16,7 @@ import { renderProgressReportPdf } from './progressReportPdf.js';
 import { appEvents } from './events.js';
 import { paymentPosition } from './costs.js';
 import { completionDates, reportVariations } from './variations.js';
+import { riskReport } from './risks.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -385,6 +386,14 @@ export function computeReportData(project, type, from, to) {
       });
     data.recent_issues = open.slice(0, 15);
   }
+  // Risk register and safety (Business): open risks (no cost exposure) and incident numbers (no names).
+  if (project.company_id && planOf(project.company_id).features.risks) {
+    const rr = riskReport(project, asOf);
+    if (rr) {
+      data.risk_register = rr;
+      if (from) data.risk_register.period_incidents = db.prepare('SELECT COUNT(*) n FROM incidents WHERE project_id = ? AND date BETWEEN ? AND ?').get(project.id, from, to).n;
+    }
+  }
   // Variations (cost control): submitted and decided variations. Client-facing: no drafts, no costs.
   if (project.company_id && planOf(project.company_id).features.costs) {
     const vr = reportVariations(project.id, asOf);
@@ -654,7 +663,7 @@ progressReportsRouter.post(
         notes: String(b.notes || '').slice(0, 6000),
         prepared_for: String(b.prepared_for || p.client || '').slice(0, 200),
         prepared_by: String(b.prepared_by || req.user.name).slice(0, 200),
-        hidden: ['payments', 'variations'], // payment and variation figures are opt-in for each report
+        hidden: ['payments', 'variations', 'risk_register'], // payment, variation and risk figures are opt-in for each report
         milestones: data.milestones || null,
         photos,
       };

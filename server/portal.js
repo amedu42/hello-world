@@ -17,6 +17,7 @@ import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
+import { riskReport } from './risks.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -93,6 +94,7 @@ export const SHARE_OPTIONS = {
   issues: { label: 'Site issues', hint: 'Issues recorded in daily reports in the last 30 days', default: false },
   attendance: { label: 'Attendance', hint: 'Headcount on site over the last 14 days', default: false },
   materials: { label: 'Materials stock', hint: 'Materials on site and low-stock items', default: false },
+  risks: { label: 'Risks and safety', hint: 'Open risks with their rating, owner and progress on actions, and safety numbers (days since the last lost-time injury, incidents). No cost exposure, names or injury details', default: false },
   variations: { label: 'Variations', hint: 'Approved and pending variations with amounts, extensions of time and progress. Drafts are never shared', default: false },
 };
 
@@ -245,6 +247,7 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
         }),
     };
   }
+  if (settings.risks && planOf(project.company_id).features.risks) out.risks = riskReport(project, asOf) || { counts: null, risks: [], safety: null };
   if (costsOn && settings.variations) {
     const vr = reportVariations(project.id, asOf);
     out.variations = vr ? { currency: project.cost_currency || 'NGN', ...vr } : { currency: project.cost_currency || 'NGN', list: [] };
