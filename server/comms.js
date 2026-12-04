@@ -677,4 +677,4 @@ export function portalRevision(projectId, revId, clientUserId, consultant) {
   if (consultant && !rv.superseded_at && db.prepare("SELECT 1 FROM rfi_documents x JOIN rfis r ON r.id = x.rfi_id WHERE x.document_id = ? AND r.status != 'draft'").get(rv.document_id)) return rv;
   return null;
 }
-export { rfiUpload, drop as dropFiles, HttpError as CommsError };
+export { rfiUpload, drop as dropFiles, HttpError as CommsError, commsProject, wrap, today, isDate, text, line1, isEmail, sha256, isAdmin, nice, esc, nextNumber, LINK_DAYS };

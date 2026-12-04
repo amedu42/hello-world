@@ -4,6 +4,7 @@ import { api, fmtDate, todayISO } from '../api.js';
 import ProgressChart from './ProgressChart.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from './ui.jsx';
 import { ApplicationFigures, forCertifying } from './PaymentApplication.jsx';
+import { DoneModal } from '../pages/MeetingsPanels.jsx';
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
@@ -17,6 +18,7 @@ export default function PortalProjectView({ v, onReload }) {
   const [holdId, setHoldId] = useState(null);
   const [raising, setRaising] = useState(false);
   const [answering, setAnswering] = useState(null);
+  const [doingAction, setDoingAction] = useState(null);
   const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
@@ -178,6 +180,28 @@ export default function PortalProjectView({ v, onReload }) {
           )}
         </section>
       )}
+      {v.my_actions?.length > 0 && (
+        <section className="card certifier-card">
+          <h2 className="no-margin">Your actions from meetings</h2>
+          <p className="muted small">Agreed in the project meetings. Mark each one done when it's complete; the contractor is told.</p>
+          {notice && !v.inspector && !v.rfis && <div className="note success"><span>{notice}</span></div>}
+          <div className="table-scroll">
+            <table className="table stack-mobile">
+              <thead><tr><th>Action</th><th>Due</th><th /></tr></thead>
+              <tbody>
+                {v.my_actions.map((a) => (
+                  <tr key={a.id} className={a.status === 'done' ? 'muted' : ''}>
+                    <td className="cell-title"><b>{a.code}</b> {a.description}<div className="muted small">{a.meeting}{a.status === 'done' ? ` · done ${d(a.done_at?.slice(0, 10))}` : ''}</div></td>
+                    <td data-label="Due" className={a.overdue ? 'bad-text' : ''}>{a.due_date ? d(a.due_date) : '–'}{a.overdue ? ' (overdue)' : ''}</td>
+                    <td className="right">{a.status === 'open' ? <button className="btn primary sm" onClick={() => setDoingAction(a)}>Mark done</button> : <span className="good-text small">Done</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {doingAction && <DoneModal a={doingAction} url={`/api/portal/actions/${doingAction.id}/done`} onClose={() => setDoingAction(null)} onDone={(msg) => { setDoingAction(null); setNotice(msg); onReload?.(); }} />}
       {v.rfis && (
         <section className="card certifier-card">
           <h2 className="no-margin">RFIs: questions for you</h2>
@@ -215,6 +239,24 @@ export default function PortalProjectView({ v, onReload }) {
         </section>
       )}
       {answering && <AnswerRfiModal r={answering} onClose={() => setAnswering(null)} onDone={(msg) => { setAnswering(null); setNotice(msg); onReload?.(); }} />}
+      {v.minutes?.length > 0 && (
+        <section className="card">
+          <h2 className="no-margin">Meeting minutes</h2>
+          <div className="table-scroll">
+            <table className="table stack-mobile">
+              <tbody>
+                {v.minutes.map((x) => (
+                  <tr key={x.id}>
+                    <td className="cell-title"><b>{x.code}</b> {x.title}</td>
+                    <td data-label="Date">{d(x.date)}</td>
+                    <td className="right"><a className="btn ghost sm" href={x.pdf} target="_blank" rel="noreferrer">Minutes PDF</a></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {v.documents?.length > 0 && (
         <section className="card">
           <h2 className="no-margin">Drawings and documents</h2>

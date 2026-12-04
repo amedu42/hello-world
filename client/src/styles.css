@@ -1143,3 +1143,32 @@ tr.editing td { vertical-align: middle; }
 .rfi-qa { border-top: 1px solid var(--line, #e1e5eb); padding: 8px 0; }
 .rfi-qa p { margin: 4px 0; white-space: pre-line; }
 @media (max-width: 640px) { .ext-row { flex-wrap: wrap; } .ext-row input { flex-basis: 100%; } }
+
+/* Meetings */
+.list-head { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.list-head:first-child { margin-top: 0; }
+a.risk-row { text-decoration: none; color: inherit; }
+.stat-value.small-value { font-size: 22px; }
+.agenda { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.agenda-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
+.agenda-head { align-items: center; }
+.agenda-head h3 { font-size: 16px; }
+.agenda-num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.agenda-lines { margin: 8px 0 4px; padding-left: 20px; color: var(--ink-2); }
+.agenda-lines li { margin: 2px 0; }
+.line-tag { font-weight: 700; font-size: 11.5px; margin-left: 8px; color: var(--muted); }
+.line-tag.good { color: var(--good); } .line-tag.warn { color: var(--warn); } .line-tag.bad { color: var(--bad); }
+.agenda-minutes { margin-top: 8px; }
+.pre-line { white-space: pre-line; }
+.decided { background: var(--good-bg); border-radius: 8px; padding: 8px 10px; }
+.meeting-actions { list-style: none; margin: 8px 0; padding: 0; }
+.meeting-actions li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--warn-bg); margin-bottom: 4px; font-size: 14px; }
+.meeting-actions li.done { background: var(--good-bg); }
+.meeting-actions li.done .grow { text-decoration: line-through; text-decoration-color: var(--muted); }
+.action-form { margin-top: 6px; }
+.action-form input[type=date] { width: auto; }
+.add-item, .add-people { margin-top: 12px; }
+.sticky-actions { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px; margin: 16px -16px 0; z-index: 5; align-items: center; }
+.ai-pick { align-items: flex-start; border-top: 1px solid var(--line); padding: 8px 0; }
+.segmented.sm label { padding: 4px 10px; font-size: 13px; }
+.action-table td:first-child { min-width: 260px; }

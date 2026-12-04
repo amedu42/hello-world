@@ -23,6 +23,7 @@ import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR
 import { notifyQuality } from './notifications.js';
 import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUpload, sendFile, sendRfiFile } from './comms.js';
 import { notifyComms } from './notifications.js';
+import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf } from './meetings.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -493,6 +494,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
   res.json({
     ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'consultant' }),
     ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier'].includes(p.pc_role) }),
+    ...portalMeetingsView(p, req.portalClient.id),
     role: p.pc_role,
   });
 });
@@ -506,6 +508,22 @@ function consultantRfi(req, rid) {
   if (!isConsultant(p) || !planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
   return { r, p };
 }
+// ---------- meetings: minutes shared with the client, and actions they own
+portalRouter.get('/meetings/:mid/pdf', requireClient, (req, res) => {
+  const row = db.prepare('SELECT project_id FROM meetings WHERE id = ?').get(req.params.mid);
+  if (!row) throw new HttpError(404, 'Not found');
+  const p = clientProject(req, row.project_id);
+  const m = planOf(p.company_id).features.comms && portalMeeting(p.id, Number(req.params.mid), req.portalClient.id);
+  if (!m) throw new HttpError(404, 'Not found');
+  sendMeetingPdf(m, p, res, true);
+});
+portalRouter.post('/actions/:aid/done', requireClient, (req, res) => {
+  const row = db.prepare('SELECT project_id FROM meeting_actions WHERE id = ?').get(req.params.aid);
+  if (!row) throw new HttpError(404, 'Not found');
+  const p = clientProject(req, row.project_id);
+  if (!planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
+  res.json(portalCompleteAction(p, Number(req.params.aid), req.portalClient, req.body || {}));
+});
 portalRouter.get('/rfis/:rid/files/:fid', requireClient, (req, res) => {
   const { r } = consultantRfi(req, req.params.rid);
   sendRfiFile(r.id, req.params.fid, res);
