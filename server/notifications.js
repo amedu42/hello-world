@@ -63,6 +63,7 @@ export const TYPES = {
   low_stock: 'Low stock',
   behind: 'Behind schedule',
   cost_alert: 'Cost alerts (over budget, cost ahead of work)',
+  risk_alert: 'Risk reminders (reviews due, overdue actions, weekly summary)',
 };
 
 function defaultPrefs(role) {
@@ -77,6 +78,7 @@ function defaultPrefs(role) {
       low_stock: true,
       behind: admin,
       cost_alert: admin,
+      risk_alert: true,
     },
     register_time: '08:00',
     report_time: '17:00',
@@ -217,6 +219,22 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
             });
           }
         }
+      }
+    })()
+  );
+}
+
+/** Risk reminders: to one person (an owner), or to the company's admins when `userId` is omitted. Each key once per person. */
+export function notifyRisk({ project, userId = null, key, title, body, url }) {
+  fire(
+    (async () => {
+      const admins = new Set(
+        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+      );
+      for (const u of recipients(project.company_id, 'risk_alert', null)) {
+        if (userId ? u.id !== userId : !admins.has(u.id)) continue;
+        if (!once(`${key}:${u.id}`)) continue;
+        await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/risks`, tag: key }, { companyId: project.company_id });
       }
     })()
   );
