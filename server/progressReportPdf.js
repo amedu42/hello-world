@@ -13,8 +13,8 @@ const qty = (n) => (n == null ? '–' : (Math.round(n * 100) / 100).toLocaleStri
 
 /** Order of blocks per report type. Text blocks are narrative sections; the rest are figures. */
 export const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'risk_register', 'variations', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'issues', 'variations', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'quality', 'risk_register', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'quality', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -30,6 +30,7 @@ export const BLOCK_NAMES = {
   resources: 'Resources and site conditions',
   milestones: 'Milestones',
   risk_register: 'Risk register and safety',
+  quality: 'Quality',
   variations: 'Variations',
   payments: 'Payments',
   photos: 'Photos',
@@ -249,6 +250,32 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
           [{ label: 'Material', w: 0.34 }, { label: 'Unit', w: 0.1 }, { label: 'Received', w: 0.14, align: 'right' }, { label: 'Used', w: 0.14, align: 'right' }, { label: 'Wasted', w: 0.12, align: 'right' }, { label: 'In stock', w: 0.16, align: 'right', color: (r) => (r.raw.low ? C.bad : C.ink) }],
           s.materials.map((m) => Object.assign([m.name, m.unit, qty(m.delivered), qty(m.used), qty(m.wasted), qty(m.closing) + (m.low ? ' (low)' : '')], { raw: m }))
         );
+      }
+    },
+    quality() {
+      const q = d.quality;
+      if (!q) return;
+      const ST = { passed: 'Passed', failed: 'Failed', awaiting_approval: 'Awaiting approval', open: 'Open', closed: 'Closed', awaiting_closeout: 'Awaiting close-out', pass: 'Pass', fail: 'Fail', low: 'Low (7-day)' };
+      sectionTitle(doc, C, 'Quality');
+      const per = q.period ? 'this period' : 'to date';
+      table(doc, C, [{ label: 'Item', w: 0.6, bold: () => true }, { label: 'Value', w: 0.4, align: 'right' }], [
+        [`Inspections ${per}: passed / failed / awaiting approval`, `${q.inspections.passed} / ${q.inspections.failed} / ${q.inspections.awaiting}`],
+        ['First-time pass rate (project)', q.first_time_pass == null ? '–' : `${q.first_time_pass}%`],
+        ['Snags: open / fixed awaiting check / overdue', `${q.snags.open} / ${q.snags.fixed} / ${q.snags.overdue}`],
+        [`NCRs raised ${per} / open now`, `${q.ncrs.raised} / ${q.ncrs.open}`],
+        [`Tests ${per}: passed / failed`, `${q.tests.passed} / ${q.tests.failed}`],
+      ]);
+      if (q.inspection_list.length) {
+        table(doc, C, [{ label: 'Inspection', w: 0.12, bold: () => true }, { label: 'Checklist', w: 0.36 }, { label: 'Location', w: 0.3 }, { label: 'Result', w: 0.22, color: (r) => (r.raw.status === 'failed' ? C.bad : r.raw.status === 'passed' ? C.good : C.warn) }],
+          q.inspection_list.map((i) => Object.assign([i.code, i.checklist, i.location || '–', ST[i.status]], { raw: i })));
+      }
+      if (q.ncr_list.length) {
+        table(doc, C, [{ label: 'NCR', w: 0.12, bold: () => true }, { label: 'Non-conformance', w: 0.4 }, { label: 'Severity', w: 0.12 }, { label: 'Decision', w: 0.2 }, { label: 'Status', w: 0.16 }],
+          q.ncr_list.map((n) => [n.code, n.title, n.severity, n.disposition || '–', ST[n.status]]));
+      }
+      if (q.test_list.length) {
+        table(doc, C, [{ label: 'Test', w: 0.1, bold: () => true }, { label: 'What', w: 0.38 }, { label: 'Specified', w: 0.16, align: 'right' }, { label: 'Result', w: 0.18, align: 'right' }, { label: 'Outcome', w: 0.18, color: (r) => (r.raw.outcome === 'pass' ? C.good : C.bad) }],
+          q.test_list.map((t) => Object.assign([t.code, `${t.type}: ${t.element}${t.age_days ? ` (${t.age_days} days)` : ''}`, t.specified != null ? `${t.specified} ${t.unit || ''}` : '–', t.average != null ? `${t.average} ${t.unit || ''}` : '–', ST[t.outcome]], { raw: t })));
       }
     },
     risk_register() {

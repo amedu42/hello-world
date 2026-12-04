@@ -12,7 +12,7 @@ const PRIORITY = { low: 'Low', medium: 'Medium', high: 'High' };
 export default function QualityPage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = ['snags', 'checklists'].includes(params.get('tab')) ? params.get('tab') : 'inspections';
+  const tab = ['snags', 'ncrs', 'tests', 'checklists'].includes(params.get('tab')) ? params.get('tab') : 'inspections';
   const setTab = (t) => setParams(t === 'inspections' ? {} : { tab: t }, { replace: true });
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -81,13 +81,14 @@ export default function QualityPage() {
       </div>
 
       <div className="segmented" role="tablist">
-        {[['inspections', `Inspections (${data.inspections.length})`], ['snags', `Snags (${data.snags.filter((x) => x.status !== 'closed').length})`], ...(admin ? [['checklists', 'Checklists']] : [])].map(([k, label]) => (
+        {[['inspections', `Inspections (${data.inspections.length})`], ['snags', `Snags (${data.snags.filter((x) => x.status !== 'closed').length})`], ['ncrs', `NCRs (${s.ncrs_open})`], ['tests', 'Tests'], ...(admin ? [['checklists', 'Checklists']] : [])].map(([k, label]) => (
           <label key={k} className={tab === k ? 'on' : ''}><input type="radio" name="qtab" checked={tab === k} onChange={() => setTab(k)} /> {label}</label>
         ))}
       </div>
 
       {tab === 'inspections' && <Inspections data={data} onOpen={setOpenInsp} projectId={id} onSettings={async (v) => { await api.put(`/api/projects/${id}/quality/settings`, { require_inspection: v }); setNotice(v ? 'Tasks with an inspection now need it passed before they can be reported 100% complete.' : 'Tasks can be reported complete without a passed inspection.'); load(); }} />}
       {tab === 'snags' && <Snags data={data} projectId={id} onOpen={setOpenSnag} />}
+      {(tab === 'ncrs' || tab === 'tests') && <Records tab={tab} data={data} projectId={id} setNotice={setNotice} onChanged={load} />}
       {tab === 'checklists' && admin && <Checklists data={data} projectId={id} onSaved={(m) => { setNotice(m); load(); }} />}
 
       {newInsp && <NewInspection data={data} projectId={id} onClose={() => setNewInsp(false)} onCreated={(i) => { setNewInsp(false); load(); setOpenInsp(i.id); }} />}
@@ -470,6 +471,243 @@ function TemplateModal({ t: t0, projectId, onClose, onSaved }) {
       ))}
       <button className="btn ghost sm" onClick={() => setT({ ...t, items: [...t.items, { text: '', hold: false }] })}>+ Add check</button>
       <p className="muted small">A hold point needs the client's inspector to approve it before work continues.</p>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ NCRs and test results
+const NSTATUS = { open: ['Open', 'behind'], awaiting_closeout: ['Awaiting close-out', 'risk'], closed: ['Closed', 'ahead'] };
+const TOUT = { pending: ['Awaiting result', ''], pass: ['Pass', 'ahead'], low: ['Low at 7 days', 'risk'], fail: ['Fail', 'behind'] };
+const SYM = { NGN: '₦', USD: '$' };
+
+function Records({ tab, data, projectId, setNotice, onChanged }) {
+  const [r, setR] = useState(null);
+  const [error, setError] = useState(null);
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => api.get(`/api/projects/${projectId}/quality/records`).then(setR).catch((e) => setError(e.message)), [projectId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (error && !r) return <ErrorNote error={error} />;
+  if (!r) return <Spinner label="Loading…" />;
+  const changed = (msg, close) => {
+    if (msg) setNotice(msg);
+    load();
+    onChanged();
+    if (close) setOpen(null);
+  };
+  return (
+    <section className="card">
+      {tab === 'ncrs' ? (
+        <>
+          <div className="row between wrap gap">
+            <p className="muted small no-margin">Work or materials that don't meet the specification. Decide what to do, fix it, and close it out. The client's inspector can raise NCRs from the client portal; a failed test raises one automatically.</p>
+            <button className="btn primary sm" onClick={() => setOpen({ kind: 'ncr', id: null })}>+ Raise NCR</button>
+          </div>
+          {r.ncrs.length === 0 ? <p className="muted">No non-conformances.</p> : (
+            <div className="risk-list">
+              {r.ncrs.map((n) => (
+                <button key={n.id} className={`risk-row ${n.status}`} onClick={() => setOpen({ kind: 'ncr', id: n.id })}>
+                  <span className={`status-tag ${NSTATUS[n.status][1]}`}>{NSTATUS[n.status][0]}</span>
+                  <span className="risk-main">
+                    <b>{n.code} {n.title}<span className={`badge sm ${n.severity === 'critical' ? 'hold' : ''}`}>{r.labels.severity[n.severity]}</span></b>
+                    <span className="muted small">{[r.labels.categories[n.category], n.location, n.raised_via === 'portal' ? `raised by ${n.raised_by} (inspector)` : n.raised_via === 'test' ? `from ${n.test?.code}` : `raised by ${n.raised_by}`, n.disposition && r.labels.dispositions[n.disposition]].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="muted small nowrap">{fmtDate(n.created_at.slice(0, 10))}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="row between wrap gap">
+            <p className="muted small no-margin">Concrete cubes, soil, steel and other tests against the specified value. A failed test raises an NCR automatically.</p>
+            <button className="btn primary sm" onClick={() => setOpen({ kind: 'test', id: null })}>+ Test</button>
+          </div>
+          {r.tests.length === 0 ? <p className="muted">No tests recorded.</p> : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Test</th><th>What</th><th className="num">Specified</th><th className="num">Result</th><th>Outcome</th><th /></tr></thead>
+                <tbody>
+                  {r.tests.map((t) => (
+                    <tr key={t.id}>
+                      <td className="cell-title"><b>{t.code}</b><div className="muted small">{r.labels.test_types[t.type]}</div></td>
+                      <td data-label="What">{t.element}{t.age_days ? <span className="muted small"> · {t.age_days} days</span> : ''}{t.outcome === 'pending' && t.due_date && <div className={`small ${t.overdue ? 'bad-text' : 'muted'}`}>Result due {fmtDate(t.due_date)}</div>}</td>
+                      <td className="num" data-label="Specified">{t.specified != null ? `${t.specified} ${t.unit || ''}` : '–'}</td>
+                      <td className="num" data-label="Result">{t.average != null ? `${t.average} ${t.unit || ''}` : '–'}{t.results.length > 1 && <div className="muted small">{t.results.join(', ')}</div>}</td>
+                      <td data-label="Outcome"><span className={`status-tag ${TOUT[t.outcome][1]}`}>{TOUT[t.outcome][0]}</span>{t.ncr && <div className="small bad-text">{t.ncr.code} raised</div>}</td>
+                      <td className="right nowrap">{t.certificate && <a className="btn ghost sm" href={`/api/tests/${t.id}/certificate`} target="_blank" rel="noreferrer">Certificate</a>} <button className="btn ghost sm" onClick={() => setOpen({ kind: 'test', id: t.id })}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      {open?.kind === 'ncr' && <NcrModal id={open.id} data={data} rec={r} projectId={projectId} onClose={() => setOpen(null)} onChanged={changed} onCreated={(nid) => { load(); setOpen({ kind: 'ncr', id: nid }); }} />}
+      {open?.kind === 'test' && <TestModal id={open.id} rec={r} projectId={projectId} onClose={() => setOpen(null)} onChanged={changed} />}
+    </section>
+  );
+}
+
+function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
+  const admin = data.role === 'admin';
+  const [n, setN] = useState(id ? null : { title: '', location: '', category: 'workmanship', severity: 'major', requirement: '', found: '', activity_id: '', photos: [], status: 'open', raised_via: 'site' });
+  const [files, setFiles] = useState([]);
+  const [lineId, setLineId] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  useEffect(() => {
+    if (id) api.get(`/api/ncrs/${id}`).then((x) => setN({ ...x, cost_to_fix: x.cost_to_fix ?? '' })).catch((e) => setError(e.message));
+  }, [id]);
+  const run = async (fn, msg, close) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fn();
+      if (out?.id && out.code?.startsWith('NCR')) setN({ ...out, cost_to_fix: out.cost_to_fix ?? '' });
+      onChanged(msg, close);
+      return out;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!n) return <Modal title="NCR" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const set = (k) => (e) => setN({ ...n, [k]: e.target.value });
+  const closed = n.status === 'closed';
+  const canEditDetails = !closed && n.raised_via === 'site' && (!n.id || admin || n.user_id === data.me);
+  const save = async () => {
+    if (!n.id) {
+      const fd = new FormData();
+      for (const k of ['title', 'location', 'category', 'severity', 'requirement', 'found', 'activity_id']) fd.append(k, n[k] || '');
+      for (const f of files) fd.append('photos', f);
+      const out = await api.post(`/api/projects/${projectId}/ncrs`, fd);
+      setFiles([]);
+      onCreated(out.id);
+      return out;
+    }
+    return api.put(`/api/ncrs/${n.id}`, { title: n.title, location: n.location, category: n.category, severity: n.severity, requirement: n.requirement, found: n.found, ...(admin ? { disposition: n.disposition || null, root_cause: n.root_cause, corrective_action: n.corrective_action, preventive_action: n.preventive_action, cost_to_fix: n.cost_to_fix } : {}) });
+  };
+  const addPhotos = (list) => {
+    if (!n.id) return setFiles([...files, ...list]);
+    const fd = new FormData();
+    for (const f of list) fd.append('photos', f);
+    run(() => api.post(`/api/ncrs/${n.id}/photos`, fd), 'Photos added.');
+  };
+  const footer = (
+    <>
+      {n.id && admin && n.raised_via !== 'portal' && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${n.code}?`) && run(() => api.del(`/api/ncrs/${n.id}`), 'NCR deleted.', true)}>Delete</button>}
+      {n.id && <a className="btn ghost" href={`/api/ncrs/${n.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>}
+      {n.id && admin && closed && <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/ncrs/${n.id}/reopen`, {}), 'NCR reopened.')}>Reopen</button>}
+      {n.id && admin && n.status === 'open' && <button className="btn ghost" disabled={busy} onClick={async () => { const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/close`, { note: '' }), n.raised_via === 'portal' ? 'Sent to the inspector to close out.' : 'NCR closed.'); }}>{n.raised_via === 'portal' ? 'Ask inspector to close out' : 'Close NCR'}</button>}
+      {!closed && (canEditDetails || admin) && <button className="btn primary" disabled={busy || !n.title.trim() || !n.found.trim()} onClick={() => run(save, n.id ? 'NCR saved.' : 'NCR raised.')}>{n.id ? 'Save' : 'Raise NCR'}</button>}
+    </>
+  );
+  return (
+    <Modal title={n.id ? `${n.code} ${n.title}` : 'Raise a non-conformance (NCR)'} wide onClose={onClose} footer={footer}>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {n.id && (
+        <div className="row wrap gap app-meta">
+          <span className={`status-tag ${NSTATUS[n.status][1]}`}>{NSTATUS[n.status][0]}</span>
+          <span className="muted small">Raised by {[n.raised_by, n.raised_org].filter(Boolean).join(', ')}{n.raised_via === 'portal' ? ' in the client portal' : ''}</span>
+          {n.closed_by && <span className="muted small">· closed by {[n.closed_by, n.closed_org].filter(Boolean).join(', ')}</span>}
+        </div>
+      )}
+      {n.closeout_note && n.status === 'open' && <div className="note error"><span>{n.closeout_note}</span></div>}
+      <fieldset className="var-fields" disabled={!canEditDetails}>
+        <Field label="Title"><input value={n.title} onChange={set('title')} maxLength={160} placeholder="e.g. Column C4 out of plumb by 25 mm" /></Field>
+        <div className="cost-grid2">
+          <Field label="Location"><input value={n.location || ''} onChange={set('location')} maxLength={160} /></Field>
+          <Field label="Category"><select value={n.category} onChange={set('category')}>{Object.entries(rec.labels.categories).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          <Field label="Severity"><select value={n.severity} onChange={set('severity')}>{Object.entries(rec.labels.severity).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          {!n.id && <Field label="Programme task (optional)"><select value={n.activity_id || ''} onChange={set('activity_id')}><option value="">–</option>{data.activities.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>}
+        </div>
+        <Field label="Requirement" hint="What the specification or drawing requires"><textarea rows={2} value={n.requirement || ''} onChange={set('requirement')} maxLength={3000} placeholder="e.g. Columns plumb within 10 mm over storey height (Spec 4.3)" /></Field>
+        <Field label="What was found"><textarea rows={2} value={n.found} onChange={set('found')} maxLength={3000} /></Field>
+      </fieldset>
+      <div className="var-files">
+        <b className="small">Photos</b>
+        <div className="row wrap gap">
+          {(n.photos || []).map((ph) => <a key={ph.id} className="inc-photo" href={`/api/ncrs/${n.id}/photos/${ph.id}`} target="_blank" rel="noreferrer"><img src={`/api/ncrs/${n.id}/photos/${ph.id}`} alt="" /></a>)}
+          {files.map((f, k) => <span key={k} className="file-chip">{f.name}</span>)}
+          {!closed && <><input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => fileRef.current?.click()}>+ Photos</button></>}
+        </div>
+      </div>
+      {n.id && (
+        <div className="var-tasks">
+          <b>Decision and actions</b>
+          {admin ? (
+            <fieldset className="var-fields" disabled={closed}>
+              <div className="cost-grid2">
+                <Field label="Decision"><select value={n.disposition || ''} onChange={set('disposition')}><option value="">Not decided</option>{Object.entries(rec.labels.dispositions).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+                <Field label={`Cost to fix (${SYM[data.currency] || '₦'})`} hint="Internal: never shown to clients"><input inputMode="decimal" value={n.cost_to_fix ?? ''} onChange={set('cost_to_fix')} /></Field>
+              </div>
+              <Field label="Root cause"><textarea rows={2} value={n.root_cause || ''} onChange={set('root_cause')} maxLength={2000} /></Field>
+              <Field label="Corrective action"><textarea rows={2} value={n.corrective_action || ''} onChange={set('corrective_action')} maxLength={2000} placeholder="What is being done to fix this one" /></Field>
+              <Field label="Preventive action"><textarea rows={2} value={n.preventive_action || ''} onChange={set('preventive_action')} maxLength={2000} placeholder="What stops it happening again" /></Field>
+              {rec.cost_lines.length > 0 && n.cost_to_fix > 0 && !n.cost_id && (
+                <div className="row gap wrap">
+                  <select value={lineId} onChange={(e) => setLineId(e.target.value)} aria-label="Budget line"><option value="">Not on a budget line</option>{rec.cost_lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+                  <button type="button" className="btn ghost sm" disabled={busy} onClick={async () => { const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/book-cost`, { line_id: lineId || null }), 'Cost booked in Cost control.'); }}>Book the cost in Cost control</button>
+                </div>
+              )}
+              {n.cost_id && <p className="small good-text">Cost booked in Cost control.</p>}
+            </fieldset>
+          ) : (
+            <p className="small">{n.disposition ? <><b>{rec.labels.dispositions[n.disposition]}.</b> {n.corrective_action}</> : <span className="muted">Your admins will decide what to do.</span>}</p>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function TestModal({ id, rec, projectId, onClose, onChanged }) {
+  const [t, setT] = useState(id ? null : { type: 'concrete_cube', element: '', sample_date: todayISO(), test_date: '', age_days: 28, specified: '', unit: 'N/mm²', results: '', lab: '', reference: '' });
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (id) api.get(`/api/tests/${id}`).then((x) => setT({ ...x, results: x.results.join(', '), specified: x.specified ?? '', age_days: x.age_days ?? '', test_date: x.test_date || '' })).catch((e) => setError(e.message));
+  }, [id]);
+  if (!t) return <Modal title="Test" onClose={onClose}>{error ? <ErrorNote error={error} /> : <Spinner label="Loading…" />}</Modal>;
+  const set = (k) => (e) => setT({ ...t, [k]: e.target.value });
+  const cube = t.type === 'concrete_cube';
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      for (const k of ['type', 'element', 'sample_date', 'test_date', 'age_days', 'specified', 'unit', 'results', 'lab', 'reference']) fd.append(k, t[k] ?? '');
+      if (file) fd.append('certificate', file);
+      const out = t.id ? await api.put(`/api/tests/${t.id}`, fd) : await api.post(`/api/projects/${projectId}/tests`, fd);
+      onChanged(out.outcome === 'fail' ? `${out.code} failed: ${out.ncr?.code || 'an NCR'} has been raised.` : out.outcome === 'pending' ? 'Test saved. Add the results when they come in.' : `${out.code}: ${out.outcome === 'pass' ? 'pass' : 'low at 7 days, watch the 28-day result'}.`, true);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={t.id ? `${t.code} ${t.element}` : 'Record a test'} wide onClose={onClose} footer={<>{t.id && <button className="btn ghost danger-text" onClick={async () => { if (confirm('Delete this test?')) { await api.del(`/api/tests/${t.id}`); onChanged('Test deleted.', true); } }}>Delete</button>}<button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !t.element.trim()} onClick={save}>Save</button></>}>
+      <ErrorNote error={error} />
+      <div className="cost-grid2">
+        <Field label="Type"><select value={t.type} onChange={(e) => setT({ ...t, type: e.target.value, unit: e.target.value === 'concrete_cube' ? 'N/mm²' : t.unit, age_days: e.target.value === 'concrete_cube' ? t.age_days || 28 : t.age_days })}>{Object.entries(rec.labels.test_types).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="What was tested"><input value={t.element} onChange={set('element')} maxLength={200} placeholder="e.g. Ground floor slab, Block B (C25)" /></Field>
+        <Field label={cube ? 'Date cast / sampled' : 'Sample date'}><input type="date" value={t.sample_date || ''} onChange={set('sample_date')} /></Field>
+        {cube && <Field label="Age at test"><select value={t.age_days} onChange={set('age_days')}><option value="7">7 days</option><option value="14">14 days</option><option value="28">28 days</option></select></Field>}
+        <Field label="Date tested"><input type="date" value={t.test_date || ''} onChange={set('test_date')} /></Field>
+        <Field label={`Specified${cube ? ' strength' : ''}`}><div className="row gap"><input inputMode="decimal" value={t.specified} onChange={set('specified')} placeholder={cube ? 'e.g. 25' : ''} /><input className="unit-input" value={t.unit || ''} onChange={set('unit')} placeholder="unit" aria-label="Unit" /></div></Field>
+        <Field label="Results" hint={cube ? 'One value per cube, e.g. 26.5, 24.8, 27.1' : 'One or more values'}><input value={t.results} onChange={set('results')} placeholder="Leave empty until the lab reports" /></Field>
+        <Field label="Laboratory"><input value={t.lab || ''} onChange={set('lab')} maxLength={120} /></Field>
+        <Field label="Lab reference"><input value={t.reference || ''} onChange={set('reference')} maxLength={80} /></Field>
+        <Field label="Certificate (PDF or photo)"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setFile(e.target.files[0] || null)} /></Field>
+      </div>
+      {cube && <p className="muted small">28-day cubes pass when the average reaches the specified strength and no cube is more than 3 N/mm² below it. 7- and 14-day results are indicative (about 65% of the 28-day strength).</p>}
     </Modal>
   );
 }

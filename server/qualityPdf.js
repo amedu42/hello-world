@@ -136,3 +136,50 @@ export function renderSnagListPdf({ project, list, forWho, branding = {} }, stre
   drawFooters(doc, C, [branding.name, project.name, forWho ? `Snag list – ${forWho}` : 'Snag list'], branding);
   doc.end();
 }
+
+export function renderNcrPdf({ project, n, photos = [], admin, branding = {}, labels }, stream) {
+  const C = reportPalette(branding.color);
+  const doc = makeDoc({ title: `${project.name} – ${n.code}`, branding });
+  doc.pipe(stream);
+  const L = doc.page.margins.left;
+  const W = doc.page.width - L - doc.page.margins.right;
+  const band = drawBrandHeader(doc, {
+    C,
+    branding,
+    title: `NON-CONFORMANCE REPORT ${n.code}`,
+    lines: [project.name + (project.code ? `  ·  ${project.code}` : ''), n.title],
+    right: { open: 'OPEN', awaiting_closeout: 'AWAITING CLOSE-OUT', closed: 'CLOSED' }[n.status],
+  });
+  doc.y = band + 18;
+  table(doc, C, [{ label: 'Item', w: 0.28, bold: () => true }, { label: 'Details', w: 0.72 }], [
+    ['Severity', labels.SEVERITY[n.severity]],
+    ['Category', labels.NCR_CATEGORIES[n.category]],
+    ['Location', n.location || '–'],
+    n.activity ? ['Programme task', n.activity.name] : null,
+    ['Raised by', `${[n.raised_by, n.raised_org].filter(Boolean).join(', ')}${n.raised_via === 'portal' ? ' (client’s inspector)' : n.raised_via === 'test' ? ` (from failed test ${n.test?.code || ''})` : ''} on ${fmtDate(n.created_at.slice(0, 10))}`],
+  ].filter(Boolean));
+  const block = (title, body) => {
+    if (!body) return;
+    sectionTitle(doc, C, title);
+    doc.font('Helvetica').fontSize(9.5).fillColor(C.ink).text(body, L, doc.y, { width: W });
+  };
+  block('Requirement (specification / drawing)', n.requirement);
+  block('What was found', n.found);
+  sectionTitle(doc, C, 'Decision and actions');
+  table(doc, C, [{ label: 'Item', w: 0.28, bold: () => true }, { label: 'Details', w: 0.72 }], [
+    ['Decision', n.disposition ? labels.DISPOSITIONS[n.disposition] : 'Not decided yet'],
+    ['Root cause', n.root_cause || '–'],
+    ['Corrective action', n.corrective_action || '–'],
+    ['Preventive action', n.preventive_action || '–'],
+    admin && n.cost_to_fix ? ['Cost to fix (internal)', Math.round(n.cost_to_fix).toLocaleString('en-GB')] : null,
+    ['Close-out', n.status === 'closed' ? `Closed by ${[n.closed_by, n.closed_org].filter(Boolean).join(', ')} on ${fmtDate(n.closed_at.slice(0, 10))}${n.closeout_note ? `: ${n.closeout_note}` : ''}` : n.status === 'awaiting_closeout' ? 'Awaiting the inspector’s close-out' : 'Open'],
+  ].filter(Boolean));
+  if (photos.length) {
+    sectionTitle(doc, C, 'Photos');
+    photoGrid(doc, C, photos);
+  }
+  doc.moveDown(1);
+  signOff(doc, C, 'Contractor (corrective action complete)', n.raised_via === 'portal' ? 'Inspector (close-out accepted)' : 'Site manager (closed out)');
+  drawFooters(doc, C, [branding.name, project.name, n.code], branding);
+  doc.end();
+}

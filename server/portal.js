@@ -18,7 +18,8 @@ import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
 import { notifyCostAlert } from './notifications.js';
 import { riskReport } from './risks.js';
-import { decideHold, loadInspection, loadSnag, notifyHold, sendInspectionPdf, sendQaPhoto, verifySnag } from './quality.js';
+import multer from 'multer';
+import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR_CATEGORIES, notifyHold, qualityReport, sendInspectionPdf, sendNcrPdf, sendQaPhoto, SEVERITY, verifySnag } from './quality.js';
 import { notifyQuality } from './notifications.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
@@ -96,6 +97,7 @@ export const SHARE_OPTIONS = {
   issues: { label: 'Site issues', hint: 'Issues recorded in daily reports in the last 30 days', default: false },
   attendance: { label: 'Attendance', hint: 'Headcount on site over the last 14 days', default: false },
   materials: { label: 'Materials stock', hint: 'Materials on site and low-stock items', default: false },
+  quality: { label: 'Quality', hint: 'Inspections and their results, snag numbers, non-conformance reports and test results. Never costs to fix', default: false },
   risks: { label: 'Risks and safety', hint: 'Open risks with their rating, owner and progress on actions, and safety numbers (days since the last lost-time injury, incidents). No cost exposure, names or injury details', default: false },
   variations: { label: 'Variations', hint: 'Approved and pending variations with amounts, extensions of time and progress. Drafts are never shared', default: false },
 };
@@ -260,12 +262,19 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
         const sn = loadSnag(r.id);
         return { id: sn.id, code: sn.code, title: sn.title, location: sn.location, trade: sn.trade, fixed_by: sn.fixed_by, fixed_note: sn.fixed_note, photos: sn.photos.map((ph) => ({ kind: ph.kind, url: `/api/portal/snags/${sn.id}/photos/${ph.id}` })) };
       }),
+      ncr_categories: NCR_CATEGORIES,
+      ncr_severity: SEVERITY,
+      ncrs: db.prepare('SELECT id FROM ncrs WHERE project_id = ? AND client_user_id IS NOT NULL ORDER BY number DESC LIMIT 30').all(project.id).map((r) => {
+        const n = loadNcr(r.id, { admin: false });
+        return { id: n.id, code: n.code, title: n.title, severity: n.severity, status: n.status, disposition: n.disposition, corrective_action: n.corrective_action, closeout_note: n.closeout_note, raised_by: n.raised_by, pdf: `/api/portal/ncrs/${n.id}/pdf` };
+      }),
       recent: db.prepare("SELECT id FROM inspections WHERE project_id = ? AND hold_decision IS NOT NULL ORDER BY hold_at DESC LIMIT 10").all(project.id).map((r) => {
         const i = loadInspection(r.id);
         return { id: i.id, code: i.code, checklist: i.template_name, location: i.location, decision: i.hold_decision, by: i.hold_by, at: i.hold_at };
       }),
     };
   }
+  if (settings.quality && planOf(project.company_id).features.quality) out.quality = qualityReport(project, asOf) || null;
   if (settings.risks && planOf(project.company_id).features.risks) out.risks = riskReport(project, asOf) || { counts: null, risks: [], safety: null };
   if (costsOn && settings.variations) {
     const vr = reportVariations(project.id, asOf);
@@ -598,6 +607,53 @@ portalRouter.post('/snags/:sid/verify', requireClient, (req, res) => {
   const b = req.body || {};
   const out = verifySnag(sn, b, { by: String(b.by || req.portalClient.name).trim(), org: b.org, method: 'portal' });
   if (out.status === 'open') notifyQuality({ project: p, key: `snag-reopened:${out.id}:${out.reopened}`, title: `${out.code} not accepted`, body: `${req.portalClient.name}: ${out.reopen_note || ''}`.slice(0, 200) });
+  res.json(out);
+});
+
+// NCRs: the inspector raises them (with photos) and accepts the contractor's close-out.
+const ncrPhotos = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `qa-${Date.now()}-${crypto.randomBytes(5).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 10 },
+  fileFilter: (_r, f, cb) => cb(null, /^image\/(jpeg|png|webp)$/.test(f.mimetype)),
+});
+portalRouter.post('/projects/:id/ncrs', requireClient, ncrPhotos.array('photos', 10), (req, res) => {
+  try {
+    const p = inspectorProject(req, req.params.id);
+    const b = req.body || {};
+    const title = String(b.title || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+    const found = String(b.found || '').trim().slice(0, 3000);
+    if (!title || !found) throw new HttpError(400, 'Give the NCR a title and describe what was found.');
+    const n = createNcr(
+      p,
+      { title, found, requirement: String(b.requirement || '').trim().slice(0, 3000) || null, location: String(b.location || '').trim().slice(0, 160) || null, category: NCR_CATEGORIES[b.category] ? b.category : 'workmanship', severity: SEVERITY[b.severity] ? b.severity : 'major' },
+      { by: String(b.by || req.portalClient.name).trim().slice(0, 120), org: String(b.org || '').trim().slice(0, 160) || null, via: 'portal', clientUserId: req.portalClient.id, files: req.files || [] }
+    );
+    res.status(201).json({ id: n.id, code: n.code });
+  } catch (e) {
+    for (const f of req.files || []) fs.rm(f.path, { force: true }, () => {});
+    throw e;
+  }
+});
+function inspectorNcr(req, nid) {
+  const n = loadNcr(Number(nid), { admin: false });
+  if (!n) throw new HttpError(404, 'Not found');
+  return { n, p: inspectorProject(req, n.project_id) };
+}
+portalRouter.get('/ncrs/:nid/pdf', requireClient, (req, res) => {
+  const { n, p } = inspectorNcr(req, req.params.nid);
+  sendNcrPdf(n, p, ownerBranding(p), res, Boolean(req.query.inline));
+});
+portalRouter.post('/ncrs/:nid/closeout', requireClient, (req, res) => {
+  const { n, p } = inspectorNcr(req, req.params.nid);
+  const b = req.body || {};
+  if (b.decision === 'reject') {
+    if (n.status !== 'awaiting_closeout') throw new HttpError(400, 'Nothing to reject.');
+    db.prepare("UPDATE ncrs SET status = 'open', closeout_note = ? WHERE id = ?").run(`Not accepted by ${req.portalClient.name}: ${String(b.note || '').slice(0, 900)}`, n.id);
+    notifyQuality({ project: p, key: `ncr-reject:${n.id}:${Date.now()}`, title: `${n.code} close-out not accepted`, body: String(b.note || '').slice(0, 200) });
+    return res.json(loadNcr(n.id, { admin: false }));
+  }
+  const out = closeNcr(n, { by: String(b.by || req.portalClient.name).trim(), org: b.org, note: b.note, side: 'inspector' });
+  notifyQuality({ project: p, key: `ncr-closed:${n.id}`, title: `${n.code} closed out`, body: `${req.portalClient.name} accepted the close-out of ${n.title}.` });
   res.json(out);
 });
 

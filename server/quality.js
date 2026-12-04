@@ -11,7 +11,7 @@ import { brandingForProject, companyProject, isPlatformAdmin, projectScope } fro
 import { planOf, planWith } from './plans.js';
 import { notifyQuality } from './notifications.js';
 import { appUrl, sendMail, holdPointEmail } from './mail.js';
-import { renderInspectionPdf, renderSnagListPdf } from './qualityPdf.js';
+import { renderInspectionPdf, renderNcrPdf, renderSnagListPdf } from './qualityPdf.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS qa_templates (
@@ -170,6 +170,14 @@ export function loadSnag(id) {
   return { ...s, code: scode(s), photos, inspection: insp ? { id: insp.id, code: icode(insp) } : null, overdue: s.status === 'open' && Boolean(s.due_date) && s.due_date < today() };
 }
 
+const tableCount = (sql, id) => {
+  try {
+    return db.prepare(sql).get(id).n;
+  } catch {
+    return 0; // table created further down on first start
+  }
+};
+
 /** Numbers for the dashboard card and the page header. */
 export function qualitySummary(projectId) {
   const insp = db.prepare("SELECT status FROM inspections WHERE project_id = ? AND status != 'open'").all(projectId);
@@ -190,6 +198,9 @@ export function qualitySummary(projectId) {
     snags_fixed: snags.filter((x) => x.status === 'fixed').length,
     snags_overdue: snags.filter((x) => x.status === 'open' && x.due_date && x.due_date < today()).length,
     by_trade: Object.entries(byTrade).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([trade, n]) => ({ trade, n })),
+    ncrs_open: tableCount("SELECT COUNT(*) n FROM ncrs WHERE project_id = ? AND status != 'closed'", projectId),
+    tests_pending: tableCount("SELECT COUNT(*) n FROM qa_tests WHERE project_id = ? AND outcome = 'pending'", projectId),
+    tests_failed: tableCount("SELECT COUNT(*) n FROM qa_tests WHERE project_id = ? AND outcome IN ('fail','low')", projectId),
   };
 }
 
@@ -226,6 +237,7 @@ qualityRouter.get('/projects/:id/quality', (req, res) => {
     role: isAdmin(req) ? 'admin' : 'member',
     me: req.user.id,
     require_inspection: Boolean(p.qa_require_inspection),
+    currency: p.cost_currency || 'NGN',
     summary: qualitySummary(p.id),
     templates: db.prepare('SELECT id, name, category, items FROM qa_templates WHERE company_id = ? AND archived = 0 ORDER BY category, name').all(p.company_id).map((t) => ({ ...t, items: JSON.parse(t.items) })),
     activities: db.prepare('SELECT id, name, section, progress FROM activities WHERE project_id = ? ORDER BY sort_order, id').all(p.id).map((a) => ({ ...a })),
@@ -636,3 +648,368 @@ setInterval(() => {
     console.warn('Snag reminders failed:', e.message);
   }
 }, 6 * 3600000).unref();
+
+// ================================================================== non-conformance reports (NCRs)
+db.exec(`
+CREATE TABLE IF NOT EXISTS ncrs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  location TEXT,
+  activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL,
+  category TEXT NOT NULL DEFAULT 'workmanship',   -- workmanship | material | design | documentation | other
+  severity TEXT NOT NULL DEFAULT 'major',         -- minor | major | critical
+  requirement TEXT,                               -- what the specification / drawing requires
+  found TEXT NOT NULL,                            -- what was found
+  disposition TEXT,                               -- rework | repair | accept | reject
+  root_cause TEXT, corrective_action TEXT, preventive_action TEXT,
+  cost_to_fix REAL, cost_id INTEGER,              -- admin-only; optionally booked to cost control
+  status TEXT NOT NULL DEFAULT 'open',            -- open | awaiting_closeout | closed
+  raised_by TEXT, raised_org TEXT, raised_via TEXT NOT NULL DEFAULT 'site',   -- site | portal | test
+  user_id INTEGER, client_user_id INTEGER,
+  test_id INTEGER,
+  closed_by TEXT, closed_org TEXT, closed_at TEXT, closeout_note TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(project_id, number)
+);
+CREATE TABLE IF NOT EXISTS qa_tests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,
+  type TEXT NOT NULL DEFAULT 'concrete_cube',     -- concrete_cube | soil | steel | block | other
+  element TEXT NOT NULL,                          -- what was tested, e.g. "Ground floor slab, Block B"
+  sample_date TEXT, test_date TEXT,
+  age_days INTEGER,                               -- cubes: 7 or 28
+  specified REAL, unit TEXT,                      -- e.g. 25 N/mm²
+  results TEXT,                                   -- JSON [numbers]
+  lab TEXT, reference TEXT,
+  certificate TEXT, certificate_name TEXT,
+  outcome TEXT NOT NULL DEFAULT 'pending',        -- pending | pass | low | fail
+  ncr_id INTEGER,
+  recorded_by TEXT, user_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')),
+  UNIQUE(project_id, number)
+);
+`);
+if (!db.prepare('PRAGMA table_info(qa_photos)').all().some((c) => c.name === 'ncr_id')) db.exec('ALTER TABLE qa_photos ADD COLUMN ncr_id INTEGER');
+
+export const NCR_CATEGORIES = { workmanship: 'Workmanship', material: 'Materials', design: 'Design / drawings', documentation: 'Documentation', other: 'Other' };
+export const SEVERITY = { minor: 'Minor', major: 'Major', critical: 'Critical' };
+export const DISPOSITIONS = { rework: 'Rework', repair: 'Repair', accept: 'Accept as is (concession)', reject: 'Reject and replace' };
+export const TEST_TYPES = { concrete_cube: 'Concrete cube test', soil: 'Soil / compaction test', steel: 'Steel tensile test', block: 'Block strength test', other: 'Other test' };
+export const ncode = (n) => `NCR-${String(n.number).padStart(3, '0')}`;
+export const tcode = (t) => `T-${String(t.number).padStart(3, '0')}`;
+
+export function loadNcr(id, { admin = true } = {}) {
+  const n = db.prepare('SELECT * FROM ncrs WHERE id = ?').get(id);
+  if (!n) return null;
+  const photos = db.prepare('SELECT id FROM qa_photos WHERE ncr_id = ? ORDER BY id').all(n.id).map((x) => ({ ...x }));
+  const act = n.activity_id ? db.prepare('SELECT id, name FROM activities WHERE id = ?').get(n.activity_id) : null;
+  const test = n.test_id ? db.prepare('SELECT id, number FROM qa_tests WHERE id = ?').get(n.test_id) : null;
+  const out = { ...n, code: ncode(n), photos, activity: act ? { ...act } : null, test: test ? { id: test.id, code: tcode(test) } : null };
+  if (!admin) {
+    delete out.cost_to_fix;
+    delete out.cost_id;
+  }
+  return out;
+}
+/** Outcome of a test: concrete at 7 days is judged against ~65% of the 28-day strength (indicative only). */
+function testOutcome(t, results) {
+  if (!results.length || t.specified == null) return 'pending';
+  const avg = results.reduce((s, v) => s + v, 0) / results.length;
+  if (t.type === 'concrete_cube' && t.age_days && t.age_days < 28) return avg >= t.specified * 0.65 ? 'pass' : 'low';
+  if (t.type === 'concrete_cube') {
+    // Mean at least the specified strength and no single cube more than 3 N/mm² below it.
+    return avg >= t.specified && Math.min(...results) >= t.specified - 3 ? 'pass' : 'fail';
+  }
+  return avg >= t.specified ? 'pass' : 'fail';
+}
+export function loadTest(id) {
+  const t = db.prepare('SELECT * FROM qa_tests WHERE id = ?').get(id);
+  if (!t) return null;
+  const results = JSON.parse(t.results || '[]');
+  const avg = results.length ? Math.round((results.reduce((s, v) => s + v, 0) / results.length) * 10) / 10 : null;
+  const due = t.type === 'concrete_cube' && t.sample_date && t.age_days ? new Date(Date.parse(t.sample_date) + t.age_days * 86400000).toISOString().slice(0, 10) : null;
+  const ncr = t.ncr_id ? db.prepare('SELECT id, number FROM ncrs WHERE id = ?').get(t.ncr_id) : null;
+  return { ...t, code: tcode(t), results, average: avg, due_date: due, overdue: t.outcome === 'pending' && due && due < today(), ncr: ncr ? { id: ncr.id, code: ncode(ncr) } : null };
+}
+
+function ncrFor(req, nid) {
+  const row = db.prepare(`SELECT n.id, n.project_id FROM ncrs n JOIN projects p ON p.id = n.project_id WHERE n.id = ? AND ${projectScope(req).sql}`).get(nid, ...projectScope(req).params);
+  if (!row) throw new HttpError(404, 'NCR not found');
+  return { n: loadNcr(row.id, { admin: isAdmin(req) }), p: qaProject(req, row.project_id) };
+}
+function testFor(req, tid) {
+  const row = db.prepare(`SELECT t.id, t.project_id FROM qa_tests t JOIN projects p ON p.id = t.project_id WHERE t.id = ? AND ${projectScope(req).sql}`).get(tid, ...projectScope(req).params);
+  if (!row) throw new HttpError(404, 'Test not found');
+  return { t: loadTest(row.id), p: qaProject(req, row.project_id) };
+}
+
+function readNcr(b, cur = {}) {
+  const d = (k) => (b[k] === undefined ? cur[k] : b[k]);
+  const title = line1(d('title'), 160);
+  if (!title) throw new HttpError(400, 'Give the NCR a short title.');
+  const found = text(d('found'), 3000);
+  if (!found) throw new HttpError(400, 'Describe what was found.');
+  return {
+    title, found, requirement: text(d('requirement'), 3000), location: line1(d('location'), 160),
+    category: NCR_CATEGORIES[d('category')] ? d('category') : 'workmanship', severity: SEVERITY[d('severity')] ? d('severity') : 'major',
+  };
+}
+
+/** Raise an NCR (site team, the client's inspector, or a failed test). Admins are told. */
+export function createNcr(p, f, { by, org, via, userId = null, clientUserId = null, testId = null, activityId = null, files = [] }) {
+  const id = tx(() => {
+    const nid = db
+      .prepare('INSERT INTO ncrs (project_id, number, title, location, activity_id, category, severity, requirement, found, raised_by, raised_org, raised_via, user_id, client_user_id, test_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(p.id, nextNumber('ncrs', p.id), f.title, f.location, activityId, f.category, f.severity, f.requirement, f.found, by, org || null, via, userId, clientUserId, testId).lastInsertRowid;
+    for (const file of files) db.prepare('INSERT INTO qa_photos (ncr_id, filename) VALUES (?,?)').run(nid, file.filename);
+    return Number(nid);
+  });
+  const n = loadNcr(id);
+  notifyQuality({ project: p, key: `ncr:${id}`, title: `${n.code} raised – ${SEVERITY[n.severity]}`, body: `${p.name}: ${n.title}${n.location ? ` (${n.location})` : ''}, raised by ${by}${org ? `, ${org}` : ''}.` });
+  return n;
+}
+
+qualityRouter.post(
+  '/projects/:id/ncrs',
+  upload.array('photos', 10),
+  wrap(async (req, res) => {
+    try {
+      const p = qaProject(req, req.params.id);
+      const f = readNcr(req.body || {});
+      const act = req.body?.activity_id ? db.prepare('SELECT id FROM activities WHERE id = ? AND project_id = ?').get(req.body.activity_id, p.id) : null;
+      res.status(201).json(createNcr(p, f, { by: req.user.name, via: 'site', userId: req.user.id, activityId: act?.id || null, files: req.files || [] }));
+    } catch (e) {
+      drop(req.files);
+      throw e;
+    }
+  })
+);
+qualityRouter.get('/ncrs/:nid', (req, res) => res.json(ncrFor(req, req.params.nid).n));
+
+// Details (whoever raised it, or admins); disposition, causes, actions and cost (admins).
+qualityRouter.put('/ncrs/:nid', (req, res) => {
+  const { n, p } = ncrFor(req, req.params.nid);
+  const admin = isAdmin(req);
+  if (n.status === 'closed') throw new HttpError(400, 'Reopen the NCR to change it.');
+  if (!admin && n.user_id !== req.user.id) throw new HttpError(403, 'Only whoever raised it or an admin can change this NCR.');
+  const b = req.body || {};
+  const f = n.raised_via === 'site' ? readNcr(b, n) : { ...n }; // NCRs from the inspector or a test keep their wording
+  db.prepare('UPDATE ncrs SET title=?, found=?, requirement=?, location=?, category=?, severity=? WHERE id=?').run(f.title, f.found, f.requirement, f.location, f.category, f.severity, n.id);
+  if (admin) {
+    const disposition = b.disposition === undefined ? n.disposition : DISPOSITIONS[b.disposition] ? b.disposition : null;
+    const cost = b.cost_to_fix === undefined ? n.cost_to_fix : b.cost_to_fix === '' || b.cost_to_fix == null ? null : Math.max(0, Number(String(b.cost_to_fix).replace(/[,\s₦$]/g, '')) || 0);
+    db.prepare('UPDATE ncrs SET disposition = ?, root_cause = ?, corrective_action = ?, preventive_action = ?, cost_to_fix = ? WHERE id = ?').run(
+      disposition, b.root_cause === undefined ? n.root_cause : text(b.root_cause, 2000), b.corrective_action === undefined ? n.corrective_action : text(b.corrective_action, 2000),
+      b.preventive_action === undefined ? n.preventive_action : text(b.preventive_action, 2000), cost, n.id
+    );
+  }
+  res.json(loadNcr(n.id, { admin }));
+});
+
+qualityRouter.post('/ncrs/:nid/photos', upload.array('photos', 10), wrap(async (req, res) => {
+  try {
+    const { n } = ncrFor(req, req.params.nid);
+    if (!req.files?.length) throw new HttpError(400, 'Choose photos (JPEG or PNG).');
+    for (const f of req.files) db.prepare('INSERT INTO qa_photos (ncr_id, filename) VALUES (?,?)').run(n.id, f.filename);
+    res.json(loadNcr(n.id, { admin: isAdmin(req) }));
+  } catch (e) {
+    drop(req.files);
+    throw e;
+  }
+}));
+qualityRouter.get('/ncrs/:nid/photos/:pid', (req, res) => {
+  const { n } = ncrFor(req, req.params.nid);
+  sendQaPhoto(req.params.pid, res, { sql: 'ncr_id = ?', params: [n.id] });
+});
+
+// Book the cost to fix in Cost control (as a cost on a budget line), once.
+qualityRouter.post('/ncrs/:nid/book-cost', (req, res) => {
+  const { n, p } = ncrFor(req, req.params.nid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can book costs.');
+  if (!planOf(p.company_id).features.costs) throw new HttpError(402, 'Cost control is not on your plan.');
+  if (!n.cost_to_fix) throw new HttpError(400, 'Enter the cost to fix first.');
+  if (n.cost_id && db.prepare('SELECT 1 FROM costs WHERE id = ?').get(n.cost_id)) throw new HttpError(409, 'This cost has already been booked.');
+  const line = req.body?.line_id ? db.prepare('SELECT id FROM cost_lines WHERE id = ? AND project_id = ?').get(req.body.line_id, p.id) : null;
+  const cid = db.prepare('INSERT INTO costs (project_id, line_id, date, category, description, amount, recorded_by, user_id) VALUES (?,?,?,?,?,?,?,?)').run(
+    p.id, line?.id || null, today(), 'other', `${n.code} rectification: ${n.title}`.slice(0, 200), n.cost_to_fix, req.user.name, req.user.id
+  ).lastInsertRowid;
+  db.prepare('UPDATE ncrs SET cost_id = ? WHERE id = ?').run(cid, n.id);
+  res.json(loadNcr(n.id));
+});
+
+/** Close an NCR. Raised by the inspector → the site's close-out waits for the inspector to accept it. */
+export function closeNcr(n, { by, org, note, side }) {
+  if (n.status === 'closed') throw new HttpError(400, 'Already closed.');
+  if (side === 'site') {
+    if (!n.disposition || !n.corrective_action) throw new HttpError(400, 'Record the decision and the corrective action before closing the NCR.');
+    if (n.raised_via === 'portal') {
+      db.prepare("UPDATE ncrs SET status = 'awaiting_closeout', closeout_note = ? WHERE id = ?").run(text(note, 1000), n.id);
+      return loadNcr(n.id);
+    }
+  } else if (n.status !== 'awaiting_closeout') throw new HttpError(400, 'The contractor hasn’t asked to close this NCR yet.');
+  db.prepare("UPDATE ncrs SET status = 'closed', closed_by = ?, closed_org = ?, closed_at = datetime('now'), closeout_note = COALESCE(?, closeout_note) WHERE id = ?").run(line1(by, 120), line1(org, 160), text(note, 1000), n.id);
+  return loadNcr(n.id);
+}
+qualityRouter.post('/ncrs/:nid/close', (req, res) => {
+  const { n } = ncrFor(req, req.params.nid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close NCRs.');
+  res.json(closeNcr(loadNcr(n.id), { by: req.user.name, note: req.body?.note, side: 'site' }));
+});
+qualityRouter.post('/ncrs/:nid/reopen', (req, res) => {
+  const { n } = ncrFor(req, req.params.nid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen NCRs.');
+  db.prepare("UPDATE ncrs SET status = 'open', closed_by = NULL, closed_org = NULL, closed_at = NULL WHERE id = ?").run(n.id);
+  res.json(loadNcr(n.id));
+});
+qualityRouter.delete('/ncrs/:nid', (req, res) => {
+  const { n } = ncrFor(req, req.params.nid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete NCRs.');
+  if (n.raised_via === 'portal') throw new HttpError(403, 'NCRs raised by the client’s inspector can’t be deleted; close them out instead.');
+  const files = db.prepare('SELECT filename FROM qa_photos WHERE ncr_id = ?').all(n.id);
+  db.prepare('DELETE FROM qa_photos WHERE ncr_id = ?').run(n.id);
+  db.prepare('UPDATE qa_tests SET ncr_id = NULL WHERE ncr_id = ?').run(n.id);
+  db.prepare('DELETE FROM ncrs WHERE id = ?').run(n.id);
+  for (const f of files) fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {});
+  res.json({ ok: true });
+});
+export function sendNcrPdf(n, p, branding, res, inline, { admin = false } = {}) {
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${String(p.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_${ncode(n)}.pdf"`);
+  const photos = n.photos.map((ph) => path.join(UPLOAD_DIR, db.prepare('SELECT filename FROM qa_photos WHERE id = ?').get(ph.id).filename));
+  renderNcrPdf({ project: p, n, photos, admin, branding, labels: { NCR_CATEGORIES, SEVERITY, DISPOSITIONS } }, res);
+}
+qualityRouter.get('/ncrs/:nid/pdf', (req, res) => {
+  const { n, p } = ncrFor(req, req.params.nid);
+  sendNcrPdf(n, p, brandingForProject(p), res, Boolean(req.query.inline), { admin: isAdmin(req) });
+});
+
+// ================================================================== test results
+const certUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (_r, f, cb) => cb(null, `qat-${Date.now()}-${crypto.randomBytes(5).toString('hex')}${path.extname(f.originalname).toLowerCase()}`) }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (_r, f, cb) => cb(null, /^(image\/(jpeg|png)|application\/pdf)$/.test(f.mimetype)),
+});
+
+function readTest(b, cur = {}) {
+  const d = (k) => (b[k] === undefined ? cur[k] : b[k]);
+  const element = line1(d('element'), 200);
+  if (!element) throw new HttpError(400, 'Say what was tested (e.g. Ground floor slab, Block B).');
+  const type = TEST_TYPES[d('type')] ? d('type') : 'other';
+  const num = (v) => (v === '' || v == null ? null : Number(String(v).replace(/,/g, '')));
+  const specified = num(d('specified'));
+  if (specified != null && !(specified > 0)) throw new HttpError(400, 'Enter the specified value as a number.');
+  let results = b.results === undefined ? cur.results || [] : typeof b.results === 'string' ? b.results.split(/[,\s;]+/) : b.results;
+  results = (results || []).map(num).filter((v) => v != null);
+  if (results.some((v) => !Number.isFinite(v) || v < 0)) throw new HttpError(400, 'Results must be numbers.');
+  const dates = ['sample_date', 'test_date'].map((k) => d(k) || null);
+  if (dates.some((x) => x && !isDate(x))) throw new HttpError(400, 'Enter valid dates.');
+  const age = d('age_days') === '' || d('age_days') == null ? null : Math.round(Number(d('age_days')));
+  return {
+    type, element, specified, unit: line1(d('unit'), 20) || (type === 'concrete_cube' ? 'N/mm²' : null), results: results.slice(0, 20), sample_date: dates[0], test_date: dates[1],
+    age_days: type === 'concrete_cube' ? age || 28 : age, lab: line1(d('lab'), 120), reference: line1(d('reference'), 80),
+  };
+}
+
+/** Save results; a fail opens an NCR automatically (once). */
+function applyTest(p, t, req) {
+  const outcome = testOutcome(t, t.results);
+  db.prepare('UPDATE qa_tests SET outcome = ? WHERE id = ?').run(outcome, t.id);
+  const cur = loadTest(t.id);
+  if (outcome === 'fail' && !cur.ncr_id) {
+    const n = createNcr(
+      p,
+      {
+        title: `Failed ${TEST_TYPES[cur.type].toLowerCase()}: ${cur.element}`.slice(0, 160), location: cur.element, category: 'material', severity: 'critical',
+        requirement: cur.specified != null ? `${cur.specified} ${cur.unit || ''} specified${cur.age_days ? ` at ${cur.age_days} days` : ''}` : null,
+        found: `${tcode(cur)}: results ${cur.results.join(', ')} ${cur.unit || ''} (average ${cur.average}).${cur.lab ? ` Lab: ${cur.lab}.` : ''}`,
+      },
+      { by: req.user.name, via: 'test', userId: req.user.id, testId: cur.id }
+    );
+    db.prepare('UPDATE qa_tests SET ncr_id = ? WHERE id = ?').run(n.id, cur.id);
+  }
+  return loadTest(t.id);
+}
+
+qualityRouter.post('/projects/:id/tests', certUpload.single('certificate'), wrap(async (req, res) => {
+  try {
+    const p = qaProject(req, req.params.id);
+    const f = readTest(req.body || {});
+    const id = db
+      .prepare('INSERT INTO qa_tests (project_id, number, type, element, sample_date, test_date, age_days, specified, unit, results, lab, reference, certificate, certificate_name, recorded_by, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(p.id, nextNumber('qa_tests', p.id), f.type, f.element, f.sample_date, f.test_date, f.age_days, f.specified, f.unit, JSON.stringify(f.results), f.lab, f.reference, req.file?.filename || null, req.file ? line1(req.file.originalname, 160) : null, req.user.name, req.user.id).lastInsertRowid;
+    res.status(201).json(applyTest(p, loadTest(Number(id)), req));
+  } catch (e) {
+    if (req.file) fs.rm(req.file.path, { force: true }, () => {});
+    throw e;
+  }
+}));
+qualityRouter.get('/tests/:tid', (req, res) => res.json(testFor(req, req.params.tid).t));
+qualityRouter.put('/tests/:tid', certUpload.single('certificate'), wrap(async (req, res) => {
+  try {
+    const { t, p } = testFor(req, req.params.tid);
+    const f = readTest(req.body || {}, t);
+    db.prepare('UPDATE qa_tests SET type=?, element=?, sample_date=?, test_date=?, age_days=?, specified=?, unit=?, results=?, lab=?, reference=? WHERE id=?').run(
+      f.type, f.element, f.sample_date, f.test_date, f.age_days, f.specified, f.unit, JSON.stringify(f.results), f.lab, f.reference, t.id
+    );
+    if (req.file) {
+      if (t.certificate) fs.rm(path.join(UPLOAD_DIR, t.certificate), { force: true }, () => {});
+      db.prepare('UPDATE qa_tests SET certificate = ?, certificate_name = ? WHERE id = ?').run(req.file.filename, line1(req.file.originalname, 160), t.id);
+    }
+    res.json(applyTest(p, loadTest(t.id), req));
+  } catch (e) {
+    if (req.file) fs.rm(req.file.path, { force: true }, () => {});
+    throw e;
+  }
+}));
+qualityRouter.get('/tests/:tid/certificate', (req, res) => {
+  const { t } = testFor(req, req.params.tid);
+  if (!t.certificate) throw new HttpError(404, 'No certificate attached');
+  res.set('Content-Disposition', `inline; filename="${String(t.certificate_name || 'certificate').replace(/"/g, '')}"`);
+  res.sendFile(path.join(UPLOAD_DIR, t.certificate));
+});
+qualityRouter.delete('/tests/:tid', (req, res) => {
+  const { t } = testFor(req, req.params.tid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete test results.');
+  db.prepare('DELETE FROM qa_tests WHERE id = ?').run(t.id);
+  if (t.certificate) fs.rm(path.join(UPLOAD_DIR, t.certificate), { force: true }, () => {});
+  res.json({ ok: true });
+});
+
+// ------------------------------------------------------------------ lists for the Quality page
+qualityRouter.get('/projects/:id/quality/records', (req, res) => {
+  const p = qaProject(req, req.params.id);
+  const admin = isAdmin(req);
+  res.json({
+    ncrs: db.prepare("SELECT id FROM ncrs WHERE project_id = ? ORDER BY (status = 'closed'), CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 ELSE 2 END, number DESC").all(p.id).map((r) => loadNcr(r.id, { admin })),
+    tests: db.prepare("SELECT id FROM qa_tests WHERE project_id = ? ORDER BY (outcome = 'pending') DESC, COALESCE(test_date, sample_date) DESC, number DESC").all(p.id).map((r) => loadTest(r.id)),
+    labels: { categories: NCR_CATEGORIES, severity: SEVERITY, dispositions: DISPOSITIONS, test_types: TEST_TYPES },
+    cost_lines: admin && planOf(p.company_id).features.costs ? db.prepare('SELECT id, name FROM cost_lines WHERE project_id = ? ORDER BY sort_order, id').all(p.id).map((l) => ({ ...l })) : [],
+  });
+});
+
+// ================================================================== client-facing summary (reports and the portal)
+/** Quality numbers and records without costs; `from` limits the period counts. */
+export function qualityReport(project, asOf = today(), from = null) {
+  const inPeriod = (col) => (from ? `AND substr(${col}, 1, 10) BETWEEN ? AND ?` : `AND substr(${col}, 1, 10) <= ?`);
+  const args = from ? [project.id, from, asOf] : [project.id, asOf];
+  const insp = db.prepare(`SELECT id FROM inspections WHERE project_id = ? AND status != 'open' ${inPeriod('inspected_at')} ORDER BY inspected_at DESC`).all(...args).map((r) => loadInspection(r.id));
+  const ncrs = db.prepare(`SELECT id FROM ncrs WHERE project_id = ? ${inPeriod('created_at')} ORDER BY number DESC`).all(...args).map((r) => loadNcr(r.id, { admin: false }));
+  const openNcrs = db.prepare("SELECT COUNT(*) n FROM ncrs WHERE project_id = ? AND status != 'closed'").get(project.id).n;
+  const tests = db.prepare(`SELECT id FROM qa_tests WHERE project_id = ? AND outcome != 'pending' ${inPeriod('COALESCE(test_date, created_at)')} ORDER BY test_date DESC`).all(...args).map((r) => loadTest(r.id));
+  const sum = qualitySummary(project.id);
+  if (!insp.length && !ncrs.length && !tests.length && !sum.snags_open && !openNcrs) return null;
+  return {
+    period: Boolean(from),
+    first_time_pass: sum.first_time_pass,
+    inspections: { total: insp.length, passed: insp.filter((i) => i.status === 'passed').length, failed: insp.filter((i) => i.status === 'failed').length, awaiting: insp.filter((i) => i.status === 'awaiting_approval').length },
+    snags: { open: sum.snags_open, fixed: sum.snags_fixed, overdue: sum.snags_overdue },
+    ncrs: { raised: ncrs.length, open: openNcrs },
+    tests: { total: tests.length, passed: tests.filter((t) => t.outcome === 'pass').length, failed: tests.filter((t) => t.outcome === 'fail').length },
+    inspection_list: insp.slice(0, 12).map((i) => ({ code: i.code, checklist: i.template_name, location: i.location, status: i.status, date: i.inspected_at?.slice(0, 10) })),
+    ncr_list: ncrs.slice(0, 12).map((n) => ({ code: n.code, title: n.title, severity: SEVERITY[n.severity], disposition: n.disposition ? DISPOSITIONS[n.disposition] : null, status: n.status })),
+    test_list: tests.slice(0, 12).map((t) => ({ code: t.code, type: TEST_TYPES[t.type], element: t.element, specified: t.specified, unit: t.unit, average: t.average, age_days: t.age_days, outcome: t.outcome })),
+  };
+}
