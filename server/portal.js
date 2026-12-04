@@ -21,6 +21,8 @@ import { riskReport } from './risks.js';
 import multer from 'multer';
 import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR_CATEGORIES, notifyHold, qualityReport, sendInspectionPdf, sendNcrPdf, sendQaPhoto, SEVERITY, verifySnag } from './quality.js';
 import { notifyQuality } from './notifications.js';
+import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUpload, sendFile, sendRfiFile } from './comms.js';
+import { notifyComms } from './notifications.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -486,7 +488,45 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
   const p = clientProject(req, req.params.id);
   db.prepare("UPDATE project_clients SET last_viewed_at = datetime('now') WHERE id = ?").run(p.pc_id);
   const company = { name: p.company_name, primary_color: p.primary_color, logo_filename: p.logo_filename };
-  res.json({ ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'inspector' }), role: p.pc_role });
+  res.json({
+    ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'inspector' }),
+    ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier', 'inspector'].includes(p.pc_role) }),
+    role: p.pc_role,
+  });
+});
+
+// ---------- communication: consultants (and certifiers, inspectors) answer RFIs; documents issued or shared
+const isConsultant = (p) => ['consultant', 'certifier', 'inspector'].includes(p.pc_role);
+function consultantRfi(req, rid) {
+  const r = loadRfi(Number(rid));
+  if (!r || r.status === 'draft') throw new HttpError(404, 'Not found');
+  const p = clientProject(req, r.project_id);
+  if (!isConsultant(p) || !planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
+  return { r, p };
+}
+portalRouter.get('/rfis/:rid/files/:fid', requireClient, (req, res) => {
+  const { r } = consultantRfi(req, req.params.rid);
+  sendRfiFile(r.id, req.params.fid, res);
+});
+portalRouter.post('/rfis/:rid/answer', requireClient, rfiUpload.array('files', 10), (req, res) => {
+  try {
+    const { r, p } = consultantRfi(req, req.params.rid);
+    const b = req.body || {};
+    const out = answerRfi(r, b, { by: String(b.by || req.portalClient.name).trim().slice(0, 120), org: b.org, method: 'portal' }, req.files || []);
+    notifyComms({ project: p, userId: r.user_id, key: `rfi-answered:${r.id}:${out.answered_at}`, title: `${r.code} answered`, body: `${out.answered_by}: ${out.answer}`.slice(0, 200), url: `/projects/${p.id}/communication?rfi=${r.id}` });
+    res.json({ ok: true, code: out.code });
+  } catch (e) {
+    dropFiles(req.files);
+    throw e;
+  }
+});
+portalRouter.get('/revisions/:rid/file', requireClient, (req, res) => {
+  const rv0 = db.prepare('SELECT d.project_id FROM document_revisions rv JOIN documents d ON d.id = rv.document_id WHERE rv.id = ?').get(req.params.rid);
+  if (!rv0) throw new HttpError(404, 'Not found');
+  const p = clientProject(req, rv0.project_id);
+  const rv = planOf(p.company_id).features.comms && portalRevision(p.id, Number(req.params.rid), req.portalClient.id, isConsultant(p));
+  if (!rv) throw new HttpError(404, 'Not found');
+  sendFile(res, rv);
 });
 
 portalRouter.get('/projects/:id/logo', requireClient, (req, res) => {
@@ -762,7 +802,7 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (['certifier', 'inspector'].includes(req.body?.role) ? req.body.role : 'client'));
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (['certifier', 'inspector', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'));
     let emailed = false;
     try {
       emailed = await sendInvite(req, client, p, ownerOf(p));
@@ -792,7 +832,7 @@ portalAdminRouter.post(
 portalAdminRouter.put('/projects/:id/clients/:cid', (req, res) => {
   const p = staffProject(req);
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
-  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((['certifier', 'inspector'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
+  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((['certifier', 'inspector', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
   res.json(adminView(req, p));
 });
 
@@ -823,5 +863,5 @@ portalAdminRouter.get('/projects/:id/logo', (req, res) => {
 portalAdminRouter.get('/projects/:id/portal-preview', (req, res) => {
   const p = staffProject(req);
   requirePortal(p);
-  res.json(buildPortalView(p, ownerOf(p), portalSettings(p), 'staff'));
+  res.json({ ...buildPortalView(p, ownerOf(p), portalSettings(p), 'staff'), ...portalCommsView(p, { mode: 'staff' }) });
 });

@@ -345,3 +345,40 @@ Review the checklist and photos and approve or reject it in the client portal: $
   <p style="margin:22px 0">${button(link, 'Review the inspection')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `Hold point for approval: ${code} ${checklist} – ${project}`, text, html };
 }
+
+export function rfiSentEmail({ name, company, project, code, subject, needed, link }) {
+  const by = needed ? new Date(needed + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : null;
+  const text = `Hi ${name},
+
+${company} has a request for information on ${project}: ${code} ${subject}.${by ? `\nAn answer is needed by ${by}.` : ''}
+
+Read the question and answer it in the client portal: ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(company)}</b> has a request for information on <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(code)}</b> ${esc(subject)}${by ? `<br><span style="color:#687384">Answer needed by ${esc(by)}</span>` : ''}</div>
+  <p>Read the question, the drawings it refers to and any attachments, then answer it (with sketches if you need to) in the client portal.</p>
+  <p style="margin:22px 0">${button(link, 'Answer the RFI')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${code} ${subject} – ${project}`, text, html };
+}
+
+export function transmittalEmail({ name, company, project, code, subject, note, items, link, days, sender }) {
+  const list = items.map((i) => `${i.doc_number} rev ${i.rev}: ${i.title}`);
+  const text = `Hi ${name},
+
+${sender} at ${company} has issued ${items.length} document${items.length === 1 ? '' : 's'} to you for ${project} (${code}: ${subject}).
+${note ? `\n${note}\n` : ''}
+${list.map((l) => `- ${l}`).join('\n')}
+
+Open and download them here (no login needed, the link is for you only and works for ${days} days): ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(sender)}</b> at <b>${esc(company)}</b> has issued documents to you for <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(code)}: ${esc(subject)}</b>${note ? `<p style="margin:8px 0 0;white-space:pre-line">${esc(note)}</p>` : ''}
+  <ul style="margin:10px 0 0;padding-left:18px">${list.slice(0, 30).map((l) => `<li>${esc(l)}</li>`).join('')}${list.length > 30 ? `<li>and ${list.length - 30} more</li>` : ''}</ul></div>
+  <p style="margin:22px 0">${button(link, 'Open the documents')}</p>
+  <p style="color:#687384;font-size:13px">No login needed. The link is for you only and works for ${days} days.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${code} ${subject} – ${project}`, text, html };
+}
