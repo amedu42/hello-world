@@ -204,10 +204,10 @@ export function qualitySummary(projectId) {
   };
 }
 
-/** The client's inspectors on a project (client portal users with the inspector role). */
+/** The client's consultants on a project (client portal users with the consultant role), who approve hold points. */
 export function inspectorsOf(projectId) {
   try {
-    return db.prepare("SELECT cu.* FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND pc.role = 'inspector'").all(projectId).map((c) => ({ ...c }));
+    return db.prepare("SELECT cu.* FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND pc.role = 'consultant'").all(projectId).map((c) => ({ ...c }));
   } catch {
     return [];
   }
@@ -429,7 +429,7 @@ qualityRouter.post(
   })
 );
 
-/** The inspector's decision on a hold point (portal), or the site recording it. */
+/** The consultant's decision on a hold point (portal), or the site recording it. */
 export function decideHold(i, b, { by, org }) {
   if (i.status !== 'awaiting_approval') throw new HttpError(400, 'This inspection is not waiting for approval.');
   const approve = b.decision !== 'reject';
@@ -584,7 +584,7 @@ qualityRouter.post('/snags/:sid/fixed', (req, res) => {
   res.json(loadSnag(s.id));
 });
 
-/** Verify (close) or reject a fix: site admins in the app, or the inspector in the portal. */
+/** Verify (close) or reject a fix: site admins in the app, or the consultant in the portal. */
 export function verifySnag(s, b, { by, org, method }) {
   if (s.status !== 'fixed') throw new HttpError(400, 'Only snags marked fixed can be verified.');
   if (b.decision === 'reopen') {
@@ -598,7 +598,7 @@ export function verifySnag(s, b, { by, org, method }) {
 }
 qualityRouter.post('/snags/:sid/verify', (req, res) => {
   const { s } = snagFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins (or the client’s inspector) can verify snags.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins (or the client’s consultant) can verify snags.');
   res.json(verifySnag(s, req.body || {}, { by: req.user.name, org: null, method: 'site' }));
 });
 qualityRouter.post('/snags/:sid/reopen', (req, res) => {
@@ -758,7 +758,7 @@ function readNcr(b, cur = {}) {
   };
 }
 
-/** Raise an NCR (site team, the client's inspector, or a failed test). Admins are told. */
+/** Raise an NCR (site team, the client's consultant, or a failed test). Admins are told. */
 export function createNcr(p, f, { by, org, via, userId = null, clientUserId = null, testId = null, activityId = null, files = [] }) {
   const id = tx(() => {
     const nid = db
@@ -796,7 +796,7 @@ qualityRouter.put('/ncrs/:nid', (req, res) => {
   if (n.status === 'closed') throw new HttpError(400, 'Reopen the NCR to change it.');
   if (!admin && n.user_id !== req.user.id) throw new HttpError(403, 'Only whoever raised it or an admin can change this NCR.');
   const b = req.body || {};
-  const f = n.raised_via === 'site' ? readNcr(b, n) : { ...n }; // NCRs from the inspector or a test keep their wording
+  const f = n.raised_via === 'site' ? readNcr(b, n) : { ...n }; // NCRs from the consultant or a test keep their wording
   db.prepare('UPDATE ncrs SET title=?, found=?, requirement=?, location=?, category=?, severity=? WHERE id=?').run(f.title, f.found, f.requirement, f.location, f.category, f.severity, n.id);
   if (admin) {
     const disposition = b.disposition === undefined ? n.disposition : DISPOSITIONS[b.disposition] ? b.disposition : null;
@@ -840,7 +840,7 @@ qualityRouter.post('/ncrs/:nid/book-cost', (req, res) => {
   res.json(loadNcr(n.id));
 });
 
-/** Close an NCR. Raised by the inspector → the site's close-out waits for the inspector to accept it. */
+/** Close an NCR. Raised by the consultant → the site's close-out waits for the consultant to accept it. */
 export function closeNcr(n, { by, org, note, side }) {
   if (n.status === 'closed') throw new HttpError(400, 'Already closed.');
   if (side === 'site') {
@@ -867,7 +867,7 @@ qualityRouter.post('/ncrs/:nid/reopen', (req, res) => {
 qualityRouter.delete('/ncrs/:nid', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
   if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete NCRs.');
-  if (n.raised_via === 'portal') throw new HttpError(403, 'NCRs raised by the client’s inspector can’t be deleted; close them out instead.');
+  if (n.raised_via === 'portal') throw new HttpError(403, 'NCRs raised by the client’s consultant can’t be deleted; close them out instead.');
   const files = db.prepare('SELECT filename FROM qa_photos WHERE ncr_id = ?').all(n.id);
   db.prepare('DELETE FROM qa_photos WHERE ncr_id = ?').run(n.id);
   db.prepare('UPDATE qa_tests SET ncr_id = NULL WHERE ncr_id = ?').run(n.id);

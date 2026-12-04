@@ -1,5 +1,5 @@
 // Quality (Business plan): inspections from checklists (pass / fail / N/A, hold points approved by the client's
-// inspector), snag lists (open → fixed → verified) and checklist templates.
+// consultant), snag lists (open → fixed → verified) and checklist templates.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
@@ -75,7 +75,7 @@ export default function QualityPage() {
 
       <div className="kpi-row">
         <div className="stat"><div className="stat-label">First-time pass rate</div><div className={`stat-value ${s.first_time_pass != null && s.first_time_pass < 80 ? 'bad' : 'good'}`}>{s.first_time_pass == null ? '–' : `${s.first_time_pass}%`}</div><div className="stat-sub">{s.inspections_done} inspections signed off</div></div>
-        <div className="stat"><div className="stat-label">Awaiting approval</div><div className="stat-value">{s.awaiting_approval}</div><div className="stat-sub">hold points with the inspector</div></div>
+        <div className="stat"><div className="stat-label">Awaiting approval</div><div className="stat-value">{s.awaiting_approval}</div><div className="stat-sub">hold points with the consultant</div></div>
         <div className="stat"><div className="stat-label">Open snags</div><div className={`stat-value ${s.snags_open ? 'bad' : ''}`}>{s.snags_open}</div><div className="stat-sub">{s.snags_fixed} fixed, to verify</div></div>
         <div className="stat"><div className="stat-label">Overdue</div><div className={`stat-value ${s.snags_overdue + s.overdue_inspections ? 'bad' : ''}`}>{s.snags_overdue + s.overdue_inspections}</div><div className="stat-sub">{s.snags_overdue} snags · {s.overdue_inspections} inspections</div></div>
       </div>
@@ -125,7 +125,7 @@ function Inspections({ data, onOpen, onSettings }) {
           <span><b>Tasks need a passed inspection before they're 100% complete</b><br /><span className="muted">Applies to programme tasks that have an inspection. Daily reports can't mark them complete until it has passed.</span></span>
         </label>
       )}
-      {!data.inspectors.length && <p className="muted small">Hold points are approved by the client's consultant. Invite them on the <Link to={`/projects/${data.project.id}/clients`}>Client portal</Link> page with the <b>Inspector</b> role.</p>}
+      {!data.inspectors.length && <p className="muted small">Hold points are approved by the client's consultant. Invite them on the <Link to={`/projects/${data.project.id}/clients`}>Client portal</Link> page with the <b>Consultant</b> role.</p>}
     </section>
   );
 }
@@ -202,7 +202,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
       {i.status === 'awaiting_approval' && admin && <button className="btn ghost" onClick={() => setHold({ decision: 'approve', by: '', org: '', note: '' })}>Record approval</button>}
       {open && <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Progress saved.')}>Save</button>}
       {open && (
-        <button className="btn primary" disabled={busy || todo > 0} title={todo ? `${todo} items left` : ''} onClick={() => confirm(`Sign off ${i.code}? ${i.items.some((x) => x.result === 'fail') ? 'Failed items will become snags.' : i.has_hold ? 'The hold point goes to the inspector for approval.' : ''}`) && run(async () => { await save(); const out = await api.post(`/api/inspections/${i.id}/submit`); return out; }, 'Inspection signed off.')}>
+        <button className="btn primary" disabled={busy || todo > 0} title={todo ? `${todo} items left` : ''} onClick={() => confirm(`Sign off ${i.code}? ${i.items.some((x) => x.result === 'fail') ? 'Failed items will become snags.' : i.has_hold ? 'The hold point goes to the client’s consultant for approval.' : ''}`) && run(async () => { await save(); const out = await api.post(`/api/inspections/${i.id}/submit`); return out; }, 'Inspection signed off.')}>
           {todo ? `Sign off (${todo} left)` : 'Sign off'}
         </button>
       )}
@@ -217,7 +217,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
         {i.inspected_by && <span className="muted small">Signed off by {i.inspected_by}, {fmtDate(i.inspected_at.slice(0, 10))}</span>}
       </div>
       {i.hold_decision && <div className={`note ${i.hold_decision === 'approved' ? 'success' : 'error'}`}><span>Hold point {i.hold_decision === 'approved' ? 'approved' : 'not approved'} by <b>{[i.hold_by, i.hold_org].filter(Boolean).join(', ')}</b>{i.hold_note ? `: ${i.hold_note}` : ''}</span></div>}
-      {i.status === 'awaiting_approval' && !i.hold_decision && <div className="note info"><span>Waiting for the client's inspector to approve the hold point in the client portal.</span></div>}
+      {i.status === 'awaiting_approval' && !i.hold_decision && <div className="note info"><span>Waiting for the client's consultant to approve the hold point in the client portal.</span></div>}
       <Field label="Location"><input value={i.location || ''} disabled={!open} onChange={(e) => setI({ ...i, location: e.target.value })} maxLength={160} /></Field>
       <ol className="checklist">
         {i.items.map((it, k) => (
@@ -241,10 +241,10 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
       {hold && (
         <div className="cert-form">
           <h3 className="no-margin">Record the hold-point decision</h3>
-          <p className="muted small">For when the inspector signed off on site or on paper.</p>
+          <p className="muted small">For when the consultant signed off on site or on paper.</p>
           <div className="segmented">{[['approve', 'Approved'], ['reject', 'Not approved']].map(([k, l]) => <label key={k} className={hold.decision === k ? 'on' : ''}><input type="radio" checked={hold.decision === k} onChange={() => setHold({ ...hold, decision: k })} /> {l}</label>)}</div>
           <div className="cost-grid2">
-            <Field label="Inspector's name"><input value={hold.by} onChange={(e) => setHold({ ...hold, by: e.target.value })} /></Field>
+            <Field label="Consultant's name"><input value={hold.by} onChange={(e) => setHold({ ...hold, by: e.target.value })} /></Field>
             <Field label="Organisation / role"><input value={hold.org} onChange={(e) => setHold({ ...hold, org: e.target.value })} /></Field>
           </div>
           <Field label={hold.decision === 'reject' ? 'What needs fixing (required)' : 'Note (optional)'}><input value={hold.note} onChange={(e) => setHold({ ...hold, note: e.target.value })} /></Field>
@@ -470,7 +470,7 @@ function TemplateModal({ t: t0, projectId, onClose, onSaved }) {
         </div>
       ))}
       <button className="btn ghost sm" onClick={() => setT({ ...t, items: [...t.items, { text: '', hold: false }] })}>+ Add check</button>
-      <p className="muted small">A hold point needs the client's inspector to approve it before work continues.</p>
+      <p className="muted small">A hold point needs the client's consultant to approve it before work continues.</p>
     </Modal>
   );
 }
@@ -501,7 +501,7 @@ function Records({ tab, data, projectId, setNotice, onChanged }) {
       {tab === 'ncrs' ? (
         <>
           <div className="row between wrap gap">
-            <p className="muted small no-margin">Work or materials that don't meet the specification. Decide what to do, fix it, and close it out. The client's inspector can raise NCRs from the client portal; a failed test raises one automatically.</p>
+            <p className="muted small no-margin">Work or materials that don't meet the specification. Decide what to do, fix it, and close it out. The client's consultant can raise NCRs from the client portal; a failed test raises one automatically.</p>
             <button className="btn primary sm" onClick={() => setOpen({ kind: 'ncr', id: null })}>+ Raise NCR</button>
           </div>
           {r.ncrs.length === 0 ? <p className="muted">No non-conformances.</p> : (
@@ -511,7 +511,7 @@ function Records({ tab, data, projectId, setNotice, onChanged }) {
                   <span className={`status-tag ${NSTATUS[n.status][1]}`}>{NSTATUS[n.status][0]}</span>
                   <span className="risk-main">
                     <b>{n.code} {n.title}<span className={`badge sm ${n.severity === 'critical' ? 'hold' : ''}`}>{r.labels.severity[n.severity]}</span></b>
-                    <span className="muted small">{[r.labels.categories[n.category], n.location, n.raised_via === 'portal' ? `raised by ${n.raised_by} (inspector)` : n.raised_via === 'test' ? `from ${n.test?.code}` : `raised by ${n.raised_by}`, n.disposition && r.labels.dispositions[n.disposition]].filter(Boolean).join(' · ')}</span>
+                    <span className="muted small">{[r.labels.categories[n.category], n.location, n.raised_via === 'portal' ? `raised by ${n.raised_by} (consultant)` : n.raised_via === 'test' ? `from ${n.test?.code}` : `raised by ${n.raised_by}`, n.disposition && r.labels.dispositions[n.disposition]].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="muted small nowrap">{fmtDate(n.created_at.slice(0, 10))}</span>
                 </button>
@@ -604,7 +604,7 @@ function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
       {n.id && admin && n.raised_via !== 'portal' && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${n.code}?`) && run(() => api.del(`/api/ncrs/${n.id}`), 'NCR deleted.', true)}>Delete</button>}
       {n.id && <a className="btn ghost" href={`/api/ncrs/${n.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>}
       {n.id && admin && closed && <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/ncrs/${n.id}/reopen`, {}), 'NCR reopened.')}>Reopen</button>}
-      {n.id && admin && n.status === 'open' && <button className="btn ghost" disabled={busy} onClick={async () => { const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/close`, { note: '' }), n.raised_via === 'portal' ? 'Sent to the inspector to close out.' : 'NCR closed.'); }}>{n.raised_via === 'portal' ? 'Ask inspector to close out' : 'Close NCR'}</button>}
+      {n.id && admin && n.status === 'open' && <button className="btn ghost" disabled={busy} onClick={async () => { const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/close`, { note: '' }), n.raised_via === 'portal' ? 'Sent to the consultant to close out.' : 'NCR closed.'); }}>{n.raised_via === 'portal' ? 'Ask consultant to close out' : 'Close NCR'}</button>}
       {!closed && (canEditDetails || admin) && <button className="btn primary" disabled={busy || !n.title.trim() || !n.found.trim()} onClick={() => run(save, n.id ? 'NCR saved.' : 'NCR raised.')}>{n.id ? 'Save' : 'Raise NCR'}</button>}
     </>
   );

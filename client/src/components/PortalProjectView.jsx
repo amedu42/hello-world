@@ -139,7 +139,7 @@ export default function PortalProjectView({ v, onReload }) {
       {v.inspector && (
         <section className="card certifier-card">
           <h2 className="no-margin">Quality: for your approval</h2>
-          <p className="muted small">You're the inspector on this project. Approve hold points before work continues, and verify snags the contractor has fixed.</p>
+          <p className="muted small">You're the client's consultant on this project. Approve hold points before work continues, and verify snags the contractor has fixed.</p>
           {notice && <div className="note success"><span>{notice}</span></div>}
           <h3>Hold points ({v.inspector.hold_points.length})</h3>
           {v.inspector.hold_points.length === 0 ? <p className="muted small">No hold points waiting.</p> : (
@@ -664,7 +664,7 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
   );
 }
 
-/** The inspector reviews an inspection's checklist and photos and approves or rejects the hold point. */
+/** The client's consultant reviews an inspection's checklist and photos and approves or rejects the hold point. */
 function HoldModal({ id, onClose, onDone }) {
   const [i, setI] = useState(null);
   const [f, setF] = useState({ decision: 'approve', by: '', org: '', note: '' });

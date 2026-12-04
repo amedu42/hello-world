@@ -61,6 +61,8 @@ const projectCols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c
 if (!projectCols.includes('portal_settings')) db.exec('ALTER TABLE projects ADD COLUMN portal_settings TEXT');
 // A client user can be the project's certifier (the client's QS / consultant), who certifies payment applications.
 if (!db.prepare('PRAGMA table_info(project_clients)').all().some((c) => c.name === 'role')) db.exec("ALTER TABLE project_clients ADD COLUMN role TEXT NOT NULL DEFAULT 'client'");
+// The inspector role was merged into consultant (RFIs plus quality approvals).
+db.exec("UPDATE project_clients SET role = 'consultant' WHERE role = 'inspector'");
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -253,7 +255,7 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
         }),
     };
   }
-  // The client's inspector: hold points to approve and fixed snags to verify.
+  // The client's consultant: hold points to approve and fixed snags to verify.
   if (inspector && planOf(project.company_id).features.quality) {
     out.inspector = {
       hold_points: db.prepare("SELECT id FROM inspections WHERE project_id = ? AND status = 'awaiting_approval' ORDER BY inspected_at").all(project.id).map((r) => {
@@ -489,14 +491,14 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
   db.prepare("UPDATE project_clients SET last_viewed_at = datetime('now') WHERE id = ?").run(p.pc_id);
   const company = { name: p.company_name, primary_color: p.primary_color, logo_filename: p.logo_filename };
   res.json({
-    ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'inspector' }),
-    ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier', 'inspector'].includes(p.pc_role) }),
+    ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'consultant' }),
+    ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier'].includes(p.pc_role) }),
     role: p.pc_role,
   });
 });
 
 // ---------- communication: consultants (and certifiers, inspectors) answer RFIs; documents issued or shared
-const isConsultant = (p) => ['consultant', 'certifier', 'inspector'].includes(p.pc_role);
+const isConsultant = (p) => ['consultant', 'certifier'].includes(p.pc_role);
 function consultantRfi(req, rid) {
   const r = loadRfi(Number(rid));
   if (!r || r.status === 'draft') throw new HttpError(404, 'Not found');
@@ -606,7 +608,7 @@ portalRouter.get('/applications/:aid/certificate', requireClient, (req, res) => 
 // ---------- quality (the client's inspector)
 function inspectorProject(req, projectId) {
   const p = clientProject(req, projectId);
-  if (!planOf(p.company_id).features.quality || p.pc_role !== 'inspector') throw new HttpError(404, 'Not found');
+  if (!planOf(p.company_id).features.quality || p.pc_role !== 'consultant') throw new HttpError(404, 'Not found');
   return p;
 }
 function inspectorInspection(req, iid) {
@@ -802,7 +804,7 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (['certifier', 'inspector', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'));
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (req.body?.role === 'inspector' ? 'consultant' : ['certifier', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'));
     let emailed = false;
     try {
       emailed = await sendInvite(req, client, p, ownerOf(p));
@@ -832,7 +834,7 @@ portalAdminRouter.post(
 portalAdminRouter.put('/projects/:id/clients/:cid', (req, res) => {
   const p = staffProject(req);
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
-  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((['certifier', 'inspector', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
+  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((req.body?.role === 'inspector' ? 'consultant' : ['certifier', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
   res.json(adminView(req, p));
 });
 

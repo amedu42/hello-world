@@ -213,10 +213,10 @@ function rfiFor(req, rid) {
   return { r: loadRfi(row.id), p: commsProject(req, row.project_id) };
 }
 
-/** Who answers RFIs and receives transmittals in the client portal: consultants, certifiers and inspectors. */
+/** Who answers RFIs in the client portal: consultants and certifiers. */
 export function consultantsOf(projectId) {
   try {
-    return db.prepare("SELECT cu.*, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND pc.role IN ('consultant','certifier','inspector')").all(projectId).map((c) => ({ ...c }));
+    return db.prepare("SELECT cu.*, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND pc.role IN ('consultant','certifier')").all(projectId).map((c) => ({ ...c }));
   } catch {
     return [];
   }
@@ -627,7 +627,7 @@ setInterval(() => {
 }, 6 * 3600000).unref();
 
 // ------------------------------------------------------------------ client portal
-/** What a portal user sees: RFIs to answer (consultants, certifiers, inspectors) and the documents issued or shared with them. */
+/** What a portal user sees: RFIs to answer (consultants and certifiers) and the documents issued or shared with them. */
 export function portalCommsView(project, { clientUserId = null, consultant = false, mode = 'client' } = {}) {
   if (!planOf(project.company_id).features.comms) return {};
   const pre = mode === 'client' ? '/api/portal' : '/api';
