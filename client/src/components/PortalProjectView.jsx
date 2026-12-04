@@ -15,6 +15,7 @@ export default function PortalProjectView({ v, onReload }) {
   const [certifying, setCertifying] = useState(null);
   const [deciding, setDeciding] = useState(null);
   const [holdId, setHoldId] = useState(null);
+  const [raising, setRaising] = useState(false);
   const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
@@ -157,6 +158,15 @@ export default function PortalProjectView({ v, onReload }) {
               </table>
             </div>
           )}
+          <div className="row between wrap gap">
+            <h3>Non-conformances you raised ({v.inspector.ncrs.length})</h3>
+            <button className="btn ghost sm" onClick={() => setRaising(true)}>+ Raise NCR</button>
+          </div>
+          {v.inspector.ncrs.length === 0 ? <p className="muted small">None. Raise an NCR when work or materials don't meet the specification.</p> : (
+            <div className="snag-verify">
+              {v.inspector.ncrs.map((n) => <NcrCloseout key={n.id} n={n} onDone={(msg) => { setNotice(msg); onReload?.(); }} />)}
+            </div>
+          )}
           <h3>Snags to verify ({v.inspector.snags_to_verify.length})</h3>
           {v.inspector.snags_to_verify.length === 0 ? <p className="muted small">No fixed snags waiting.</p> : (
             <div className="snag-verify">
@@ -167,7 +177,37 @@ export default function PortalProjectView({ v, onReload }) {
           )}
         </section>
       )}
+      {raising && <RaiseNcrModal projectId={v.project.id} labels={v.inspector} onClose={() => setRaising(false)} onDone={(msg) => { setRaising(false); setNotice(msg); onReload?.(); }} />}
       {holdId && <HoldModal id={holdId} onClose={() => setHoldId(null)} onDone={(msg) => { setHoldId(null); setNotice(msg); onReload?.(); }} />}
+
+      {v.quality && (
+        <section className="card">
+          <h2 className="no-margin">Quality</h2>
+          <div className="pay-strip small">
+            <span>Inspections passed <b>{v.quality.inspections.passed}</b> of {v.quality.inspections.total}</span>
+            <span>First-time pass <b>{v.quality.first_time_pass == null ? '–' : `${v.quality.first_time_pass}%`}</b></span>
+            <span>Open snags <b>{v.quality.snags.open}</b></span>
+            <span>Open NCRs <b>{v.quality.ncrs.open}</b></span>
+            <span>Tests passed <b>{v.quality.tests.passed}</b> of {v.quality.tests.total}</span>
+          </div>
+          {v.quality.inspection_list.length > 0 && (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Inspection</th><th>Location</th><th>Date</th><th>Result</th></tr></thead>
+                <tbody>{v.quality.inspection_list.map((i) => <tr key={i.code}><td className="cell-title"><b>{i.code} {i.checklist}</b></td><td data-label="Location">{i.location || '–'}</td><td data-label="Date">{d(i.date)}</td><td data-label="Result" className={i.status === 'passed' ? 'good-text' : i.status === 'failed' ? 'bad-text' : 'warn-text'}>{{ passed: 'Passed', failed: 'Failed', awaiting_approval: 'Awaiting approval' }[i.status]}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+          {v.quality.test_list.length > 0 && (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Test</th><th className="num">Specified</th><th className="num">Result</th><th>Outcome</th></tr></thead>
+                <tbody>{v.quality.test_list.map((t) => <tr key={t.code}><td className="cell-title"><b>{t.code} {t.element}</b><div className="muted small">{t.type}{t.age_days ? ` · ${t.age_days} days` : ''}</div></td><td className="num" data-label="Specified">{t.specified != null ? `${t.specified} ${t.unit || ''}` : '–'}</td><td className="num" data-label="Result">{t.average != null ? `${t.average} ${t.unit || ''}` : '–'}</td><td data-label="Outcome" className={t.outcome === 'pass' ? 'good-text' : 'bad-text'}>{{ pass: 'Pass', fail: 'Fail', low: 'Low (early age)' }[t.outcome]}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {v.risks && (
         <section className="card">
@@ -646,6 +686,79 @@ function SnagVerify({ sn, onDone }) {
       <div className="row gap">
         <button className="btn primary sm" disabled={busy} onClick={() => act({}, `${sn.code} verified and closed.`)}>Accept fix</button>
         <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reopen', note }, `${sn.code} sent back to the contractor.`); }}>Not fixed</button>
+      </div>
+    </div>
+  );
+}
+
+function RaiseNcrModal({ projectId, labels, onClose, onDone }) {
+  const [f, setF] = useState({ title: '', location: '', category: 'workmanship', severity: 'major', requirement: '', found: '', by: '', org: '' });
+  const [files, setFiles] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/api/portal/me').then((me) => setF((o) => ({ ...o, by: me.client?.name || '' }))).catch(() => {});
+  }, []);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      Object.entries(f).forEach(([k, val]) => fd.append(k, val));
+      for (const file of files) fd.append('photos', file);
+      const out = await api.post(`/api/portal/projects/${projectId}/ncrs`, fd);
+      onDone(`${out.code} raised. The contractor has been notified.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Raise a non-conformance (NCR)" wide onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.title.trim() || !f.found.trim()} onClick={submit}>Raise NCR</button></>}>
+      <ErrorNote error={error} />
+      <Field label="Title"><input value={f.title} onChange={set('title')} maxLength={160} placeholder="e.g. Column C4 out of plumb" /></Field>
+      <div className="adj-grid">
+        <Field label="Location" className="span2"><input value={f.location} onChange={set('location')} maxLength={160} /></Field>
+        <Field label="Category"><select value={f.category} onChange={set('category')}>{Object.entries(labels.ncr_categories).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="Severity"><select value={f.severity} onChange={set('severity')}>{Object.entries(labels.ncr_severity).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      </div>
+      <Field label="Requirement (specification / drawing)"><textarea rows={2} value={f.requirement} onChange={set('requirement')} maxLength={3000} /></Field>
+      <Field label="What you found"><textarea rows={2} value={f.found} onChange={set('found')} maxLength={3000} /></Field>
+      <div className="adj-grid">
+        <Field label="Your name"><input value={f.by} onChange={set('by')} maxLength={120} /></Field>
+        <Field label="Organisation / role" className="span2"><input value={f.org} onChange={set('org')} maxLength={160} /></Field>
+        <Field label="Photos"><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function NcrCloseout({ n, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const act = async (body, msg) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/api/portal/ncrs/${n.id}/closeout`, body);
+      onDone(msg);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const ST = { open: 'Open: with the contractor', awaiting_closeout: 'Ready for your close-out', closed: 'Closed' };
+  return (
+    <div className="sugg">
+      <b>{n.code} {n.title}</b>
+      <p className={`small ${n.status === 'awaiting_closeout' ? 'warn-text' : n.status === 'closed' ? 'good-text' : 'muted'}`}>{ST[n.status]}</p>
+      {n.corrective_action && <p className="small"><b>Corrective action:</b> {n.corrective_action}</p>}
+      <ErrorNote error={error} />
+      <div className="row gap wrap">
+        <a className="btn ghost sm" href={`${n.pdf}?inline=1`} target="_blank" rel="noreferrer">PDF</a>
+        {n.status === 'awaiting_closeout' && <button className="btn primary sm" disabled={busy} onClick={() => act({}, `${n.code} closed out.`)}>Accept close-out</button>}
+        {n.status === 'awaiting_closeout' && <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reject', note }, `${n.code} returned to the contractor.`); }}>Not yet</button>}
       </div>
     </div>
   );

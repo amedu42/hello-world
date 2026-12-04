@@ -17,6 +17,7 @@ import { appEvents } from './events.js';
 import { paymentPosition } from './costs.js';
 import { completionDates, reportVariations } from './variations.js';
 import { riskReport } from './risks.js';
+import { qualityReport } from './quality.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -386,6 +387,11 @@ export function computeReportData(project, type, from, to) {
       });
     data.recent_issues = open.slice(0, 15);
   }
+  // Quality (Business): inspections, snags, NCRs and tests in the period (or to date). No costs.
+  if (project.company_id && planOf(project.company_id).features.quality) {
+    const q = qualityReport(project, asOf, from);
+    if (q) data.quality = q;
+  }
   // Risk register and safety (Business): open risks (no cost exposure) and incident numbers (no names).
   if (project.company_id && planOf(project.company_id).features.risks) {
     const rr = riskReport(project, asOf);
@@ -663,7 +669,7 @@ progressReportsRouter.post(
         notes: String(b.notes || '').slice(0, 6000),
         prepared_for: String(b.prepared_for || p.client || '').slice(0, 200),
         prepared_by: String(b.prepared_by || req.user.name).slice(0, 200),
-        hidden: ['payments', 'variations', 'risk_register'], // payment, variation and risk figures are opt-in for each report
+        hidden: ['payments', 'variations', 'risk_register', 'quality'], // payment, variation and risk figures are opt-in for each report
         milestones: data.milestones || null,
         photos,
       };

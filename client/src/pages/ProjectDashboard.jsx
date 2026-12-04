@@ -493,6 +493,8 @@ function QualityCard({ projectId }) {
           <span className={s.snags_open ? 'bad-text' : ''}><b>{s.snags_open}</b> open snags{s.by_trade.length ? ` (${s.by_trade.slice(0, 3).map((t) => `${t.trade} ${t.n}`).join(', ')})` : ''}</span>
           <span>{s.snags_fixed} to verify</span>
           {s.snags_overdue > 0 && <span className="bad-text"><b>{s.snags_overdue}</b> overdue</span>}
+          {s.ncrs_open > 0 && <span className="bad-text"><b>{s.ncrs_open}</b> open NCR{s.ncrs_open === 1 ? '' : 's'}</span>}
+          {s.tests_pending > 0 && <span>{s.tests_pending} test result{s.tests_pending === 1 ? '' : 's'} awaited</span>}
         </div>
       )}
     </section>

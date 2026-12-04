@@ -9,8 +9,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { StatusTag } from './ProgressReportsPage.jsx';
 
 const LAYOUT = {
-  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'risk_register', 'variations', 'payments', 'photos'],
-  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'issues', 'variations', 'payments', 'photos'],
+  weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'quality', 'risk_register', 'variations', 'payments', 'photos'],
+  status: ['summary', 'curve', 'sections', 'schedule', 'behind', 'remaining', 'milestones', 'risks', 'risk_register', 'quality', 'issues', 'variations', 'payments', 'photos'],
   milestone: ['summary', 'milestones', 'commentary', 'outlook', 'photos'],
 };
 LAYOUT.monthly = LAYOUT.weekly;
@@ -25,6 +25,7 @@ const BLOCK_NAMES = {
   resources: 'Resources and site conditions',
   milestones: 'Milestones: target vs actual',
   risk_register: 'Risk register and safety',
+  quality: 'Quality',
   variations: 'Variations',
   payments: 'Payments (certified amounts)',
   photos: 'Photos',
@@ -217,7 +218,7 @@ export default function ProgressReportEditor() {
         ))}
       </div>
 
-      {LAYOUT[r.type].filter((block) => (block !== 'payments' || r.data.payments) && (block !== 'variations' || r.data.variations) && (block !== 'risk_register' || r.data.risk_register)).map((block) => {
+      {LAYOUT[r.type].filter((block) => (block !== 'payments' || r.data.payments) && (block !== 'variations' || r.data.variations) && (block !== 'risk_register' || r.data.risk_register) && (block !== 'quality' || r.data.quality)).map((block) => {
         const s = sectionByKey.get(block);
         if (s) {
           return (
@@ -331,6 +332,23 @@ function Figure({ block, r, locked, setContent, onUpload, uploading, photoUrl })
           {s.materials.length > 0 && (
             <Table cols={[{ label: 'Material', get: (x) => x.name }, { label: 'Received', num: 1, get: (x) => `${x.delivered} ${x.unit}` }, { label: 'Used', num: 1, get: (x) => x.used }, { label: 'In stock', num: 1, get: (x) => x.closing + (x.low ? ' (low)' : ''), cls: (x) => (x.low ? 'bad-text' : '') }]} rows={s.materials} />
           )}
+        </>
+      );
+    }
+    case 'quality': {
+      const q = D.quality;
+      const per = q.period ? 'this period' : 'to date';
+      const ST = { passed: 'Passed', failed: 'Failed', awaiting_approval: 'Awaiting approval', open: 'Open', closed: 'Closed', awaiting_closeout: 'Awaiting close-out', pass: 'Pass', fail: 'Fail', low: 'Low (7-day)' };
+      return (
+        <>
+          <p className="small">
+            Inspections {per}: <b>{q.inspections.passed}</b> passed · <b>{q.inspections.failed}</b> failed · {q.inspections.awaiting} awaiting approval · first-time pass {q.first_time_pass == null ? '–' : `${q.first_time_pass}%`}
+            <br />Snags: <b>{q.snags.open}</b> open · {q.snags.fixed} fixed awaiting check · {q.snags.overdue} overdue · NCRs {per}: {q.ncrs.raised} ({q.ncrs.open} open now) · Tests {per}: {q.tests.passed} passed, {q.tests.failed} failed
+          </p>
+          {q.inspection_list.length > 0 && <Table cols={[{ label: 'Inspection', get: (x) => x.code }, { label: 'Checklist', get: (x) => x.checklist }, { label: 'Location', get: (x) => x.location || '–' }, { label: 'Result', get: (x) => ST[x.status], cls: (x) => (x.status === 'failed' ? 'bad-text' : x.status === 'passed' ? 'good-text' : 'warn-text') }]} rows={q.inspection_list} />}
+          {q.ncr_list.length > 0 && <Table cols={[{ label: 'NCR', get: (x) => x.code }, { label: 'Non-conformance', get: (x) => x.title }, { label: 'Severity', get: (x) => x.severity }, { label: 'Status', get: (x) => ST[x.status] }]} rows={q.ncr_list} />}
+          {q.test_list.length > 0 && <Table cols={[{ label: 'Test', get: (x) => x.code }, { label: 'What', get: (x) => `${x.type}: ${x.element}` }, { label: 'Result', num: 1, get: (x) => (x.average != null ? `${x.average} ${x.unit || ''}` : '–') }, { label: 'Outcome', get: (x) => ST[x.outcome], cls: (x) => (x.outcome === 'pass' ? 'good-text' : 'bad-text') }]} rows={q.test_list} />}
+          <p className="muted small">Costs to fix are never included.</p>
         </>
       );
     }
