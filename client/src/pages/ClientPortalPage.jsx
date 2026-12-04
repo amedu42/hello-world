@@ -103,7 +103,7 @@ export default function ClientPortalPage() {
                 <li key={c.id}>
                   <div className="avatar sm" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</div>
                   <div className="grow">
-                    <b>{c.name}</b>{c.role === 'certifier' && <span className="badge sm">Certifier</span>}
+                    <b>{c.name}</b>{c.role === 'certifier' && <span className="badge sm">Certifier</span>}{c.role === 'inspector' && <span className="badge sm">Inspector</span>}
                     <div className="muted small break">{c.email}</div>
                     <div className="small">
                       {c.paused ? <span className="badge sm warn-badge">paused: over plan limit</span> : c.active ? <span className="status-tag ahead">Active</span> : <span className="status-tag risk">Invited</span>}
@@ -118,11 +118,12 @@ export default function ClientPortalPage() {
                       disabled={busy}
                       onChange={(e) => {
                         const role = e.target.value;
-                        run(async () => { setData(await api.put(`/api/projects/${id}/clients/${c.id}`, { role })); setNotice(role === 'certifier' ? `${c.name} can now certify payment applications.` : `${c.name} is now a regular client.`); });
+                        run(async () => { setData(await api.put(`/api/projects/${id}/clients/${c.id}`, { role })); setNotice(role === 'certifier' ? `${c.name} can now certify payment applications.` : role === 'inspector' ? `${c.name} can now approve hold points and verify snags.` : `${c.name} is now a regular client.`); });
                       }}
                     >
                       <option value="client">Client</option>
                       <option value="certifier">Certifier (QS / consultant)</option>
+                      <option value="inspector">Inspector (quality / consultant)</option>
                     </select>
                     {!c.active && (
                       <button className="btn ghost sm" disabled={busy} onClick={() => run(async () => resultNote(await api.post(`/api/projects/${id}/clients/${c.id}/resend`), c.email))}>Resend</button>
@@ -158,6 +159,7 @@ export default function ClientPortalPage() {
                 <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                   <option value="client">Client or stakeholder</option>
                   <option value="certifier">Certifier (client's QS / consultant)</option>
+                  <option value="inspector">Inspector (approves hold points, verifies snags)</option>
                 </select>
               </Field>
               <button className="btn primary" disabled={busy}>{busy ? 'Inviting…' : 'Invite'}</button>

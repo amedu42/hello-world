@@ -64,6 +64,7 @@ export const TYPES = {
   behind: 'Behind schedule',
   cost_alert: 'Cost alerts (over budget, cost ahead of work)',
   risk_alert: 'Risk reminders (reviews due, overdue actions, weekly summary)',
+  quality_alert: 'Quality (hold point decisions, snags to verify, overdue snags)',
 };
 
 function defaultPrefs(role) {
@@ -79,6 +80,7 @@ function defaultPrefs(role) {
       behind: admin,
       cost_alert: admin,
       risk_alert: true,
+      quality_alert: true,
     },
     register_time: '08:00',
     report_time: '17:00',
@@ -219,6 +221,22 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
             });
           }
         }
+      }
+    })()
+  );
+}
+
+/** Quality notices: to one person (userId), or to the company's admins when omitted. Each key once per person. */
+export function notifyQuality({ project, userId = null, key, title, body, url }) {
+  fire(
+    (async () => {
+      const admins = new Set(
+        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+      );
+      for (const u of recipients(project.company_id, 'quality_alert', null)) {
+        if (userId ? u.id !== userId : !admins.has(u.id)) continue;
+        if (!once(`${key}:${u.id}`)) continue;
+        await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/quality`, tag: key }, { companyId: project.company_id });
       }
     })()
   );

@@ -12,6 +12,7 @@ import { materialsDay, materialsRouter } from './materials.js';
 import { costsRouter } from './costs.js';
 import { completionDates, variationsRouter } from './variations.js';
 import { risksRouter } from './risks.js';
+import { inspectionBlock, qualityRouter } from './quality.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
@@ -469,6 +470,9 @@ async function saveReport(req, res, existingId) {
       }
       if (seen.has(act.id)) continue;
       seen.add(act.id);
+      // Quality: on projects that require it, a task can't reach 100% until its inspection has passed.
+      const blocked = clampPct(it.progress) >= 100 ? inspectionBlock(project.id, act.id) : null;
+      if (blocked) throw new HttpError(400, `${act.name}: ${blocked}`);
       insItem.run(rid, act.id, act.name, progressBefore(act.id, project.id, date, rid), clampPct(it.progress), String(it.remarks || '').trim() || null);
     }
 
@@ -669,6 +673,7 @@ app.use('/api', materialsRouter);
 app.use('/api', costsRouter);
 app.use('/api', variationsRouter);
 app.use('/api', risksRouter);
+app.use('/api', qualityRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/admin/demo-requests', demoAdminRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

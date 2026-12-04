@@ -14,6 +14,7 @@ const money = (n, cur) => (n == null ? '–' : `${n < 0 ? '−' : ''}${cur === '
 export default function PortalProjectView({ v, onReload }) {
   const [certifying, setCertifying] = useState(null);
   const [deciding, setDeciding] = useState(null);
+  const [holdId, setHoldId] = useState(null);
   const [notice, setNotice] = useState(null);
   const variance = v.overall.variance;
   return (
@@ -133,6 +134,41 @@ export default function PortalProjectView({ v, onReload }) {
           )}
         </section>
       )}
+      {v.inspector && (
+        <section className="card certifier-card">
+          <h2 className="no-margin">Quality: for your approval</h2>
+          <p className="muted small">You're the inspector on this project. Approve hold points before work continues, and verify snags the contractor has fixed.</p>
+          {notice && <div className="note success"><span>{notice}</span></div>}
+          <h3>Hold points ({v.inspector.hold_points.length})</h3>
+          {v.inspector.hold_points.length === 0 ? <p className="muted small">No hold points waiting.</p> : (
+            <div className="table-scroll">
+              <table className="table stack-mobile">
+                <thead><tr><th>Inspection</th><th>Where</th><th>Inspected</th><th /></tr></thead>
+                <tbody>
+                  {v.inspector.hold_points.map((h) => (
+                    <tr key={h.id}>
+                      <td className="cell-title"><b>{h.code} {h.checklist}</b>{h.task && <div className="muted small">{h.task}</div>}</td>
+                      <td data-label="Where">{h.location || '–'}</td>
+                      <td data-label="Inspected">{h.inspected_by}{h.inspected_at ? `, ${d(h.inspected_at.slice(0, 10))}` : ''}</td>
+                      <td className="right"><button className="btn primary sm" onClick={() => setHoldId(h.id)}>Review</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h3>Snags to verify ({v.inspector.snags_to_verify.length})</h3>
+          {v.inspector.snags_to_verify.length === 0 ? <p className="muted small">No fixed snags waiting.</p> : (
+            <div className="snag-verify">
+              {v.inspector.snags_to_verify.map((sn) => (
+                <SnagVerify key={sn.id} sn={sn} onDone={(msg) => { setNotice(msg); onReload?.(); }} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+      {holdId && <HoldModal id={holdId} onClose={() => setHoldId(null)} onDone={(msg) => { setHoldId(null); setNotice(msg); onReload?.(); }} />}
+
       {v.risks && (
         <section className="card">
           <h2 className="no-margin">Risks and safety</h2>
@@ -526,5 +562,91 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
         </>
       )}
     </Modal>
+  );
+}
+
+/** The inspector reviews an inspection's checklist and photos and approves or rejects the hold point. */
+function HoldModal({ id, onClose, onDone }) {
+  const [i, setI] = useState(null);
+  const [f, setF] = useState({ decision: 'approve', by: '', org: '', note: '' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    Promise.all([api.get(`/api/portal/inspections/${id}`), api.get('/api/portal/me')])
+      .then(([x, me]) => { setI(x); setF((o) => ({ ...o, by: me.client?.name || '' })); })
+      .catch((e) => setError(e.message));
+  }, [id]);
+  const reject = f.decision === 'reject';
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api.post(`/api/portal/inspections/${id}/decide`, f);
+      onDone(`${out.code} ${out.hold_decision === 'approved' ? 'approved' : 'not approved'}. The contractor has been notified.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  const R = { pass: 'Pass', fail: 'Fail', na: 'N/A' };
+  return (
+    <Modal
+      title={i ? `${i.code} ${i.template_name}` : 'Inspection'}
+      wide
+      onClose={onClose}
+      footer={i && <><a className="btn ghost" href={`/api/portal/inspections/${id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.by.trim() || (reject && !f.note.trim())} onClick={submit}>{reject ? 'Not approved' : 'Approve'}</button></>}
+    >
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {!i ? (!error && <Spinner label="Loading…" />) : (
+        <>
+          <p className="small">{[i.location, i.activity?.name, i.inspected_by && `inspected by ${i.inspected_by}`].filter(Boolean).join(' · ')}</p>
+          <ol className="checklist">
+            {i.items.map((it) => (
+              <li key={it.id} className={it.result || ''}>
+                <div className="check-text">{it.text}{it.hold && <span className="badge sm hold">hold point</span>} <b className={it.result === 'fail' ? 'bad-text' : 'good-text'}>{R[it.result]}</b></div>
+                {it.comment && <div className="small muted">{it.comment}</div>}
+                <div className="row wrap gap">{i.photos.filter((p) => p.item_id === it.id).map((p) => <a key={p.id} className="inc-photo" href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt="" /></a>)}</div>
+              </li>
+            ))}
+          </ol>
+          {i.photos.some((p) => !p.item_id) && <div className="row wrap gap">{i.photos.filter((p) => !p.item_id).map((p) => <a key={p.id} className="inc-photo" href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt="" /></a>)}</div>}
+          <div className="segmented">{[['approve', 'Approve'], ['reject', 'Not approved']].map(([k, l]) => <label key={k} className={f.decision === k ? 'on' : ''}><input type="radio" checked={f.decision === k} onChange={() => setF({ ...f, decision: k })} /> {l}</label>)}</div>
+          <div className="adj-grid">
+            <Field label="Your name"><input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} maxLength={120} /></Field>
+            <Field label="Organisation / role" className="span2"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} placeholder="e.g. Structural engineer, ABC Consultants" /></Field>
+          </div>
+          <Field label={reject ? 'What needs fixing? (required)' : 'Note (optional)'}><textarea rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={1000} /></Field>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function SnagVerify({ sn, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const act = async (body, msg) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/api/portal/snags/${sn.id}/verify`, body);
+      onDone(msg);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="sugg">
+      <b>{sn.code} {sn.title}</b>
+      <p className="small muted">{[sn.location, sn.trade, sn.fixed_by && `fixed by ${sn.fixed_by}`].filter(Boolean).join(' · ')}</p>
+      {sn.fixed_note && <p className="small">{sn.fixed_note}</p>}
+      <div className="row wrap gap">{sn.photos.map((p, k) => <a key={k} className="inc-photo" href={p.url} target="_blank" rel="noreferrer" title={p.kind === 'after' ? 'After' : 'Before'}><img src={p.url} alt={p.kind} /></a>)}</div>
+      <ErrorNote error={error} />
+      <div className="row gap">
+        <button className="btn primary sm" disabled={busy} onClick={() => act({}, `${sn.code} verified and closed.`)}>Accept fix</button>
+        <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reopen', note }, `${sn.code} sent back to the contractor.`); }}>Not fixed</button>
+      </div>
+    </div>
   );
 }
