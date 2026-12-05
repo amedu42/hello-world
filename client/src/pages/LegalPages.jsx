@@ -174,7 +174,13 @@ export function TermsPage() {
               email about two weeks before the first renewal at the list price, and you can cancel or change plan before then.
             </li>
             <li>
-              Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
+              <b>AI programme credits</b> are bought as one-off payments, not a subscription, and do not renew. Each credit pays for one AI work programme for your
+              company, on any plan including Free, and is used only after your plan's monthly allowance of AI programmes has run out. Credits do not expire while your
+              account is open, and if a generation fails its credit is returned. Price changes do not affect credits you have already bought. Credits cannot be exchanged
+              for cash or moved to another company, are not refunded except where the law requires, and end when the account is closed.
+            </li>
+            <li>
+              Professional and Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
               renews monthly until cancelled, and while it runs our team can work on that project (and only that project) in your account.
             </li>
           </ul>
