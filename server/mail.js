@@ -287,6 +287,37 @@ Your projects: ${link}` : ''}
   return { subject: `${project} has been permanently removed`, text, html };
 }
 
+/**
+ * To a company's admins: someone was added to a project's client portal, removed from it, or given a different role.
+ * `change` is 'added' | 'removed' | 'role'; `can` says what the person can now do.
+ */
+export function portalAccessChangedEmail({ name, company, project, by, person, email, role, oldRole, can, change, count, link }) {
+  const what =
+    change === 'added'
+      ? { subject: `${person} was added to the client portal for ${project}`, line: `${by} gave ${person} (${email}) access to ${project} in the client portal, as ${role}.` }
+      : change === 'removed'
+        ? { subject: `${person} was removed from the client portal for ${project}`, line: `${by} removed ${person} (${email}) from ${project} in the client portal. They were ${oldRole}, and can no longer see the project.` }
+        : { subject: `${person} is now ${role} on ${project}`, line: `${by} changed ${person}'s (${email}) role on ${project} in the client portal from ${oldRole} to ${role}.` };
+  const people = `${count} ${count === 1 ? 'person has' : 'people have'} access to this project in the portal now.`;
+  const text = `Hi ${name},
+
+${what.line}${can && change !== 'removed' ? ` They can ${can}.` : ''}
+
+${people}${link ? `
+
+See who has access: ${link}` : ''}
+
+If this wasn't expected, check with ${by} or change it on the project's Client portal page.
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(what.line)}${can && change !== 'removed' ? ` They can ${esc(can)}.` : ''}</p>
+  <p style="color:#687384">${esc(people)}</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'See who has access')}</p>` : ''}
+  <p style="color:#687384;font-size:13px">If this wasn't expected, check with ${esc(by)} or change it on the project's Client portal page.</p>`, `Sent to the admins of ${esc(company)}`);
+  return { subject: what.subject, text, html };
+}
+
 /** A project was deleted (removed from the portal) or restored (back in the portal). */
 export function clientProjectStatusEmail({ clientName, company, project, restored, link }) {
   if (restored) {

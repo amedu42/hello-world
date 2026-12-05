@@ -71,6 +71,8 @@ else is on every plan, including Free. During the 7-day trial every feature is o
   includes 5 per project and Business is unlimited. Portal users don't count as team members.
 - You choose what each project shares: progress against the programme, daily reports, site issues, attendance, materials, quality,
   risks and safety, and variations. Published progress reports are always shared.
+- When someone is added to a project's portal, removed from it, or given a different role, the company's other admins are
+  emailed (the person who made the change isn't).
 - **What portal users can do:**
   - Everyone can comment on reports and issue site instructions.
   - *Consultants* and *certifiers* also answer RFIs.
