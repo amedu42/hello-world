@@ -51,9 +51,9 @@ const OLD_USD_MONTHLY = { starter: 19, professional: 45, business: 110 };
 export const PM_PRICE_KEYS = { professional: 'pm_service_professional', business: 'pm_service' };
 /** One-off add-ons (addons.js): AI programme credit packs and the set-up package (per project). Interval 'once'. */
 export const ADDON_DEFAULT_PRICES = {
-  credits_1: { NGN: 15000, USD: 10 },
-  credits_5: { NGN: 60000, USD: 40 },
-  credits_10: { NGN: 100000, USD: 70 },
+  credits_1: { NGN: 7000, USD: 5 },
+  credits_5: { NGN: 30000, USD: 20 },
+  credits_10: { NGN: 50000, USD: 35 },
   setup: { NGN: 100000, USD: 100 },
 };
 export const PM_DEFAULT_PRICES = { pm_service: { NGN: 450000, USD: 750 }, pm_service_professional: { NGN: 550000, USD: 900 } };
@@ -194,6 +194,14 @@ export function migrateBilling() {
   // Remote PM team add-on (Professional and Business), per project per month.
   const insPm = db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?, ?, 'monthly', ?)");
   for (const [key, byCur] of Object.entries(PM_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insPm.run(key, cur, amount);
+  // Lower credit prices (once): credit prices still at the first defaults move to the new ones.
+  db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime(\'now\')))');
+  if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'credit_prices_2026_12'").get()) {
+    const first = { credits_1: { NGN: 15000, USD: 10 }, credits_5: { NGN: 60000, USD: 40 }, credits_10: { NGN: 100000, USD: 70 } };
+    const up = db.prepare("UPDATE plan_prices SET amount = ? WHERE plan = ? AND currency = ? AND interval = 'once' AND amount = ?");
+    for (const [key, byCur] of Object.entries(first)) for (const [cur, old] of Object.entries(byCur)) up.run(ADDON_DEFAULT_PRICES[key][cur], key, cur, old);
+    db.prepare("INSERT INTO migrations (name) VALUES ('credit_prices_2026_12')").run();
+  }
   const insOnce = db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?, ?, 'once', ?)");
   for (const [key, byCur] of Object.entries(ADDON_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insOnce.run(key, cur, amount);
   // New US dollar list (once): prices still at the earlier defaults move up; prices the platform admin changed stay.
