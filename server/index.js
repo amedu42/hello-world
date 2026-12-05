@@ -237,18 +237,18 @@ app.delete('/api/projects/:id', async (req, res) => {
   if (owned.company_id !== req.company.id) throw new HttpError(403, "Only the company that owns this project can delete it.");
   if (currentService(owned.id)) throw new HttpError(409, 'Our remote PM team is working on this project. Stop the service on the project’s PM team page before deleting it.');
   // Hidden at once and restorable for RETENTION_DAYS; then retention.js removes everything about it for good.
-  db.prepare("UPDATE projects SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ?").run(req.user.name, owned.id);
+  db.prepare("UPDATE projects SET deleted_at = datetime('now'), deleted_by = ?, removal_warned_at = NULL WHERE id = ?").run(req.user.name, owned.id);
   const emailed = await notifyPortalProjectStatus(req, owned.id, { restored: false });
-  res.json({ ok: true, emailed, purge_on: purgeDate(db.prepare('SELECT deleted_at FROM projects WHERE id = ?').get(owned.id).deleted_at), retention_days: RETENTION_DAYS });
+  res.json({ ok: true, emailed, purge_on: purgeDate(db.prepare('SELECT deleted_at, removal_warned_at FROM projects WHERE id = ?').get(owned.id)), retention_days: RETENTION_DAYS });
 });
 
 // Recently deleted projects (admins): restorable until they are removed for good.
 app.get('/api/deleted-projects', (req, res) => {
   requireCompanyAdmin(req);
   const rows = db
-    .prepare('SELECT id, name, code, client, deleted_at, deleted_by FROM projects WHERE company_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
+    .prepare('SELECT id, name, code, client, deleted_at, deleted_by, removal_warned_at FROM projects WHERE company_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
     .all(req.company.id);
-  res.json({ retention_days: RETENTION_DAYS, projects: rows.map((p) => ({ ...p, purge_on: purgeDate(p.deleted_at) })) });
+  res.json({ retention_days: RETENTION_DAYS, projects: rows.map((p) => ({ ...p, purge_on: purgeDate(p), removal_warned_at: undefined })) });
 });
 
 app.post('/api/deleted-projects/:id/restore', async (req, res) => {
@@ -260,7 +260,7 @@ app.post('/api/deleted-projects/:id/restore', async (req, res) => {
   if (plan.projects != null && count >= plan.projects) {
     throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan, or delete another project, to restore this one.`);
   }
-  db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(p.id);
+  db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL, removal_warned_at = NULL WHERE id = ?').run(p.id);
   const emailed = await notifyPortalProjectStatus(req, p.id, { restored: true });
   res.json({ ...getProject(req, p.id), emailed });
 });

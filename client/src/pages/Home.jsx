@@ -96,12 +96,15 @@ export default function Home() {
 /** Projects deleted in the last 90 days, which an admin can restore. */
 function RecentlyDeleted({ onRestored }) {
   const [data, setData] = useState(null);
-  const [open, setOpen] = useState(false);
+  // The 7-day warning email links to /#recently-deleted: open the section and scroll to it.
+  const [open, setOpen] = useState(() => window.location.hash === '#recently-deleted');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const load = () => api.get('/api/deleted-projects').then(setData).catch((e) => setError(e.message));
   useEffect(() => {
-    load();
+    load().then(() => {
+      if (window.location.hash === '#recently-deleted') setTimeout(() => document.getElementById('recently-deleted')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    });
   }, []);
   if (!data?.projects.length) return error ? <ErrorNote error={error} /> : null;
   const restore = async (p) => {
@@ -118,7 +121,7 @@ function RecentlyDeleted({ onRestored }) {
     }
   };
   return (
-    <section className="card deleted-projects">
+    <section className="card deleted-projects" id="recently-deleted">
       <button className="link-btn deleted-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? '▾' : '▸'} Recently deleted ({data.projects.length})
       </button>
@@ -126,7 +129,7 @@ function RecentlyDeleted({ onRestored }) {
         <>
           <p className="muted small">
             Deleted projects can be restored for {data.retention_days} days. After that, the project and everything in it (reports, photos, documents,
-            costs, signatures and other files) is removed for good, and your company's admins are emailed.
+            costs, signatures and other files) is removed for good. Your company's admins are emailed a week before, and again when it's removed.
           </p>
           <ErrorNote error={error} onClose={() => setError(null)} />
           <ul className="deleted-list">

@@ -8,15 +8,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { projectRemovedEmail, sendMail } from './mail.js';
+import { projectRemovalWarningEmail, projectRemovedEmail, sendMail } from './mail.js';
 
 export const RETENTION_DAYS = 90;
+export const WARNING_DAYS = 7; // admins are warned this long before removal, and removal waits until they have been
 const ORPHAN_MIN_AGE_DAYS = 7;
 
-/** When a project deleted at `deletedAt` (SQLite datetime, UTC) is removed for good, as YYYY-MM-DD. */
-export function purgeDate(deletedAt) {
-  const d = new Date(String(deletedAt).replace(' ', 'T') + 'Z');
-  return new Date(d.getTime() + RETENTION_DAYS * 86400000).toISOString().slice(0, 10);
+const sqlTime = (s) => new Date(String(s).replace(' ', 'T') + 'Z').getTime();
+/**
+ * When a deleted project is removed for good, as YYYY-MM-DD: RETENTION_DAYS after it was deleted, or later if the
+ * warning went out late (for example after the server was down), so admins always get WARNING_DAYS' notice.
+ */
+export function purgeDate(p) {
+  const t = Math.max(sqlTime(p.deleted_at) + RETENTION_DAYS * 86400000, p.removal_warned_at ? sqlTime(p.removal_warned_at) + WARNING_DAYS * 86400000 : 0);
+  return new Date(t).toISOString().slice(0, 10);
 }
 
 // Signed documents, by the table that holds them (doc_signatures has no foreign key, so it isn't cascaded).
@@ -119,8 +124,8 @@ function removeOrphanFiles() {
 const niceDate = (sqlDate) =>
   new Date(String(sqlDate).replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** Tell the company's admins that a project has been removed for good. Returns how many were emailed. */
-async function emailAdmins(p) {
+/** Email the company's admins (`removed`: the project has gone; otherwise the 7-day warning). Returns how many were emailed. */
+async function emailAdmins(p, { removed }) {
   const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id);
   if (!company) return 0;
   const admins = db
@@ -132,20 +137,39 @@ async function emailAdmins(p) {
     try {
       await sendMail({
         to: a.email,
-        ...projectRemovedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, days: RETENTION_DAYS, link: base ? `${base}/` : null }),
+        ...(removed
+          ? projectRemovedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, days: RETENTION_DAYS, link: base ? `${base}/` : null })
+          : projectRemovalWarningEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), link: base ? `${base}/#recently-deleted` : null })),
       });
       sent++;
     } catch (e) {
-      console.error('Project removed email failed:', e.message);
+      console.error(removed ? 'Project removed email failed:' : 'Project removal warning email failed:', e.message);
     }
   }
   return sent;
 }
 
-/** Daily: remove projects deleted more than RETENTION_DAYS ago (and tell their admins), then tidy up signatures and files left behind. */
+/**
+ * Daily: warn admins before a deleted project is removed (on the run 7–8 days before, so with a once-a-day run the
+ * removal still falls on day RETENTION_DAYS); remove projects deleted more than RETENTION_DAYS ago whose warning went
+ * out at least WARNING_DAYS earlier (and tell their admins); then tidy up signatures and files left behind. The 2-hour
+ * allowance keeps a removal on its day when a restart shifts the daily run a little earlier.
+ */
 export async function runRetention() {
+  const cols = 'id, name, code, company_id, deleted_at, deleted_by, removal_warned_at';
+  const toWarn = db
+    .prepare(`SELECT ${cols} FROM projects WHERE deleted_at IS NOT NULL AND removal_warned_at IS NULL AND deleted_at <= datetime('now', '-${RETENTION_DAYS - WARNING_DAYS - 1} days')`)
+    .all();
+  let warned = 0;
+  for (const p of toWarn) {
+    db.prepare("UPDATE projects SET removal_warned_at = datetime('now') WHERE id = ?").run(p.id);
+    warned += await emailAdmins(db.prepare(`SELECT ${cols} FROM projects WHERE id = ?`).get(p.id), { removed: false });
+  }
   const due = db
-    .prepare(`SELECT id, name, code, company_id, deleted_at, deleted_by FROM projects WHERE deleted_at IS NOT NULL AND deleted_at <= datetime('now', '-${RETENTION_DAYS} days')`)
+    .prepare(
+      `SELECT ${cols} FROM projects WHERE deleted_at IS NOT NULL AND deleted_at <= datetime('now', '-${RETENTION_DAYS} days', '+2 hours')
+         AND removal_warned_at IS NOT NULL AND removal_warned_at <= datetime('now', '-${WARNING_DAYS} days', '+2 hours')`
+    )
     .all();
   let emailed = 0;
   for (const p of due) {
@@ -157,12 +181,12 @@ export async function runRetention() {
       console.error(`Could not remove deleted project #${p.id}:`, e);
       continue;
     }
-    emailed += await emailAdmins(p);
+    emailed += await emailAdmins(p, { removed: true });
   }
   const sigs = dropOrphanSignatures();
   const files = removeOrphanFiles();
   if (sigs || files) console.log(`Tidied up ${sigs} signature record${sigs === 1 ? '' : 's'} and ${files} unused file${files === 1 ? '' : 's'}.`);
-  return { projects: due.length, emailed, signatures: sigs, files };
+  return { warned: toWarn.length, warning_emails: warned, projects: due.length, emailed, signatures: sigs, files };
 }
 
 if (process.env.PROJ4D_RETENTION !== 'off') {
