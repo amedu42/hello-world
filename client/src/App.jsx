@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api.js';
 import { Spinner } from './components/ui.jsx';
+import { SignConfirmProvider } from './components/Signature.jsx';
 import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage, VerifyEmailGate, VerifyEmailPage } from './pages/AuthPages.jsx';
 import { LegalFooter, PrivacyPage, TermsPage } from './pages/LegalPages.jsx';
 import AttendancePage from './pages/AttendancePage.jsx';
@@ -184,6 +185,7 @@ export default function App() {
           ) : forcePassword ? (
             <AccountPage />
           ) : (
+            <SignConfirmProvider>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
@@ -216,6 +218,7 @@ export default function App() {
               {me.platform_admin && <Route path="/admin" element={<AdminPage />} />}
               <Route path="*" element={<p className="muted">Page not found. <Link to="/">Back to projects</Link></p>} />
             </Routes>
+            </SignConfirmProvider>
           )}
           {!['/terms', '/privacy'].includes(location.pathname) && <LegalFooter />}
         </main>

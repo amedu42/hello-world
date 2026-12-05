@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDate, todayISO } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
+import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
 
 const SYM = { NGN: '₦', USD: '$' };
 const money = (n, cur) => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
@@ -111,6 +112,7 @@ function VariationModal({ id, projectId, meta, admin, onClose, onChanged, onCrea
   const [busy, setBusy] = useState(false);
   const [decide, setDecide] = useState(null);
   const [linking, setLinking] = useState(false);
+  const confirmSign = useSignConfirm();
   const fileRef = useRef(null);
   useEffect(() => {
     if (id) api.get(`/api/variations/${id}`).then(setV).catch((e) => setError(e.message));
@@ -164,8 +166,9 @@ function VariationModal({ id, projectId, meta, admin, onClose, onChanged, onCrea
           className="btn primary"
           disabled={busy || !v.title.trim()}
           onClick={async () => {
-            if (!confirm(`Submit ${v.code || 'this variation'} for approval${meta.self_certify ? '' : '? The certifier will be emailed'}?`)) return;
-            const out = await run(async () => { const saved = await save(); return api.post(`/api/variations/${saved.id}/submit`); }, 'Variation submitted for approval.');
+            const ok = await confirmSign({ title: `Submit ${v.code || 'this variation'} for approval?`, text: meta.self_certify ? 'You can withdraw it until it is decided.' : 'The certifier will be emailed. You can withdraw it until it is decided.', action: 'Submit', as: 'Submitted by (for the contractor)' });
+            if (!ok) return;
+            const out = await run(async () => { const saved = await save(); return api.post(`/api/variations/${saved.id}/submit`, { sign: ok.sign }); }, 'Variation submitted for approval.');
             created(out);
           }}
         >
@@ -196,6 +199,7 @@ function VariationModal({ id, projectId, meta, admin, onClose, onChanged, onCrea
           {v.decided_by && <span className="muted small">· {v.status} {fmtDate(v.decided_date)} by {[v.decided_by, v.decided_org].filter(Boolean).join(', ')} ({METHOD[v.decision_method]})</span>}
         </div>
       )}
+      {v.id && <SignedBy signatures={v.signatures} labels={{ submitted: 'Submitted by', decided: v.status === 'rejected' ? 'Rejected by' : 'Approved by' }} />}
       {v.status === 'rejected' && v.decision_notes && <div className="note error"><span><b>Rejected:</b> {v.decision_notes}</span></div>}
       {v.status === 'approved' && admin && (
         <div className="note success">
@@ -311,6 +315,7 @@ function Quotation({ v, setV, cur, draft, total }) {
 
 function DecisionForm({ v, cur, decide, setDecide, busy, run }) {
   const reject = decide.decision === 'reject';
+  const [sign, setSign] = useState(false);
   const submit = () => {
     const fd = new FormData();
     fd.append('method', decide.method);
@@ -324,6 +329,7 @@ function DecisionForm({ v, cur, decide, setDecide, busy, run }) {
       fd.append('agreed_days', decide.days);
     }
     if (decide.file) fd.append('order', decide.file);
+    if (decide.method === 'self' && sign) fd.append('sign', 'true');
     run(async () => { const out = await api.post(`/api/variations/${v.id}/decide`, fd); setDecide(null); return out; }, reject ? `${v.code} rejected.` : `${v.code} approved.`);
   };
   return (
@@ -343,6 +349,7 @@ function DecisionForm({ v, cur, decide, setDecide, busy, run }) {
         {decide.method === 'recorded' && <Field label="Signed variation order (PDF or photo)"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setDecide({ ...decide, file: e.target.files[0] || null })} /></Field>}
       </div>
       <Field label={reject ? 'Reason (required)' : 'Notes (optional)'}><textarea rows={2} value={decide.notes} onChange={(e) => setDecide({ ...decide, notes: e.target.value })} maxLength={2000} /></Field>
+      {decide.method === 'self' && <SignHere sign={sign} setSign={setSign} as={reject ? 'Rejected by' : 'Approved by'} />}
       <div className="row gap">
         <button className="btn primary" disabled={busy || !decide.by.trim() || (reject && !decide.notes.trim())} onClick={submit}>{reject ? 'Save rejection' : 'Save approval'}</button>
         <button className="btn ghost" onClick={() => setDecide(null)}>Cancel</button>

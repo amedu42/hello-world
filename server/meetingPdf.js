@@ -1,11 +1,12 @@
 // Meeting agenda (before the minutes are issued) and minutes PDFs, in the company's branding.
 import { drawBrandHeader, drawFooters, fmtDate, reportPalette } from './pdf.js';
 import { makeDoc, sectionTitle, table } from './attendancePdf.js';
+import { signatureBlock } from './signatures.js';
 
 const short = (d) => new Date(String(d).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const time = (m) => (m.start_time ? `${m.start_time}${m.end_time ? `-${m.end_time}` : ''}` : '');
 
-export function renderMeetingPdf({ project, m, branding = {}, attendance }, stream) {
+export function renderMeetingPdf({ project, m, branding = {}, attendance, signatures = {} }, stream) {
   const C = reportPalette(branding.color);
   const minutes = m.status === 'issued';
   const doc = makeDoc({ title: `${project.name} – ${m.code} ${minutes ? 'minutes' : 'agenda'}`, branding });
@@ -65,6 +66,7 @@ export function renderMeetingPdf({ project, m, branding = {}, attendance }, stre
     }
     doc.moveDown(1);
     doc.font('Helvetica').fontSize(8.5).fillColor(C.muted).text(`Minutes issued by ${m.issued_by} on ${fmtDate(String(m.issued_at).slice(0, 10))}. Please report any corrections before the next meeting.`, L, doc.y, { width: W });
+    signatureBlock(doc, C, [{ label: 'Minutes issued by', sig: signatures.issued, fallback: `${m.issued_by}: signature and date` }]);
   }
   drawFooters(doc, C, [branding.name, project.name, `${m.code} ${minutes ? 'minutes' : 'agenda'}`], branding);
   doc.end();

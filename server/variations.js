@@ -2,6 +2,7 @@
 // An approved variation becomes its own budget line (kind 'variation'); its value of work done follows the programme
 // tasks linked to it, so it flows into the dashboard, forecast and payment applications like any other line.
 import express from 'express';
+import { maybeSign, requireSaved, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -91,7 +92,7 @@ export function loadVariation(id, { admin = true } = {}) {
   const exact = v.change_type === 'omission' ? (v.status === 'approved' ? 100 : 0) : tw ? tasks.reduce((s, a) => s + a.weight * a.progress, 0) / tw : 0;
   const progress = Math.round(exact * 10) / 10;
   const quote = v.status === 'draft' ? quoteTotal(v, items) : v.quote_amount;
-  const out = { ...v, code: code(v), items, files, tasks, progress, quote };
+  const out = { ...v, code: code(v), items, files, tasks, progress, quote, signatures: signaturesPublic('variation', v.id) };
   if (!admin) {
     for (const k of ['items', 'quote', 'quote_amount', 'agreed_amount', 'quote_notes']) delete out[k];
   } else if (v.status === 'approved') {
@@ -304,7 +305,10 @@ variationsRouter.post(
     const { v, p } = adminVariation(req, req.params.vid);
     if (v.status !== 'draft') throw new HttpError(400, 'Already submitted.');
     if (!v.items.length || !v.quote) throw new HttpError(400, 'Price the variation before submitting it: add at least one quotation line.');
+    const signer = userSigner(req, 'For the contractor');
+    if (wantsSign(req)) requireSaved(signer);
     db.prepare("UPDATE variations SET status = 'submitted', quote_amount = ?, submitted_at = datetime('now'), submitted_by = ? WHERE id = ?").run(v.quote, req.user.name, v.id);
+    maybeSign(req, { type: 'variation', id: v.id, slot: 'submitted', signer });
     let emailed = 0;
     if (!p.cost_self_certify) {
       const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
@@ -326,6 +330,7 @@ variationsRouter.post('/variations/:vid/withdraw', (req, res) => {
   const { v } = adminVariation(req, req.params.vid);
   if (!['submitted', 'rejected', 'withdrawn'].includes(v.status)) throw new HttpError(400, 'Only submitted or rejected variations can go back to draft.');
   db.prepare("UPDATE variations SET status = 'draft', quote_amount = NULL, submitted_at = NULL, submitted_by = NULL, decided_by = NULL, decided_org = NULL, decided_date = NULL, decision_method = NULL, decision_notes = NULL, decided_at = NULL WHERE id = ?").run(v.id);
+  voidSignatures('variation', v.id, 'Back to draft');
   res.json(loadVariation(v.id));
 });
 
@@ -380,8 +385,11 @@ variationsRouter.post(
       const self = b.method === 'self';
       if (self && !p.cost_self_certify) throw new HttpError(403, 'Turn on “We certify on this project” on the Payments tab first, or record the certifier’s decision.');
       const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
+      const signer = self ? userSigner(req, 'Certifier', line1(b.decided_org, 160) || company) : null;
+      if (signer && wantsSign(req)) requireSaved(signer);
       const out = decideVariation(v, b, self ? { method: 'self', by: line1(b.decided_by, 120) || req.user.name, org: line1(b.decided_org, 160) || company } : { method: 'recorded', by: line1(b.decided_by, 120), org: line1(b.decided_org, 160) });
       if (req.file) db.prepare('UPDATE variations SET decision_file = ?, decision_file_name = ? WHERE id = ?').run(req.file.filename, line1(req.file.originalname, 160), v.id);
+      if (signer) maybeSign(req, { type: 'variation', id: v.id, slot: 'decided', signer });
       res.json(loadVariation(out.id));
     } catch (e) {
       if (req.file) removeUpload(req.file.filename);
@@ -409,6 +417,7 @@ variationsRouter.post('/variations/:vid/undo', (req, res) => {
       "UPDATE variations SET status = 'submitted', agreed_amount = NULL, agreed_days = NULL, decided_by = NULL, decided_org = NULL, decided_date = NULL, decision_method = NULL, decision_notes = NULL, decision_file = NULL, decision_file_name = NULL, decided_at = NULL, line_id = NULL WHERE id = ?"
     ).run(v.id);
   });
+  voidSignatures('variation', v.id, 'Decision undone', ['decided']);
   res.json(loadVariation(v.id));
 });
 

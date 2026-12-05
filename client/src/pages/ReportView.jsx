@@ -4,6 +4,8 @@ import { api, fmtDate } from '../api.js';
 import { Sparkle, useAuth, useStatus } from '../App.jsx';
 import { ErrorNote, ProgressBar, Spinner } from '../components/ui.jsx';
 import { fmtQty } from './MaterialsPage.jsx';
+import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
+import { CommentsCard } from '../components/Comments.jsx';
 
 export default function ReportView() {
   const { rid } = useParams();
@@ -16,6 +18,7 @@ export default function ReportView() {
   const [error, setError] = useState(null);
   const [regen, setRegen] = useState(false);
   const [lightbox, setLightbox] = useState(null);
+  const confirmSign = useSignConfirm();
 
   useEffect(() => {
     api.get(`/api/reports/${rid}`).then(setData).catch((e) => setError(e.message));
@@ -31,14 +34,26 @@ export default function ReportView() {
     setRegen(true);
     setError(null);
     try {
-      const { summary } = await api.post(`/api/reports/${rid}/summary`);
-      setData((d) => ({ ...d, report: { ...d.report, summary, summary_source: 'ai' } }));
+      const { summary, signatures_voided } = await api.post(`/api/reports/${rid}/summary`);
+      setData((d) => ({ ...d, report: { ...d.report, summary, summary_source: 'ai' }, signatures: signatures_voided ? {} : d.signatures }));
     } catch (e) {
       setError(e.message);
     } finally {
       setRegen(false);
     }
   };
+
+  const signAs = async (slot) => {
+    const ok = await confirmSign({ title: slot === 'checked' ? 'Sign as checked' : 'Sign this report', text: slot === 'checked' ? `Confirm you have checked the daily report for ${fmtDate(r.report_date)}.` : `Sign the daily report for ${fmtDate(r.report_date)} as the person who prepared it.`, action: 'Sign', as: slot === 'checked' ? 'Checked by' : 'Prepared by' });
+    if (!ok?.sign) return;
+    try {
+      const out = await api.post(`/api/reports/${rid}/sign`, { slot });
+      setData((d) => ({ ...d, signatures: out.signatures }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const sigs = data.signatures || {};
 
   const remove = async () => {
     if (!confirm(`Delete the report for ${fmtDate(r.report_date)}? Progress will be recalculated from the remaining reports.`)) return;
@@ -68,6 +83,17 @@ export default function ReportView() {
           <a className="btn primary" href={`/api/reports/${rid}/pdf`}>Download PDF</a>
         </div>
       </div>
+
+      <section className="card sig-card">
+        <div className="row between wrap gap">
+          <h2>Signatures</h2>
+          <div className="row gap wrap">
+            {!sigs.prepared && <button className="btn ghost sm" onClick={() => signAs('prepared')}>Sign as prepared by</button>}
+            {!sigs.checked && me?.user?.role === 'admin' && <button className="btn ghost sm" onClick={() => signAs('checked')}>Sign as checked</button>}
+          </div>
+        </div>
+        {Object.keys(sigs).length ? <SignedBy signatures={sigs} labels={{ prepared: 'Prepared by', checked: 'Checked by' }} /> : <p className="muted small">Not signed yet. Signatures appear on the PDF with the name, date and time.</p>}
+      </section>
 
       <div className="report-top">
         <section className="card summary-card">
@@ -188,6 +214,8 @@ export default function ReportView() {
           </div>
         )}
       </section>
+
+      <CommentsCard type="daily_report" id={r.id} intro={data.portal_shared === false ? 'Daily reports aren’t shared in the client portal on this project, so only your team sees these comments.' : 'The client sees these comments in the portal next to this report.'} />
 
       {lightbox && (
         <div className="lightbox" onClick={() => setLightbox(null)} role="dialog" aria-label="Photo">

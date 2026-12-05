@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
 
 const ISTATUS = { open: ['Open', 'risk'], awaiting_approval: ['Awaiting approval', 'risk'], passed: ['Passed', 'ahead'], failed: ['Failed', 'behind'] };
 const SSTATUS = { open: ['Open', 'behind'], fixed: ['Fixed – to verify', 'risk'], closed: ['Closed', 'ahead'] };
@@ -164,6 +165,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [hold, setHold] = useState(null);
+  const confirmSign = useSignConfirm();
   const fileRef = useRef(null);
   const [photoFor, setPhotoFor] = useState(null);
   useEffect(() => {
@@ -202,7 +204,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
       {i.status === 'awaiting_approval' && admin && <button className="btn ghost" onClick={() => setHold({ decision: 'approve', by: '', org: '', note: '' })}>Record approval</button>}
       {open && <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Progress saved.')}>Save</button>}
       {open && (
-        <button className="btn primary" disabled={busy || todo > 0} title={todo ? `${todo} items left` : ''} onClick={() => confirm(`Sign off ${i.code}? ${i.items.some((x) => x.result === 'fail') ? 'Failed items will become snags.' : i.has_hold ? 'The hold point goes to the client’s consultant for approval.' : ''}`) && run(async () => { await save(); const out = await api.post(`/api/inspections/${i.id}/submit`); return out; }, 'Inspection signed off.')}>
+        <button className="btn primary" disabled={busy || todo > 0} title={todo ? `${todo} items left` : ''} onClick={async () => { const ok = await confirmSign({ title: `Sign off ${i.code}?`, text: i.items.some((x) => x.result === 'fail') ? 'Failed items will become snags.' : i.has_hold ? 'The hold point goes to the client’s consultant for approval.' : 'The inspection will be marked as passed.', action: 'Sign off', as: 'Inspected by' }); if (ok) run(async () => { await save(); const out = await api.post(`/api/inspections/${i.id}/submit`, { sign: ok.sign }); return out; }, 'Inspection signed off.'); }}>
           {todo ? `Sign off (${todo} left)` : 'Sign off'}
         </button>
       )}
@@ -217,6 +219,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
         {i.inspected_by && <span className="muted small">Signed off by {i.inspected_by}, {fmtDate(i.inspected_at.slice(0, 10))}</span>}
       </div>
       {i.hold_decision && <div className={`note ${i.hold_decision === 'approved' ? 'success' : 'error'}`}><span>Hold point {i.hold_decision === 'approved' ? 'approved' : 'not approved'} by <b>{[i.hold_by, i.hold_org].filter(Boolean).join(', ')}</b>{i.hold_note ? `: ${i.hold_note}` : ''}</span></div>}
+      <SignedBy signatures={i.signatures} labels={{ inspected: 'Inspected by', hold: i.hold_decision === 'rejected' ? 'Hold point not approved by' : 'Hold point approved by' }} />
       {i.status === 'awaiting_approval' && !i.hold_decision && <div className="note info"><span>Waiting for the client's consultant to approve the hold point in the client portal.</span></div>}
       <Field label="Location"><input value={i.location || ''} disabled={!open} onChange={(e) => setI({ ...i, location: e.target.value })} maxLength={160} /></Field>
       <ol className="checklist">
@@ -559,6 +562,7 @@ function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
   const [lineId, setLineId] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const confirmSign = useSignConfirm();
   const fileRef = useRef(null);
   useEffect(() => {
     if (id) api.get(`/api/ncrs/${id}`).then((x) => setN({ ...x, cost_to_fix: x.cost_to_fix ?? '' })).catch((e) => setError(e.message));
@@ -604,7 +608,7 @@ function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
       {n.id && admin && n.raised_via !== 'portal' && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${n.code}?`) && run(() => api.del(`/api/ncrs/${n.id}`), 'NCR deleted.', true)}>Delete</button>}
       {n.id && <a className="btn ghost" href={`/api/ncrs/${n.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>}
       {n.id && admin && closed && <button className="btn ghost" disabled={busy} onClick={() => run(() => api.post(`/api/ncrs/${n.id}/reopen`, {}), 'NCR reopened.')}>Reopen</button>}
-      {n.id && admin && n.status === 'open' && <button className="btn ghost" disabled={busy} onClick={async () => { const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/close`, { note: '' }), n.raised_via === 'portal' ? 'Sent to the consultant to close out.' : 'NCR closed.'); }}>{n.raised_via === 'portal' ? 'Ask consultant to close out' : 'Close NCR'}</button>}
+      {n.id && admin && n.status === 'open' && <button className="btn ghost" disabled={busy} onClick={async () => { const c = await confirmSign({ title: n.raised_via === 'portal' ? `Ask the consultant to close out ${n.code}?` : `Close ${n.code}?`, text: n.raised_via === 'portal' ? 'Confirm the corrective action is complete. The consultant is asked to accept the close-out.' : 'Confirm the corrective action is complete and the NCR is closed out.', action: n.raised_via === 'portal' ? 'Send' : 'Close', as: n.raised_via === 'portal' ? 'Contractor (corrective action complete)' : 'Closed out by' }); if (!c) return; const ok = await run(save, null); if (ok) run(() => api.post(`/api/ncrs/${n.id}/close`, { note: '', sign: c.sign }), n.raised_via === 'portal' ? 'Sent to the consultant to close out.' : 'NCR closed.'); }}>{n.raised_via === 'portal' ? 'Ask consultant to close out' : 'Close NCR'}</button>}
       {!closed && (canEditDetails || admin) && <button className="btn primary" disabled={busy || !n.title.trim() || !n.found.trim()} onClick={() => run(save, n.id ? 'NCR saved.' : 'NCR raised.')}>{n.id ? 'Save' : 'Raise NCR'}</button>}
     </>
   );
@@ -618,6 +622,7 @@ function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
           {n.closed_by && <span className="muted small">· closed by {[n.closed_by, n.closed_org].filter(Boolean).join(', ')}</span>}
         </div>
       )}
+      {n.id && <SignedBy signatures={n.signatures} labels={{ closed: n.raised_via === 'portal' ? 'Corrective action complete' : 'Closed out by', accepted: 'Close-out accepted by' }} />}
       {n.closeout_note && n.status === 'open' && <div className="note error"><span>{n.closeout_note}</span></div>}
       <fieldset className="var-fields" disabled={!canEditDetails}>
         <Field label="Title"><input value={n.title} onChange={set('title')} maxLength={160} placeholder="e.g. Column C4 out of plumb by 25 mm" /></Field>

@@ -1172,3 +1172,50 @@ a.risk-row { text-decoration: none; color: inherit; }
 .ai-pick { align-items: flex-start; border-top: 1px solid var(--line); padding: 8px 0; }
 .segmented.sm label { padding: 4px 10px; font-size: 13px; }
 .action-table td:first-child { min-width: 260px; }
+
+/* Electronic signatures */
+.sig-pad-wrap { border: 1px dashed var(--line-2); border-radius: 10px; background: #fff; }
+.sig-pad { display: block; width: 100%; height: 170px; touch-action: none; cursor: crosshair; border-radius: 10px 10px 0 0; background: linear-gradient(transparent 128px, #d7dce3 128px, #d7dce3 129px, transparent 129px); }
+.sig-pad-foot { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; border-top: 1px solid var(--line-2); }
+.sig-img { display: block; max-width: 260px; max-height: 80px; object-fit: contain; background: #fff; border-radius: 6px; padding: 4px; }
+.sig-img.sm { max-width: 160px; max-height: 44px; margin: 4px 0; padding: 2px; border: 1px solid var(--line-2); }
+.sig-photo { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; border: 1px dashed var(--line-2); border-radius: 10px; padding: 12px; }
+.sig-current { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sig-here { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+label.sig-here { flex-direction: row; cursor: pointer; }
+label.sig-here input { margin-top: 3px; }
+.sig-here .block { display: block; }
+.sig-editor { width: 100%; }
+.signed-by { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--good, #2e7d32); background: rgba(46, 125, 50, 0.06); border-radius: 0 8px 8px 0; }
+.sig-tick { font-size: 13px; }
+
+/* Site instructions */
+.badge.urgent { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.si-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; font-size: 14px; }
+.si-facts dt { color: var(--muted); }
+.si-facts dd { margin: 0; }
+.si-text { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
+.si-timeline { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--line-2); }
+.si-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.si-item.urgent { border-color: var(--bad); }
+
+/* ---------- comments on reports */
+.comments { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.comment-thread { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.comment-thread.open:has(> .from-client) { border-left: 3px solid var(--warn); }
+.comment-thread.accepted { border-left: 3px solid var(--good); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.comment-head .badge.sm { margin-left: 0; }
+.badge.client { background: var(--brand-bg, var(--surface-2)); color: var(--brand-2); }
+.comment-head .status-tag { margin-right: 0; }
+.comment-body { margin: 6px 0 4px; overflow-wrap: anywhere; }
+.comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.comment-replies { margin: 10px 0 0 14px; padding-left: 12px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.comment-new { border-top: 1px solid var(--line); padding-top: 10px; }
+.comment-new textarea, .comment-thread textarea { width: 100%; }
+.comment-digest { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.portal-report .pr-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.portal-report .pr-links .pr-open { margin-top: 0; }
+.comments-btn { white-space: nowrap; }
+@media (max-width: 640px) { .comment-replies { margin-left: 4px; padding-left: 8px; } }

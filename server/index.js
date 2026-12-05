@@ -15,13 +15,16 @@ import { risksRouter } from './risks.js';
 import { inspectionBlock, qualityRouter } from './quality.js';
 import { commsRouter, sharedRouter } from './comms.js';
 import { meetingsRouter, meetingsSharedRouter } from './meetings.js';
+import { instructionsRouter } from './instructions.js';
+import { commentsRouter } from './comments.js';
+import { requireSaved, signDoc, signatureRoutes, signaturesFor, signaturesPublic, signaturesRouter, userSigner, voidSignatures } from './signatures.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
 import { generatorFiles, programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { progressReportFiles, progressReportsRouter } from './progressReports.js';
-import { portalAdminRouter, portalRouter, setDailyReportRenderer } from './portal.js';
+import { portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { pmAdminRouter, pmRouter } from './pmService.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
@@ -373,7 +376,7 @@ function loadReportData(rid) {
   const items = db.prepare('SELECT * FROM report_items WHERE report_id = ? ORDER BY id').all(rid).map((i) => ({ ...i }));
   const photos = db.prepare('SELECT * FROM photos WHERE report_id = ? ORDER BY id').all(rid).map((p) => ({ ...p, url: `/uploads/${p.filename}` }));
   const reportNo = db.prepare('SELECT COUNT(*) n FROM reports WHERE project_id = ? AND report_date <= ?').get(report.project_id, report.report_date).n;
-  return { report, items, photos, reportNo, registers: registersFor(report.project_id, report.report_date) };
+  return { report, items, photos, reportNo, registers: registersFor(report.project_id, report.report_date), signatures: signaturesPublic('daily_report', report.id) };
 }
 
 /**
@@ -441,6 +444,8 @@ async function saveReport(req, res, existingId) {
   })();
   const removePhotos = arr(data.remove_photo_ids).map(Number);
 
+  const signer = userSigner(req, 'Site team');
+  if (data.sign) requireSaved(signer);
   const reportId = tx(() => {
     let rid = existingId;
     const enc = (v) => JSON.stringify(v);
@@ -496,6 +501,9 @@ async function saveReport(req, res, existingId) {
     return rid;
   });
 
+  // Any change to a signed report voids its signatures; the person saving can sign it again.
+  if (existingId) voidSignatures('daily_report', reportId, 'Report changed after it was signed');
+  if (data.sign) signDoc(req, { type: 'daily_report', id: reportId, slot: 'prepared', signer });
   // Narrative summary (AI when available, template otherwise).
   const { report, items, registers } = loadReport(req, reportId);
   const prev = db.prepare('SELECT overall_progress FROM reports WHERE project_id = ? AND report_date < ? ORDER BY report_date DESC LIMIT 1').get(project.id, date);
@@ -530,12 +538,14 @@ app.put('/api/reports/:rid', photoUpload.array('photos', 30), wrap((req, res) =>
 
 app.get('/api/reports/:rid', (req, res) => {
   const data = loadReport(req, req.params.rid);
-  res.json({ ...data, project: getProject(req, data.report.project_id) });
+  const project = getProject(req, data.report.project_id);
+  res.json({ ...data, project, portal_shared: Boolean(portalSettings(project).daily_reports) });
 });
 
 app.delete('/api/reports/:rid', (req, res) => {
   const { report, photos } = loadReport(req, req.params.rid);
   db.prepare('DELETE FROM reports WHERE id = ?').run(report.id);
+  db.prepare("DELETE FROM report_comments WHERE doc_type = 'daily_report' AND doc_id = ?").run(report.id);
   for (const p of photos) fs.rm(path.join(UPLOAD_DIR, p.filename), { force: true }, () => {});
   refreshProject(report.project_id);
   res.json({ ok: true });
@@ -570,12 +580,32 @@ app.post(
     try {
       const summary = await generateReportSummary({ project, report, items, registers, overall: report.overall_progress, previousOverall: prev?.overall_progress ?? null });
       db.prepare("UPDATE reports SET summary = ?, summary_source = 'ai' WHERE id = ?").run(summary, report.id);
-      res.json({ summary });
+      const voided = voidSignatures('daily_report', report.id, 'Summary rewritten after the report was signed');
+      res.json({ summary, signatures_voided: voided });
     } catch (e) {
       throw new HttpError(502, describeAIError(e));
     }
   })
 );
+
+// Sign a saved daily report: whoever prepared it ("prepared"), or a company admin as having checked it ("checked").
+app.post('/api/reports/:rid/sign', (req, res) => {
+  const { report } = loadReport(req, req.params.rid);
+  const slot = req.body?.slot === 'checked' ? 'checked' : 'prepared';
+  if (slot === 'checked' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can sign a report as checked.');
+  const signer = userSigner(req, slot === 'checked' ? 'Site manager' : 'Site team');
+  requireSaved(signer);
+  signDoc(req, { type: 'daily_report', id: report.id, slot, signer });
+  res.json({ signatures: signaturesPublic('daily_report', report.id) });
+});
+app.delete('/api/reports/:rid/sign/:slot', (req, res) => {
+  const { report } = loadReport(req, req.params.rid);
+  const sig = signaturesFor('daily_report', report.id)[req.params.slot];
+  if (!sig) throw new HttpError(404, 'Not signed.');
+  if (req.user.role !== 'admin' && !(sig.kind === 'user' && db.prepare("SELECT 1 FROM doc_signatures WHERE doc_type = 'daily_report' AND doc_id = ? AND slot = ? AND signer_id = ? AND voided_at IS NULL").get(report.id, req.params.slot, req.user.id))) throw new HttpError(403, 'Only the signer or an admin can remove this signature.');
+  voidSignatures('daily_report', report.id, `Signature removed by ${req.user.name}`, [req.params.slot]);
+  res.json({ signatures: signaturesPublic('daily_report', report.id) });
+});
 
 // ------------------------------------------------------------------ Company branding (logo + colour on PDFs)
 
@@ -680,6 +710,10 @@ app.use('/api', risksRouter);
 app.use('/api', qualityRouter);
 app.use('/api', commsRouter);
 app.use('/api', meetingsRouter);
+app.use('/api', instructionsRouter);
+app.use('/api', commentsRouter);
+signatureRoutes(signaturesRouter, (req) => (req.user ? { kind: 'user', id: req.user.id } : null));
+app.use('/api', signaturesRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/admin/demo-requests', demoAdminRouter);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

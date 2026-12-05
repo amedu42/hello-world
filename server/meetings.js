@@ -15,6 +15,8 @@ import { riskSummary, safetyStats, INCIDENT_TYPES } from './risks.js';
 import { completionDates } from './variations.js';
 import { aiEnabled, describeAIError, draftMinutesWithAI } from './ai.js';
 import { renderMeetingPdf } from './meetingPdf.js';
+import { openInstructionLines } from './instructions.js';
+import { requireSaved, signDoc, signaturesFor, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS meetings (
@@ -87,7 +89,7 @@ export const STANDING = {
   last_minutes: 'Minutes of the last meeting',
   actions: 'Actions from previous meetings',
   progress: 'Progress against the programme',
-  rfis: 'RFIs and design information',
+  rfis: 'RFIs, site instructions and design information',
   quality: 'Quality',
   safety: 'Health and safety',
   risks: 'Risks',
@@ -167,6 +169,7 @@ export function standingLines(project, m, key) {
       const answered = since ? db.prepare("SELECT * FROM rfis WHERE project_id = ? AND answered_at >= ? ORDER BY number").all(project.id, since) : [];
       for (const r of answered) L.push({ text: `${rcode(r)} ${r.subject}: answered by ${r.answered_by} on ${nice(r.answered_at)}`, tag: 'Answered', tone: 'good' });
       if (!L.length) L.push({ text: 'No RFIs awaiting an answer.' });
+      L.push(...openInstructionLines(project.id, asOf));
     } else if (key === 'quality') {
       const q = qualitySummary(project.id);
       L.push({ text: `First-time inspection pass rate: ${q.first_time_pass == null ? 'no inspections signed off yet' : `${q.first_time_pass}%`}` });
@@ -231,6 +234,7 @@ export function loadMeeting(id, { withLinks = false } = {}) {
   const next = db.prepare('SELECT id, number, date FROM meetings WHERE previous_id = ?').get(m.id);
   m.next = next ? { id: next.id, code: mcode(next), date: next.date } : null;
   m.invite_outdated = Boolean(m.invited_at && m.invited_when !== whenKey(m));
+  m.signatures = signaturesPublic('minutes', m.id);
   return m;
 }
 const whenKey = (m) => [m.date, m.start_time, m.end_time, m.location, m.join_link].join('|');
@@ -504,6 +508,15 @@ meetingsRouter.put('/meetings/:mid', (req, res) => {
     if (Array.isArray(b.attendees)) saveAttendees(p, m.id, b.attendees);
     if (b.shared_portal !== undefined && admin) db.prepare('UPDATE meetings SET shared_portal = ? WHERE id = ?').run(b.shared_portal ? 1 : 0, m.id);
   });
+  // Changing issued minutes voids the signature; the admin signs them again.
+  if (m.status === 'issued' && (Array.isArray(b.items) || Array.isArray(b.attendees))) {
+    voidSignatures('minutes', m.id, 'Minutes changed after they were signed');
+    if (wantsSign(req)) {
+      const signer = userSigner(req, null);
+      requireSaved(signer);
+      signDoc(req, { type: 'minutes', id: m.id, slot: 'issued', signer });
+    }
+  }
   res.json(loadMeeting(m.id));
 });
 meetingsRouter.delete('/meetings/:mid', (req, res) => {
@@ -540,10 +553,13 @@ meetingsRouter.post('/meetings/:mid/issue', wrap(async (req, res) => {
   if (m.status !== 'scheduled') throw new HttpError(400, m.status === 'issued' ? 'The minutes have already been issued.' : 'This meeting was cancelled.');
   if (m.date > today()) throw new HttpError(400, 'Issue the minutes after the meeting has taken place.');
   if (!m.attendees.some((a) => a.attendance === 'present')) throw new HttpError(400, 'Mark who was present before issuing the minutes.');
+  const signer = userSigner(req, null);
+  if (wantsSign(req)) requireSaved(signer);
   tx(() => {
     for (const it of m.items) if (it.lines) db.prepare('UPDATE meeting_items SET snapshot = ? WHERE id = ?').run(JSON.stringify(it.lines), it.id);
     db.prepare("UPDATE meetings SET status = 'issued', issued_at = datetime('now'), issued_by = ?, shared_portal = ? WHERE id = ?").run(req.user.name, req.body?.shared_portal === undefined ? (m.shared_portal ? 1 : 0) : req.body.shared_portal ? 1 : 0, m.id);
   });
+  if (wantsSign(req)) signDoc(req, { type: 'minutes', id: m.id, slot: 'issued', signer });
   const mm = loadMeeting(m.id);
   const company = companyName(p);
   let emailed = 0;
@@ -583,6 +599,16 @@ meetingsRouter.post('/meetings/:mid/next', (req, res) => {
   res.status(201).json(loadMeeting(id));
 });
 
+// Sign issued minutes after the fact (e.g. issued without signing, or changed since).
+meetingsRouter.post('/meetings/:mid/sign', (req, res) => {
+  const { m } = meetingFor(req, req.params.mid);
+  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can sign the minutes.');
+  if (m.status !== 'issued') throw new HttpError(400, 'Issue the minutes before signing them.');
+  const signer = userSigner(req, null);
+  requireSaved(signer);
+  signDoc(req, { type: 'minutes', id: m.id, slot: 'issued', signer });
+  res.json(loadMeeting(m.id));
+});
 meetingsRouter.get('/meetings/:mid/pdf', (req, res) => {
   const { m, p } = meetingFor(req, req.params.mid);
   sendMeetingPdf(m, p, res, Boolean(req.query.inline));
@@ -591,7 +617,7 @@ export function sendMeetingPdf(m, p, res, inline) {
   const kind = m.status === 'issued' ? 'Minutes' : 'Agenda';
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${m.code}_${kind}_${String(m.title).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 40)}.pdf"`);
-  renderMeetingPdf({ project: p, m, branding: brandingForProject(p), attendance: ATTENDANCE }, res);
+  renderMeetingPdf({ project: p, m, branding: brandingForProject(p), attendance: ATTENDANCE, signatures: signaturesFor('minutes', m.id) }, res);
 }
 
 // ---------- actions

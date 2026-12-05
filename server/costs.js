@@ -18,6 +18,7 @@ import { notifyCostAlert } from './notifications.js';
 import { appUrl, applicationSubmittedEmail, sendMail } from './mail.js';
 import { appEvents } from './events.js';
 import { brandingForProject } from './auth.js';
+import { maybeSign, requireSaved, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 
 // ------------------------------------------------------------------ schema
 {
@@ -691,7 +692,7 @@ export function loadApplication(id) {
   const certified = ['certified', 'paid'].includes(a.status)
     ? { work: r2(a.cert_gross - a.cert_mos), mos: a.cert_mos, gross: a.cert_gross, retention_pct: a.cert_retention_pct, retention: a.cert_retention, advance: a.cert_advance, other: a.cert_other_ded, net: a.cert_net, previous: a.cert_previous, due: a.cert_due }
     : null;
-  return { ...a, items, applied, certified };
+  return { ...a, items, applied, certified, signatures: { ...signaturesPublic('application', a.id), ...Object.fromEntries(Object.entries(signaturesPublic('certificate', a.id)).map(([k, v]) => [`cert_${k}`, v])) } };
 }
 
 const summaryOf = (a) => ({
@@ -827,9 +828,12 @@ costsRouter.post(
     if (a.status !== 'draft') throw new HttpError(400, 'Already submitted.');
     const f = a.applied;
     if (f.gross <= 0) throw new HttpError(400, 'Value some work before submitting.');
+    const signer = userSigner(req, 'For the contractor');
+    if (wantsSign(req)) requireSaved(signer);
     db.prepare("UPDATE payment_applications SET status = 'submitted', gross = ?, retention = ?, net = ?, previous = ?, amount_due = ?, submitted_at = datetime('now'), submitted_by = ? WHERE id = ?").run(
       f.gross, f.retention, f.net, f.previous, f.due, req.user.name, a.id
     );
+    maybeSign(req, { type: 'application', id: a.id, slot: 'submitted', signer });
     // Let the client's certifiers know (they certify in the client portal).
     let emailed = 0;
     const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
@@ -850,6 +854,7 @@ costsRouter.post('/applications/:aid/withdraw', (req, res) => {
   const { a } = applicationFor(req, req.params.aid);
   if (a.status !== 'submitted') throw new HttpError(400, 'Only applications awaiting certification can be withdrawn.');
   db.prepare("UPDATE payment_applications SET status = 'draft', gross = NULL, retention = NULL, net = NULL, previous = NULL, amount_due = NULL, submitted_at = NULL, submitted_by = NULL WHERE id = ?").run(a.id);
+  voidSignatures('application', a.id, 'Withdrawn');
   res.json(loadApplication(a.id));
 });
 
@@ -893,8 +898,12 @@ costsRouter.post(
       const self = b.method === 'self';
       if (self && !p.cost_self_certify) throw new HttpError(403, 'Turn on “We certify on this project” first, or record the certifier’s certificate.');
       const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
+      // Only a self-certifying contractor signs the certificate here; a recorded certificate keeps the certifier's own paper copy.
+      const signer = self ? userSigner(req, 'Certifier', clean(b.cert_org, 160) || company) : null;
+      if (signer && wantsSign(req)) requireSaved(signer);
       const out = certifyApplication(a, b, self ? { method: 'self', by: clean(b.cert_by, 120) || req.user.name, org: clean(b.cert_org, 160) || company } : { method: 'recorded', by: clean(b.cert_by, 120), org: clean(b.cert_org, 160) });
       if (req.file) db.prepare('UPDATE payment_applications SET cert_file = ?, cert_file_name = ? WHERE id = ?').run(req.file.filename, clean(req.file.originalname, 160), a.id);
+      if (signer) maybeSign(req, { type: 'certificate', id: a.id, slot: 'certified', signer });
       res.json(loadApplication(out.id));
     } catch (e) {
       if (req.file) removeFile(req.file.filename);
@@ -915,6 +924,7 @@ costsRouter.post('/applications/:aid/uncertify', (req, res) => {
       cert_notes = NULL, cert_file = NULL, cert_file_name = NULL, certified_at = NULL WHERE id = ?`
   ).run(a.id);
   db.prepare('UPDATE payment_application_items SET cert_pct = NULL WHERE application_id = ?').run(a.id);
+  voidSignatures('certificate', a.id, 'Certificate withdrawn');
   res.json(loadApplication(a.id));
 });
 

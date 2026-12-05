@@ -249,6 +249,7 @@ commsRouter.get('/projects/:id/comms', (req, res) => {
     me: req.user.id,
     labels: { disciplines: DISCIPLINES, doc_types: DOC_TYPES, doc_status: DOC_STATUS, rfi_status: RFI_STATUS },
     summary: commsSummary(p.id),
+    instructions_open: (() => { try { return db.prepare("SELECT COUNT(*) n FROM site_instructions WHERE project_id = ? AND status IN ('issued','unconfirmed','disputed','acknowledged')").get(p.id).n; } catch { return 0; } })(),
     rfis: db.prepare("SELECT id FROM rfis WHERE project_id = ? ORDER BY CASE status WHEN 'sent' THEN 0 WHEN 'draft' THEN 1 WHEN 'answered' THEN 2 ELSE 3 END, number DESC").all(p.id).map((r) => loadRfi(r.id)),
     documents: db.prepare('SELECT id FROM documents WHERE project_id = ? ORDER BY discipline, doc_number').all(p.id).map((d) => loadDocument(d.id)),
     transmittals: db.prepare('SELECT * FROM transmittals WHERE project_id = ? ORDER BY number DESC LIMIT 100').all(p.id).map((t) => ({
@@ -273,7 +274,11 @@ commsRouter.get('/projects/:id/comms', (req, res) => {
 commsRouter.get('/projects/:id/comms/summary', (req, res) => {
   const p = companyProject(req, req.params.id);
   if (!isPlatformAdmin(req.user) && !planOf(p.company_id).features.comms) return res.json({ available: false });
-  res.json({ available: true, ...commsSummary(p.id) });
+  let si = null;
+  try {
+    si = db.prepare("SELECT SUM(status = 'issued') to_ack, SUM(status IN ('unconfirmed','disputed')) unconfirmed, SUM(status IN ('issued','unconfirmed','disputed','acknowledged')) open, SUM(status IN ('issued','unconfirmed','disputed','acknowledged') AND required_by < date('now')) overdue FROM site_instructions WHERE project_id = ?").get(p.id);
+  } catch {}
+  res.json({ available: true, ...commsSummary(p.id), si_to_ack: si?.to_ack || 0, si_unconfirmed: si?.unconfirmed || 0, si_open: si?.open || 0, si_overdue: si?.overdue || 0 });
 });
 
 // ---------- documents

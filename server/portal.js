@@ -23,7 +23,10 @@ import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR
 import { notifyQuality } from './notifications.js';
 import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUpload, sendFile, sendRfiFile } from './comms.js';
 import { notifyComms } from './notifications.js';
+import { clientSigner, maybeSign, requireSaved, signatureRoutes, signaturesPublic, voidSignatures, wantsSign } from './signatures.js';
 import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf } from './meetings.js';
+import { addComment, clientAuthor, commentById, commentCounts, commentTarget, deleteComment, editComment, STATUS as COMMENT_STATUS, threadsFor } from './comments.js';
+import { portalConfirm, portalInstruction, portalInstructionsView, portalIssue, portalWithdraw, sendInstructionFile, sendInstructionPdf, sendInstructionRegister } from './instructions.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -495,6 +498,8 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
     ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'consultant' }),
     ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier'].includes(p.pc_role) }),
     ...portalMeetingsView(p, req.portalClient.id),
+    ...portalInstructionsView(p, req.portalClient.id),
+    comment_counts: commentCounts(p.id),
     role: p.pc_role,
   });
 });
@@ -508,6 +513,78 @@ function consultantRfi(req, rid) {
   if (!isConsultant(p) || !planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
   return { r, p };
 }
+// ---------- comments on reports: everyone on the project who can see the report
+function commentDoc(req, type, id) {
+  const t = commentTarget(type, id);
+  if (!t) throw new HttpError(404, 'Report not found');
+  const p = clientProject(req, t.project_id);
+  if ((t.type === 'daily_report' && !portalSettings(p).daily_reports) || (t.type === 'progress_report' && !t.published)) throw new HttpError(404, 'Report not found');
+  return { t, p, who: clientAuthor(req, p) };
+}
+const commentsOut = (t, who) => ({ doc: { type: t.type, id: t.id, title: t.title }, statuses: COMMENT_STATUS, threads: threadsFor(t, who) });
+portalRouter.get('/comments', requireClient, (req, res) => {
+  const { t, who } = commentDoc(req, req.query.type, req.query.id);
+  res.json(commentsOut(t, who));
+});
+portalRouter.post('/comments', requireClient, async (req, res) => {
+  const { t, who } = commentDoc(req, req.body?.type, req.body?.id);
+  const out = await addComment(req, t, who, req.body);
+  res.status(201).json({ ...commentsOut(t, who), emailed: out.emailed });
+});
+const portalComment = (req, cid) => {
+  const c = commentById(cid);
+  if (!c) throw new HttpError(404, 'Comment not found');
+  return commentDoc(req, c.doc_type, c.doc_id);
+};
+portalRouter.put('/comments/:cid', requireClient, (req, res) => {
+  const { t, who } = portalComment(req, req.params.cid);
+  editComment(req.params.cid, who, req.body);
+  res.json(commentsOut(t, who));
+});
+portalRouter.delete('/comments/:cid', requireClient, (req, res) => {
+  const { t, who } = portalComment(req, req.params.cid);
+  deleteComment(req.params.cid, who);
+  res.json(commentsOut(t, who));
+});
+
+// ---------- site instructions: anyone on the project issues them; verbal ones are confirmed here
+function instructionProject(req, sid) {
+  const row = db.prepare('SELECT project_id FROM site_instructions WHERE id = ?').get(sid);
+  if (!row) throw new HttpError(404, 'Not found');
+  const p = clientProject(req, row.project_id);
+  return { p, s: portalInstruction(p, sid) };
+}
+portalRouter.post('/projects/:id/instructions', requireClient, rfiUpload.array('files', 10), async (req, res, next) => {
+  try {
+    const p = clientProject(req, req.params.id);
+    res.status(201).json(await portalIssue(req, p));
+  } catch (e) {
+    dropFiles(req.files);
+    next(e);
+  }
+});
+portalRouter.get('/projects/:id/instructions/register.pdf', requireClient, (req, res) => {
+  const p = clientProject(req, req.params.id);
+  if (!planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
+  sendInstructionRegister(p, res, true);
+});
+portalRouter.get('/instructions/:sid/pdf', requireClient, (req, res) => {
+  const { p, s } = instructionProject(req, req.params.sid);
+  sendInstructionPdf(s, p, res, true);
+});
+portalRouter.get('/instructions/:sid/files/:fid', requireClient, (req, res) => {
+  const { s } = instructionProject(req, req.params.sid);
+  sendInstructionFile(s.id, req.params.fid, res);
+});
+portalRouter.post('/instructions/:sid/withdraw', requireClient, (req, res) => {
+  const { p } = instructionProject(req, req.params.sid);
+  res.json(portalWithdraw(req, p, req.params.sid));
+});
+portalRouter.post('/instructions/:sid/confirm', requireClient, (req, res) => {
+  const { p } = instructionProject(req, req.params.sid);
+  res.json(portalConfirm(req, p, req.params.sid));
+});
+
 // ---------- meetings: minutes shared with the client, and actions they own
 portalRouter.get('/meetings/:mid/pdf', requireClient, (req, res) => {
   const row = db.prepare('SELECT project_id FROM meetings WHERE id = ?').get(req.params.mid);
@@ -649,7 +726,10 @@ portalRouter.get('/inspections/:iid/pdf', requireClient, (req, res) => {
 portalRouter.post('/inspections/:iid/decide', requireClient, (req, res) => {
   const { i, p } = inspectorInspection(req, req.params.iid);
   const b = req.body || {};
+  const signer = clientSigner(req, 'Consultant', { name: String(b.by || '').trim(), org: b.org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = decideHold(i, b, { by: String(b.by || req.portalClient.name).trim(), org: b.org });
+  maybeSign(req, { type: 'inspection', id: i.id, slot: 'hold', signer });
   notifyHold(p, out);
   res.json(out);
 });
@@ -708,11 +788,15 @@ portalRouter.post('/ncrs/:nid/closeout', requireClient, (req, res) => {
   const b = req.body || {};
   if (b.decision === 'reject') {
     if (n.status !== 'awaiting_closeout') throw new HttpError(400, 'Nothing to reject.');
+    voidSignatures('ncr', n.id, 'Close-out not accepted');
     db.prepare("UPDATE ncrs SET status = 'open', closeout_note = ? WHERE id = ?").run(`Not accepted by ${req.portalClient.name}: ${String(b.note || '').slice(0, 900)}`, n.id);
     notifyQuality({ project: p, key: `ncr-reject:${n.id}:${Date.now()}`, title: `${n.code} close-out not accepted`, body: String(b.note || '').slice(0, 200) });
     return res.json(loadNcr(n.id, { admin: false }));
   }
+  const signer = clientSigner(req, 'Consultant', { name: String(b.by || '').trim(), org: b.org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = closeNcr(n, { by: String(b.by || req.portalClient.name).trim(), org: b.org, note: b.note, side: 'inspector' });
+  maybeSign(req, { type: 'ncr', id: n.id, slot: 'accepted', signer });
   notifyQuality({ project: p, key: `ncr-closed:${n.id}`, title: `${n.code} closed out`, body: `${req.portalClient.name} accepted the close-out of ${n.title}.` });
   res.json(out);
 });
@@ -740,7 +824,10 @@ portalRouter.get('/variations/:vid/files/:fid', requireClient, (req, res) => {
 portalRouter.post('/variations/:vid/decide', requireClient, (req, res) => {
   const { v, p } = certifierVariation(req, req.params.vid);
   const b = req.body || {};
+  const signer = clientSigner(req, 'Certifier', { name: String(b.decided_by || '').trim(), org: b.decided_org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = decideVariation(v, b, { method: 'portal', by: String(b.decided_by || req.portalClient.name).trim(), org: b.decided_org });
+  maybeSign(req, { type: 'variation', id: v.id, slot: 'decided', signer });
   notifyDecision(p, out);
   res.json(out);
 });
@@ -748,7 +835,10 @@ portalRouter.post('/variations/:vid/decide', requireClient, (req, res) => {
 portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   const { a, p } = clientApplication(req, req.params.aid, { certifierOnly: true });
   const b = req.body || {};
+  const signer = clientSigner(req, 'Certifier', { name: String(b.cert_by || '').trim(), org: b.cert_org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = certifyApplication(a, b, { method: 'portal', by: String(b.cert_by || req.portalClient.name).trim(), org: b.cert_org });
+  maybeSign(req, { type: 'certificate', id: a.id, slot: 'certified', signer });
   const cur = p.cost_currency === 'USD' ? '$' : '₦';
   notifyCostAlert({
     project: p,
@@ -758,6 +848,9 @@ portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   });
   res.json(out);
 });
+
+// The client's own signature (used when certifying, approving and accepting in the portal).
+signatureRoutes(portalRouter, (req) => (req.portalClient ? { kind: 'client', id: req.portalClient.id } : null));
 
 portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 

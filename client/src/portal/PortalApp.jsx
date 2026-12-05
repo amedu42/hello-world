@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { AuthShell } from '../pages/AuthPages.jsx';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
 import PortalProjectView from '../components/PortalProjectView.jsx';
+import { PORTAL_SIG, SignatureCard } from '../components/Signature.jsx';
 
 export default function PortalApp() {
   const [me, setMe] = useState(undefined);
@@ -32,6 +33,7 @@ export default function PortalApp() {
         <>
           <Route path="/portal" element={<ProjectList me={me} onLogout={reload} />} />
           <Route path="/portal/projects/:id" element={<ProjectPage me={me} onLogout={reload} />} />
+          <Route path="/portal/signature" element={<SignaturePage me={me} onLogout={reload} />} />
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </>
       )}
@@ -163,10 +165,23 @@ function PortalTop({ me, onLogout, company }) {
         <span>{company?.name || 'Client portal'}</span>
       </Link>
       <div className="topbar-right">
-        <span className="portal-who small">{me.client.name}</span>
+        <Link to="/portal/signature" className="portal-who small" title="Your signature">{me.client.name}</Link>
         <button className="btn ghost sm portal-logout" onClick={logout}>Log out</button>
       </div>
     </header>
+  );
+}
+
+function SignaturePage({ me, onLogout }) {
+  return (
+    <>
+      <PortalTop me={me} onLogout={onLogout} />
+      <main className="container narrow">
+        <nav className="crumbs"><Link to="/portal">Your projects</Link> / <span>Your signature</span></nav>
+        <SignatureCard base={PORTAL_SIG} />
+        <PortalFooter />
+      </main>
+    </>
   );
 }
 

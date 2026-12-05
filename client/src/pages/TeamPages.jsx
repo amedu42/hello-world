@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { SignatureCard } from '../components/Signature.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -257,6 +258,7 @@ export function AccountPage() {
         save={(name) => api.put('/api/auth/profile', { name })}
         onSaved={reload}
       />
+      {!me.user.must_change_password && <SignatureCard />}
       <section className="card">
         <h2>Change password</h2>
         <form onSubmit={submit} className="stack">
