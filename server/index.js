@@ -23,6 +23,7 @@ import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
 import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
+import { partnersRouter } from './partners.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
@@ -75,6 +76,7 @@ app.use('/api/portal', portalRouter); // client portal: its own login, separate 
 app.use('/shared', sharedRouter);
 app.use('/shared', meetingsSharedRouter); // meeting agendas and minutes: secure link, no login // documents issued by transmittal: secure link, no login
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
+app.use('/api', partnersRouter); // partner signup links (the lookup needs no login; the admin routes check it)
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
 app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireVerified(req, res, next)));

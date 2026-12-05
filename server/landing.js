@@ -1,6 +1,7 @@
 // Public homepage (marketing site). Plain server-rendered HTML so it loads fast and search engines
 // can read it. Links into the app use APP_ORIGIN when the homepage and app are on different domains
 // (e.g. proj4d.com and app.proj4d.com); otherwise they are relative.
+import { TRIAL_DAYS } from './plans.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -95,7 +96,7 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ['How much does Proj4D cost?', 'Every new company gets a 7-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to 3 team members and 2 projects, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.'],
+  ['How much does Proj4D cost?', `Every new company gets a ${TRIAL_DAYS}-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to 3 team members and 2 projects, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.`],
   ['Can AI really create our work programme?', 'Yes. Upload the working drawings (PDF or photos), the bill of quantities and any other documents, set the start and target completion dates and your working days, and AI drafts the phases, tasks, durations and links. Proj4D calculates the dates and critical path. You review and edit it, then download a Gantt PDF or MS Project XML, or use it as the project’s task list.'],
   ['Which reports can Proj4D produce?', 'Daily progress reports; weekly, monthly, project status and milestone reports; payment applications and certificates; variations; inspection, snag and NCR reports; RFI, site instruction and risk registers; meeting minutes; attendance and materials registers; and AI-generated work programmes. All download as PDFs in your company branding.'],
   ['Can we control costs and payments in Proj4D?', 'Yes, on the Professional and Business plans. Import the budget from your BOQ, record costs as they come in and see the value of work done, cost to date and forecast final cost by budget line. Prepare interim payment applications from site progress; your quantity surveyor or client certifies them in the portal, with retention, and you record the payments. Variations are priced, approved by the client and, when they add time, extend the completion date.'],
@@ -466,7 +467,7 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
   const year = new Date().getFullYear();
   const title = 'Proj4D – AI construction project management: programmes, site reports, costs and quality';
   const desc =
-    'Proj4D drafts your work programme with AI, records daily site progress from any phone, controls costs, valuations and variations, tracks quality, RFIs, site instructions and meetings, and gives your clients a portal where they certify, approve, sign and comment. Free 7-day trial.';
+    `Proj4D drafts your work programme with AI, records daily site progress from any phone, controls costs, valuations and variations, tracks quality, RFIs, site instructions and meetings, and gives your clients a portal where they certify, approve, sign and comment. Free ${TRIAL_DAYS}-day trial.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -514,7 +515,7 @@ ${navHtml(app)}
         <h1>From drawings to handover, <em>every project on track.</em></h1>
         <p class="lead">Draft the programme with AI, report from site every day, control costs and quality, keep every RFI and instruction on record, and give your clients a portal where they approve, certify and sign. One app, on any phone.</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="${app('/signup')}">Start your 7-day free trial</a>
+          <a class="btn btn-primary" href="${app('/signup')}">Start your ${TRIAL_DAYS}-day free trial</a>
           <a class="btn btn-ghost" href="#demo">Book a demo</a>
         </div>
         <ul class="hero-points">
@@ -836,7 +837,7 @@ ${navHtml(app)}
   <div class="wrap">
     <div class="start-card">
       <div>
-        <h2>Try everything free for 7 days</h2>
+        <h2>Try everything free for ${TRIAL_DAYS} days</h2>
         <p>Create your company account and use every feature, AI included, with your own projects and team. No card needed.</p>
         <div class="start-cta">
           <a class="btn btn-primary" href="${app('/signup')}">Start your free trial</a>
@@ -844,7 +845,7 @@ ${navHtml(app)}
         </div>
       </div>
       <div class="offers">
-        <div class="offer">${icon('check')}<div><b>7-day free trial</b><span>Every feature, including AI programmes and client reports.</span></div></div>
+        <div class="offer">${icon('check')}<div><b>${TRIAL_DAYS}-day free trial</b><span>Every feature, including AI programmes and client reports.</span></div></div>
         <div class="offer">${icon('check')}<div><b>Free plan, forever</b><span>Daily reports, registers and PDFs for teams of up to 3.</span></div></div>
         <div class="offer">${icon('shield')}<div><b>Your data stays yours</b><span>Private to your company, encrypted in transit.</span></div></div>
       </div>
@@ -944,7 +945,7 @@ const PLAN_CARD_FEATURES = {
 };
 
 const PRICING_FAQ = [
-  ['How does the free trial work?', 'Every new company gets 7 days of every feature, AI included, with no card needed. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.'],
+  ['How does the free trial work?', `Every new company gets ${TRIAL_DAYS} days of every feature, AI included, with no card needed. If you came to us through one of our partners, their link gives you a longer trial. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.`],
   ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Nigerian customers pay in naira; customers elsewhere can pay in US dollars.'],
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
@@ -960,7 +961,7 @@ const PRICING_FAQ = [
 ];
 
 /** Public plans and pricing page, rendered on each request so it always shows the current prices. */
-export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = 7 } = {}) {
+export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const title = 'Plans and pricing – Proj4D';
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;

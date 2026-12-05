@@ -5,7 +5,7 @@ import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
 import { EventEmitter } from 'node:events';
 import { appUrl, companyInviteEmail, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
-import { PLANS, TRIAL_DAYS, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
+import { PLANS, TRIAL_DAYS, activePartner, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
 
 // ------------------------------------------------------------------ schema
 
@@ -476,10 +476,15 @@ authRouter.post(
     if (b.accept_terms !== true) throw new AuthError(400, 'Please accept the Terms of Service and Privacy Policy.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'An account with this email already exists. Log in instead; another company can invite that account to join them.');
 
+    // A partner link gives a longer trial. A link that is no longer valid just gives the usual one.
+    const partner = b.partner ? activePartner(b.partner) : null;
+    const trialDays = partner ? partner.trial_days : TRIAL_DAYS;
     const userId = tx(() => {
       // Every new company starts with a free trial of all paid features (no card needed).
-      const trialEnds = new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString();
-      const cid = db.prepare('INSERT INTO companies (name, trial_ends_at) VALUES (?, ?)').run(company, trialEnds).lastInsertRowid;
+      const trialEnds = new Date(Date.now() + trialDays * 86400000).toISOString();
+      const cid = db
+        .prepare('INSERT INTO companies (name, trial_ends_at, trial_days, partner_id) VALUES (?, ?, ?, ?)')
+        .run(company, trialEnds, trialDays, partner?.id ?? null).lastInsertRowid;
       // Without email sending there's no way to confirm the address, so the account counts as verified.
       const verifiedNow = !mailEnabled() || (PLATFORM_ADMIN_EMAIL && email === PLATFORM_ADMIN_EMAIL);
       const uid = db
@@ -498,8 +503,8 @@ authRouter.post(
     startSession(req, res, userId, user.company_id);
     let verificationSent = false;
     if (!user.email_verified_at) verificationSent = await sendVerification(req, user).catch((e) => (console.error('Verification email failed:', e.message), false));
-    authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent });
-    res.status(201).json({ ok: true, verification_sent: verificationSent });
+    authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent, partner, trialDays });
+    res.status(201).json({ ok: true, verification_sent: verificationSent, trial_days: trialDays, partner: partner ? partner.name : null });
   })
 );
 
@@ -911,7 +916,8 @@ authRouter.get('/admin/companies', requireUser, requirePlatformAdmin, (_req, res
         (SELECT COUNT(*) FROM reports r JOIN projects p ON p.id = r.project_id WHERE p.company_id = c.id) AS report_count,
         (SELECT MAX(u.last_login) FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.status = 'active') AS last_login,
         (SELECT u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_email,
-        (SELECT u.email_verified_at IS NOT NULL FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_verified
+        (SELECT u.email_verified_at IS NOT NULL FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_verified,
+        (SELECT name FROM partners WHERE id = c.partner_id) AS partner_name
        FROM companies c ORDER BY c.created_at DESC, c.id DESC`
     )
     .all();

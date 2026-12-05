@@ -395,7 +395,7 @@ export function AdminPage() {
                 <tbody>
                   {data.companies.map((c) => (
                     <tr key={c.id}>
-                      <td className="cell-title"><b>{c.name}</b></td>
+                      <td className="cell-title"><b>{c.name}</b>{c.partner_name && <div className="muted small">via {c.partner_name}</div>}</td>
                       <td className="muted break" data-label="Admin">{c.admin_email}{c.admin_email && !c.admin_verified && <span className="badge sm warn-badge" title="Hasn't confirmed their email yet">unconfirmed</span>}</td>
                       <td className="num" data-label="Users">{c.user_count}</td>
                       <td className="num" data-label="Projects">{c.project_count}</td>
@@ -445,11 +445,117 @@ export function AdminPage() {
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
           <PmRequests />
+          <Partners />
           <PriceEditor />
           <DemoRequests />
         </>
       )}
     </>
+  );
+}
+
+/** Partner signup links: /signup?partner=<code> gives a longer free trial and is counted here. */
+function Partners() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [f, setF] = useState({ name: '', code: '', trial_days: 30, notes: '' });
+  const [copied, setCopied] = useState(null);
+  useEffect(() => {
+    api.get('/api/admin/partners').then((d) => setRows(d.partners)).catch((e) => setError(e.message));
+  }, []);
+  const origin = window.location.origin;
+  const linkFor = (p) => `${origin}/signup?partner=${p.code}`;
+  const slug = (t) => t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const add = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const d = await api.post('/api/admin/partners', f);
+      setRows(d.partners);
+      setAdding(false);
+      setF({ name: '', code: '', trial_days: 30, notes: '' });
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const update = async (p, body, question) => {
+    if (question && !confirm(question)) return;
+    setError(null);
+    try {
+      setRows((await api.put(`/api/admin/partners/${p.id}`, body)).partners);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const copy = async (p) => {
+    try {
+      await navigator.clipboard.writeText(linkFor(p));
+      setCopied(p.id);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      prompt('Copy this link:', linkFor(p));
+    }
+  };
+  return (
+    <section className="card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">Partner links</h2>
+        {!adding && <button className="btn sm" onClick={() => setAdding(true)}>+ Partner</button>}
+      </div>
+      <p className="muted small">Companies that sign up through a partner’s link get a longer free trial (30 days unless you set another length) and are counted below. Everyone else gets the standard trial.</p>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {adding && (
+        <form className="stack partner-form" onSubmit={add}>
+          <div className="grid-3">
+            <Field label="Partner name"><input value={f.name} required autoFocus onChange={(e) => setF((x) => ({ ...x, name: e.target.value, code: x.code && x.code !== slug(x.name) ? x.code : slug(e.target.value) }))} /></Field>
+            <Field label="Link code" hint={`${origin}/signup?partner=${f.code || '…'}`}><input value={f.code} required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" title="3 to 40 lowercase letters, numbers or hyphens" onChange={(e) => setF((x) => ({ ...x, code: e.target.value.toLowerCase() }))} /></Field>
+            <Field label="Free trial (days)"><input type="number" min="1" max="90" required value={f.trial_days} onChange={(e) => setF((x) => ({ ...x, trial_days: e.target.value }))} /></Field>
+          </div>
+          <Field label="Notes (only you see these)"><input value={f.notes} onChange={(e) => setF((x) => ({ ...x, notes: e.target.value }))} placeholder="Contact, agreement, commission…" /></Field>
+          <div className="row gap end">
+            <button type="button" className="btn ghost sm" onClick={() => setAdding(false)}>Cancel</button>
+            <button className="btn primary sm">Add partner</button>
+          </div>
+        </form>
+      )}
+      {!rows ? null : !rows.length ? (
+        !adding && <p className="muted small">No partners yet.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table compact stack-mobile">
+            <thead><tr><th>Partner</th><th>Link</th><th className="num">Trial</th><th className="num">Signups</th><th className="num">On trial</th><th className="num">Paying</th><th /></tr></thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={p.id} className={p.active ? '' : 'muted'}>
+                  <td className="cell-title"><b>{p.name}</b>{!p.active && <span className="badge sm">off</span>}{p.notes && <div className="muted small">{p.notes}</div>}</td>
+                  <td data-label="Link" className="break small">{linkFor(p)}</td>
+                  <td className="num nowrap" data-label="Trial">{p.trial_days} days</td>
+                  <td className="num" data-label="Signups">{p.signups}</td>
+                  <td className="num" data-label="On trial">{p.on_trial}</td>
+                  <td className="num" data-label="Paying">{p.paying}</td>
+                  <td className="right nowrap">
+                    {p.active ? <button className="btn ghost sm" onClick={() => copy(p)}>{copied === p.id ? 'Copied' : 'Copy link'}</button> : null}{' '}
+                    <button
+                      className="btn ghost sm"
+                      onClick={() => {
+                        const v = prompt(`Free trial for new signups through ${p.name} (1 to 90 days):`, p.trial_days);
+                        if (v != null && v !== '') update(p, { trial_days: v });
+                      }}
+                    >
+                      Trial length
+                    </button>{' '}
+                    <button className="btn ghost sm" onClick={() => update(p, { active: !p.active }, p.active ? `Turn off ${p.name}'s link? People who open it will get the standard trial instead.` : null)}>
+                      {p.active ? 'Turn off' : 'Turn on'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

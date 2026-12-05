@@ -160,7 +160,7 @@ export function TermsPage() {
           <h2>8. Plans, trial and payment</h2>
           <ul>
             <li>Proj4D has a Free plan and paid plans. What each plan includes and its price are shown on the Plan &amp; billing page when you subscribe.</li>
-            <li>New companies get a 7-day free trial of all features. No card is needed. When the trial ends, the company moves to the Free plan unless it subscribes.</li>
+            <li>New companies get a 14-day free trial of all features, or a longer trial when they sign up through a partner’s link. No card is needed. When the trial ends, the company moves to the Free plan unless it subscribes.</li>
             <li>Paid plans are billed in advance, monthly or yearly, through our payment provider Paystack, and <b>renew automatically</b> at the end of each period until cancelled.</li>
             <li>You can cancel at any time from the Plan &amp; billing page. You keep the paid plan until the end of the period already paid for; payments already made are not refunded except where the law requires.</li>
             <li>When you change to a different paid plan, the new plan starts immediately and is charged in full; unused time on the previous plan is not refunded.</li>
