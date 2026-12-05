@@ -800,6 +800,10 @@ tr.editing td { vertical-align: middle; }
 .billing .current-plan { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: center; margin-bottom: 16px; }
 .billing .current-plan-name { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; margin: 4px 0 6px; display: flex; align-items: center; gap: 8px; }
 .billing .current-plan p { margin: 0 0 12px; }
+.billing .plan-modules { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.billing .plan-modules li { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line, #dfe5ec); }
+.billing .plan-modules li.on { background: #e8f6ee; border-color: #bfe5cd; color: #17643a; }
+.billing .plan-modules li.off { color: #8a96a5; background: transparent; }
 .billing .stat-of { font-size: 14px; color: var(--muted); font-weight: 600; }
 .billing .small-value { font-size: 18px; }
 .plan-toggles { margin: 8px 0 14px; }

@@ -61,9 +61,16 @@ export function TermsPage() {
 
           <h2>1. The service</h2>
           <p>
-            Proj4D is a web application for tracking construction project progress: importing work programmes, recording daily site reports (activities, progress,
-            weather, resources, deliveries, visitors, issues and photos), calculating progress and producing PDF reports. Optional AI features help fill in reports,
-            write summaries, read programme files and suggest risks.
+            Proj4D is a web application for managing construction projects. Depending on the plan, it lets you import or generate work programmes; record daily site
+            reports (activities, progress, weather, resources, deliveries, visitors, issues and photos), attendance and materials; control costs, variations,
+            payment applications and certificates; manage RFIs, site instructions, drawings, transmittals and meetings; record inspections, hold points, snags,
+            non-conformances, tests, risks and safety incidents; share a project with clients through the client portal; comment on and electronically sign
+            documents; and produce PDF reports. Optional AI features help fill in reports, write summaries and progress reports, read programmes and bills of
+            quantities, draft meeting minutes and suggest risks.
+          </p>
+          <p>
+            Proj4D is a tool for recording and sharing project information. We are not a party to your construction contracts, and we do not act as your
+            contract administrator, certifier, engineer or safety adviser.
           </p>
 
           <h2>2. Accounts</h2>
@@ -86,10 +93,46 @@ export function TermsPage() {
           <p>
             You own everything your company puts into Proj4D ("Customer Data"). You give us permission to store, process, back up and display Customer Data only as
             needed to provide, secure and support the service, including sending it to the service providers listed in our <Link to="/privacy">Privacy Policy</Link>.
-            You are responsible for having the right to upload Customer Data, including photos and the names of people (such as visitors) that appear in reports.
+            Customer Data includes what your client portal users add to your projects, such as comments, answers, certifications and instructions. You are
+            responsible for having the right to upload Customer Data, including photos, drawings and documents, and the names and details of people (such as
+            visitors, meeting attendees and people involved in safety incidents) that appear in your records.
           </p>
 
-          <h2>4. Acceptable use</h2>
+          <h2>4. Client portal and people outside your company</h2>
+          <ul>
+            <li>
+              You decide who to invite to a project's client portal (for example your client, consultants and certifiers), what role each has and what is shared
+              with them. You are responsible for inviting the right people, keeping the list up to date and removing access when it is no longer needed.
+            </li>
+            <li>
+              Portal users can see what you share, comment on reports and, depending on their role, certify payment applications, approve or reject variations,
+              answer RFIs, release hold points and issue site instructions. These actions are recorded for you and your client; whether they are binding is
+              decided by your contract with them, not by Proj4D.
+            </li>
+            <li>
+              When you send meeting invitations, minutes, transmittals or other documents from Proj4D, they are emailed on your behalf with links that expire
+              after a set time. Only send them to people entitled to receive them.
+            </li>
+          </ul>
+
+          <h2>5. Electronic signatures</h2>
+          <ul>
+            <li>
+              Each person can save a signature (drawn or uploaded) and add it to documents in the app or the client portal. Each signature records who signed,
+              in what capacity, when and from which device. If a signed document is reopened or changed, its signatures are voided and the document must be signed
+              again.
+            </li>
+            <li>
+              A signature can only be added by the logged-in person it belongs to. Keep your login private: anyone using it can sign as you. We confirm a
+              signer's email address and login, not their legal identity.
+            </li>
+            <li>
+              Whether an electronic signature is acceptable for a particular document is a matter for you, the other parties and your contract and local law.
+              Where a wet-ink or certified digital signature is required, use one.
+            </li>
+          </ul>
+
+          <h2>6. Acceptable use</h2>
           <p>You must not:</p>
           <ul>
             <li>try to access another company's data or bypass security or usage limits;</li>
@@ -99,14 +142,22 @@ export function TermsPage() {
             <li>resell or provide the service to third parties unless we agree in writing.</li>
           </ul>
 
-          <h2>5. AI features</h2>
+          <h2>7. AI features, calculations and your records</h2>
           <p>
-            AI-generated content (summaries, form entries filled from notes, activities read from programmes, and insights) can be incomplete or wrong. Review it before
-            relying on it. Proj4D does not replace professional judgement, contract administration, or the safety, quality and statutory records you are required to
-            keep.
+            AI-generated content (summaries, progress report text, form entries filled from notes, activities read from programmes, BOQ lines, draft minutes, risk
+            suggestions and insights) can be incomplete or wrong. Review it before relying on it or sending it to anyone.
+          </p>
+          <p>
+            Figures that Proj4D calculates, such as progress, forecast completion dates, value of work done, forecast final cost, valuations, retention and amounts
+            due, and days since a lost-time injury, depend on the information entered and are estimates to help you manage the project. Check them before using them
+            in an application, certificate or claim.
+          </p>
+          <p>
+            Proj4D does not replace professional judgement, contract administration, or the safety, quality and statutory records you are required to keep. In
+            particular, recording a safety incident in Proj4D does not report it to any authority; you remain responsible for any notifications the law requires.
           </p>
 
-          <h2>6. Plans, trial and payment</h2>
+          <h2>8. Plans, trial and payment</h2>
           <ul>
             <li>Proj4D has a Free plan and paid plans. What each plan includes and its price are shown on the Plan &amp; billing page when you subscribe.</li>
             <li>New companies get a 7-day free trial of all features. No card is needed. When the trial ends, the company moves to the Free plan unless it subscribes.</li>
@@ -114,6 +165,7 @@ export function TermsPage() {
             <li>You can cancel at any time from the Plan &amp; billing page. You keep the paid plan until the end of the period already paid for; payments already made are not refunded except where the law requires.</li>
             <li>When you change to a different paid plan, the new plan starts immediately and is charged in full; unused time on the previous plan is not refunded.</li>
             <li>If a renewal payment fails we retry for a few days, then move the company to the Free plan. If the company is over the Free plan's limits, nothing is deleted: extra members are paused until the plan is upgraded.</li>
+            <li>If you move to a plan that doesn't include a feature you have used (for example cost control or quality), its records are kept but can't be opened or changed until you move to a plan that includes it again. Ask us if you need an export first.</li>
             <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
             <li>
               Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
@@ -121,39 +173,39 @@ export function TermsPage() {
             </li>
           </ul>
 
-          <h2>7. Availability and backups</h2>
+          <h2>9. Availability and backups</h2>
           <p>
             We aim to keep Proj4D available and to back up data, but the service is provided without a guarantee of uninterrupted availability. We recommend you
             download PDF copies of reports you need for your records.
           </p>
 
-          <h2>8. Suspension and termination</h2>
+          <h2>10. Suspension and termination</h2>
           <ul>
             <li>You may stop using Proj4D at any time and ask us to close your account by emailing <Mail d={d} />.</li>
             <li>We may suspend or close an account that breaches these terms or puts the service or other customers at risk, with notice where reasonable.</li>
             <li>After closure you have 30 days to ask for an export of your data; after that we delete it, as described in the Privacy Policy.</li>
           </ul>
 
-          <h2>9. Disclaimers</h2>
+          <h2>11. Disclaimers</h2>
           <p>
             Except as stated in these terms, the service is provided "as is" and we make no other warranties, including fitness for a particular purpose, to the extent
             the law allows.
           </p>
 
-          <h2>10. Limitation of liability</h2>
+          <h2>12. Limitation of liability</h2>
           <p>
             To the extent the law allows, neither party is liable for indirect or consequential losses (including lost profits, delay costs or liquidated damages), and
             our total liability in any 12-month period is limited to the fees you paid us in that period. Nothing in these terms limits liability that cannot be limited
             by law.
           </p>
 
-          <h2>11. Changes to these terms</h2>
+          <h2>13. Changes to these terms</h2>
           <p>We may update these terms. We'll give notice of material changes by email or in the app at least 30 days before they take effect.</p>
 
-          <h2>12. Governing law</h2>
+          <h2>14. Governing law</h2>
           <p>These terms are governed by the laws of {d.governing_law}, and its courts have jurisdiction over disputes.</p>
 
-          <h2>13. Contact</h2>
+          <h2>15. Contact</h2>
           <p>{d.business_name} · <Mail d={d} /></p>
         </>
       )}
@@ -188,8 +240,34 @@ export function PrivacyPage() {
             <li><b>Technical data:</b> a login session cookie, your IP address (used to protect sign-in from abuse and recorded in our hosting provider's logs), and the date of your last login.</li>
             <li><b>On your device:</b> an unfinished daily report may be saved in your browser's local storage until you submit it. It is not sent to us until then.</li>
             <li>
-              <b>Client portal:</b> when a company invites a client to follow a project, we store the client's name, email address, a hashed password and when
-              they last logged in or viewed the project. Clients see only the projects they were invited to, and only what the company chooses to share.
+              <b>Costs, contracts and payments:</b> budgets and bills of quantities, costs with supplier names and receipt photos, variations, payment applications,
+              valuations and certificates.
+            </li>
+            <li>
+              <b>Communication records:</b> RFIs and answers, site instructions, drawings and documents with their revisions, transmittals, and meetings with
+              agendas, minutes and actions. For people outside the company who receive these (for example meeting attendees and transmittal recipients) we store
+              their name, email address, company, attendance and when they opened the link we emailed them.
+            </li>
+            <li>
+              <b>Quality and safety records:</b> inspections, checklists and hold points, snags, non-conformances, tests, risks and safety incidents. Incident records
+              can include the names of the people involved and the nature of any injury, which is health information. Companies should record only what they need
+              for their safety records and legal duties, and limit who can see it.
+            </li>
+            <li>
+              <b>Client portal:</b> when a company invites a client, consultant or certifier to follow a project, we store their name, email address, organisation,
+              role, a hashed password and when they last logged in or viewed the project. Portal users see only the projects they were invited to, and only what the
+              company chooses to share. What they add (comments, answers to RFIs, certifications, approvals and instructions) is recorded with their name and the
+              time, and becomes part of that company's project records.
+            </li>
+            <li>
+              <b>Comments:</b> comments and replies on reports, with the author's name, role, organisation and the time. Everyone on the project who can see the
+              report sees its comments. When you delete a comment it is hidden from everyone on the project; its text stays in the project's records until the project or the company's account is deleted.
+            </li>
+            <li>
+              <b>Electronic signatures:</b> the signature image you save, your position, and for each document you sign a copy of the signature with your name, the
+              capacity you signed in, your organisation, the time, your IP address and your browser or device type. These records show who signed and when, and
+              are kept with the document (marked void if the document is reopened or changed). You can replace or delete your saved signature at any time;
+              that doesn't change documents you have already signed.
             </li>
             <li><b>Notifications:</b> if you turn notifications on, we store your device's push address and your notification settings (types, reminder times, working days and time zone). You can turn them off at any time on the Notifications page or in your device settings.</li>
           </ul>
@@ -199,6 +277,11 @@ export function PrivacyPage() {
             <li>to provide the service: logging in, storing and showing your projects and reports, and producing PDFs;</li>
             <li>to keep it secure: separating each company's data, limiting repeated login attempts and investigating misuse;</li>
             <li>to contact you about your account, for example confirming your email address, a welcome email with tips for getting started, password reset emails and important service notices;</li>
+            <li>
+              to send emails a company asks Proj4D to send for a project, for example portal invitations, comment and reply notifications, meeting invitations and
+              minutes, transmittals, RFIs and instructions. These are sent on that company's behalf;
+            </li>
+            <li>to keep a reliable record of who signed, certified, approved or instructed what, and when;</li>
             <li>to support you when you ask for help.</li>
           </ul>
           <p>We do not sell personal data or use it for advertising.</p>
@@ -220,11 +303,12 @@ export function PrivacyPage() {
               <b>Paystack</b> (payments): when an admin subscribes, Paystack receives their email address and collects the card, bank or USSD payment details on its own
               secure pages. We never see or store full card numbers; we keep the plan, amounts, dates and payment references.
             </li>
-            <li><b>Email delivery provider</b>: sends password reset and account emails.</li>
+            <li><b>Email delivery provider</b>: sends account emails and the project emails described above.</li>
             <li><b>Browser push services</b> (Google, Apple or Mozilla, depending on your device): deliver the notifications you turn on. They receive the notification in encrypted form.</li>
             <li>
               <b>Anthropic</b> (AI features{d.ai_enabled ? '' : ', when enabled'}): when you use AI features, the relevant content (such as report details, typed site
-              notes, a programme file, drawings and a BOQ for programme generation, or the figures, notes and photos for a progress report) is sent to Anthropic's Claude API to produce the result. Anthropic processes it under its commercial terms; see
+              notes, a programme file, drawings and a BOQ for programme generation, the figures, notes and photos for a progress report, a meeting's notes, attendees
+              and actions for draft minutes, or a project summary for risk suggestions) is sent to Anthropic's Claude API to produce the result. Anthropic processes it under its commercial terms; see
               anthropic.com/legal for how it handles API data.
             </li>
           </ul>
@@ -236,6 +320,11 @@ export function PrivacyPage() {
             overwritten on their normal cycle). A company admin can remove a user from their company at any time. If that person belongs to no other company and has
             no open invitations, their account is deleted; otherwise it stays for their other companies.
           </p>
+          <p>
+            When a person is removed from a company or a client portal, the records they created there (reports, comments, approvals, certifications and
+            signatures) stay with the project, because they form part of the company's project history. Links emailed to people outside the company (for
+            example meeting minutes and transmittals) stop working after a set period (currently 120 and 90 days).
+          </p>
 
           <h2>6. Security</h2>
           <p>
@@ -246,8 +335,9 @@ export function PrivacyPage() {
           <h2>7. Your rights</h2>
           <p>
             Depending on where you live, you may have the right to access, correct, export or delete your personal data, or to object to some processing. Each company's
-            admin can correct or remove the users on their team directly. For anything else, email <Mail d={d} />. If your request concerns your employer's project data, we may refer
-            it to them. You may also complain to your local data protection authority.
+            admin can correct or remove the users on their team directly. For anything else, email <Mail d={d} />. If your request concerns a company's project data, for example as a
+            client portal user, meeting attendee or a person named in an incident record, we may refer it to that company, which decides how its project records are
+            kept. You may also complain to your local data protection authority.
           </p>
 
           <h2>8. Children</h2>

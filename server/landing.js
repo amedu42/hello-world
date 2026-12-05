@@ -937,10 +937,10 @@ const money = (amount, cur) =>
 const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur === 'NGN' ? 1 : 100)) / (cur === 'NGN' ? 1 : 100), cur);
 
 const PLAN_CARD_FEATURES = {
-  free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
+  free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
-  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 
 const PRICING_FAQ = [
@@ -950,6 +950,9 @@ const PRICING_FAQ = [
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade.'],
   ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
+  ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the portal don’t need a plan or a place on your team. Professional includes up to 5 per project and Business is unlimited. They see only what you share, can comment on reports and, depending on their role, certify payment applications, approve variations, answer RFIs, release hold points and issue site instructions.'],
+  ['Which plan do I need for cost control or quality?', 'Cost control, variations, payment applications and certificates, RFIs, site instructions, the drawing register and meetings come with Professional. Inspections and hold points, snags, NCRs, tests, the risk register and safety incidents come with Business. You can try them all during the free trial.'],
+  ['Are electronic signatures included?', 'Yes, on every plan. Each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app or the client portal. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
   ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
   ['What is the daily AI programme limit?', 'The number of work programmes your company can generate with AI each day: 5 on Starter, 20 on Professional and 50 on Business. Editing and downloading a programme doesn’t count.'],
   ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
@@ -960,7 +963,7 @@ const PRICING_FAQ = [
 export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = 7 } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const title = 'Plans and pricing – Proj4D';
-  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
+  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
   const pm = prices.pm_service || {};
@@ -1026,18 +1029,35 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['Fill reports from site notes with AI', (p) => has(p, 'notes')],
       ['AI project insights', (p) => has(p, 'insights')],
     ]],
-    ['Cost control', [
-      ['Budget from your BOQ (Excel/CSV) or programme sections', (p) => has(p, 'costs')],
+    ['Costs, contracts and payments', [
+      ['Budget from your BOQ (Excel, CSV, or PDF read with AI) or programme sections', (p) => has(p, 'costs')],
       ['Costs from site with receipt photos; priced material deliveries', (p) => has(p, 'costs')],
       ['Value of work done, cost to date and forecast final cost', (p) => has(p, 'costs')],
+      ['Variations and extensions of time, approved in the portal', (p) => has(p, 'costs')],
+      ['Payment applications, valuations and certificates', (p) => has(p, 'costs')],
     ]],
-    ['Client reports and branding', [
+    ['Communication', [
+      ['RFIs, answered in the client portal', (p) => has(p, 'comms')],
+      ['Site instructions (issued in the portal or recorded on site)', (p) => has(p, 'comms')],
+      ['Drawing and document register with transmittals', (p) => has(p, 'comms')],
+      ['Meetings: agenda, AI minutes and action tracking', (p) => has(p, 'comms')],
+    ]],
+    ['Quality and safety', [
+      ['Inspections, checklists and hold points', (p) => has(p, 'quality')],
+      ['Snag lists, NCRs and test records', (p) => has(p, 'quality')],
+      ['Risk register with AI suggestions', (p) => has(p, 'risks')],
+      ['Safety incidents and days since a lost-time injury', (p) => has(p, 'risks')],
+    ]],
+    ['Client reports and sign-off', [
       ['PDF reports with your logo and colours', () => yes],
+      ['Electronic signatures on reports and certificates', () => yes],
+      ['Comments on reports (team and client)', () => yes],
       ['Weekly and monthly progress reports', (p) => has(p, 'progress_reports')],
       ['Project status (WIP) reports', (p) => has(p, 'progress_reports')],
       ['Milestone tracking reports', (p) => has(p, 'progress_reports')],
       ['No Proj4D branding on PDFs', (p) => has(p, 'white_label')],
       ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : p.client_seats) : no)],
+      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => has(p, 'client_portal')],
     ]],
     ['Support', [
       ['Email and WhatsApp support', () => yes],
@@ -1124,7 +1144,7 @@ ${navHtml(app, false)}
   <div class="wrap">
     <span class="pill">${icon('check')} ${trialDays}-day free trial on every plan · no card needed</span>
     <h1>Simple plans that grow with your projects</h1>
-    <p class="lead">Start free, then add AI programmes, client reports and bigger teams when you need them. Pay in naira or US dollars, monthly or yearly.</p>
+    <p class="lead">Start free, then add AI, cost control, quality and safety, client reports and bigger teams when you need them. Pay in naira or US dollars, monthly or yearly.</p>
     <div class="toggles">
       <div class="seg" role="group" aria-label="Billing period">
         <button type="button" data-interval="monthly" aria-pressed="true">Monthly</button>

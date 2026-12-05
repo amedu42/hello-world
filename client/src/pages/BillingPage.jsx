@@ -6,11 +6,20 @@ import { useAuth } from '../App.jsx';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
 
 const FEATURES = {
-  free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications'],
+  free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Fill reports from site notes with AI', 'AI project insights', 'Weekly, monthly, status and milestone reports with AI', 'Client portal (up to 5 clients per project)', 'Cost control: budget, costs and forecast final cost', 'Reports without Proj4D branding (your logo only)'],
-  business: ['Everything in Professional', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
+// What the current plan includes, shown under the plan name.
+const MODULES = [
+  ['AI', (f) => f.summaries],
+  ['Cost control and payments', (f) => f.costs],
+  ['RFIs, instructions and meetings', (f) => f.comms],
+  ['Client portal', (f) => f.client_portal],
+  ['Quality', (f) => f.quality],
+  ['Risks and safety', (f) => f.risks],
+];
 const limitText = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
 
 const guessCurrency = () => {
@@ -123,7 +132,7 @@ export default function BillingPage() {
       if (activeSub.status === 'attention') return `Your last renewal payment failed. Update your card to keep this plan (paid until ${end}).`;
       return `Cancelled. You keep this plan until ${end}, then move to Free.`;
     }
-    return 'Free forever. Upgrade any time for AI features and bigger teams.';
+    return 'Free forever. Upgrade any time for AI, cost control, quality and safety, and bigger teams.';
   };
 
   const usageRow = (label, used, limit) => (
@@ -154,6 +163,14 @@ export default function BillingPage() {
             {b.source === 'trial' && <span className="premium-tag">Trial</span>}
           </div>
           <p className="muted">{statusLine()}</p>
+          <ul className="plan-modules" aria-label="What your plan includes">
+            {MODULES.map(([label, on]) => (
+              <li key={label} className={on(b.features) ? 'on' : 'off'}>
+                <span aria-hidden="true">{on(b.features) ? '✓' : '–'}</span> {label}
+                <span className="sr-only">{on(b.features) ? ' (included)' : ' (not included)'}</span>
+              </li>
+            ))}
+          </ul>
           {data.is_admin && sub?.manageable && activeSub && (
             <div className="row gap wrap">
               <button className="btn ghost sm" onClick={manage} disabled={!!busy}>Update card</button>
@@ -165,14 +182,14 @@ export default function BillingPage() {
           {usageRow('Members', b.usage.members, b.limits.members)}
           {usageRow('Projects', b.usage.projects, b.limits.projects)}
           <div className="stat">
-            <div className="stat-label">AI features</div>
-            <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'None'}</div>
+            <div className="stat-label">Features</div>
+            <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'Core'}</div>
           </div>
         </div>
       </section>
 
       {!data.payments_enabled && (
-        <div className="note info">Online payment isn't switched on yet. <Link to="/home#demo">Contact us</Link> to subscribe.</div>
+        <div className="note info"><span>Online payment isn't switched on yet. <Link to="/home#demo">Contact us</Link> to subscribe.</span></div>
       )}
       {!data.is_admin && <div className="note info">Only your company admin can change the plan.</div>}
 
@@ -244,7 +261,8 @@ export default function BillingPage() {
       </div>
       <p className="muted small">
         Payments are processed securely by Paystack (card, bank transfer or USSD). Subscriptions renew automatically and you can cancel any time; you keep your plan until
-        the end of the period you paid for. If you go over the Free plan's limits after a trial or cancellation, nothing is deleted: extra members are paused until you upgrade.
+        the end of the period you paid for. If you go over the Free plan's limits after a trial or cancellation, nothing is deleted: extra members are paused until you upgrade,
+        and records from features your plan doesn't include stay saved until you upgrade again. <a href="/pricing#compare">Compare everything each plan includes</a>.
       </p>
 
       {data.payments.length > 0 && (
