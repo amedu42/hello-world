@@ -24,7 +24,7 @@ import { renderLanding, renderPricing } from './landing.js';
 import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { progressReportsRouter } from './progressReports.js';
-import { portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
+import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
 import { RETENTION_DAYS, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
@@ -231,14 +231,15 @@ app.put('/api/projects/:id', (req, res) => {
   res.json(getProject(req, req.params.id));
 });
 
-app.delete('/api/projects/:id', (req, res) => {
+app.delete('/api/projects/:id', async (req, res) => {
   const owned = getProject(req, req.params.id);
   requireCompanyAdmin(req);
   if (owned.company_id !== req.company.id) throw new HttpError(403, "Only the company that owns this project can delete it.");
   if (currentService(owned.id)) throw new HttpError(409, 'Our remote PM team is working on this project. Stop the service on the project’s PM team page before deleting it.');
   // Hidden at once and restorable for RETENTION_DAYS; then retention.js removes everything about it for good.
   db.prepare("UPDATE projects SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ?").run(req.user.name, owned.id);
-  res.json({ ok: true, purge_on: purgeDate(db.prepare('SELECT deleted_at FROM projects WHERE id = ?').get(owned.id).deleted_at), retention_days: RETENTION_DAYS });
+  const emailed = await notifyPortalProjectStatus(req, owned.id, { restored: false });
+  res.json({ ok: true, emailed, purge_on: purgeDate(db.prepare('SELECT deleted_at FROM projects WHERE id = ?').get(owned.id).deleted_at), retention_days: RETENTION_DAYS });
 });
 
 // Recently deleted projects (admins): restorable until they are removed for good.
@@ -250,7 +251,7 @@ app.get('/api/deleted-projects', (req, res) => {
   res.json({ retention_days: RETENTION_DAYS, projects: rows.map((p) => ({ ...p, purge_on: purgeDate(p.deleted_at) })) });
 });
 
-app.post('/api/deleted-projects/:id/restore', (req, res) => {
+app.post('/api/deleted-projects/:id/restore', async (req, res) => {
   requireCompanyAdmin(req);
   const p = db.prepare('SELECT * FROM projects WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL').get(req.params.id, req.company.id);
   if (!p) throw new HttpError(404, 'That project is no longer in Recently deleted.');
@@ -260,7 +261,8 @@ app.post('/api/deleted-projects/:id/restore', (req, res) => {
     throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan, or delete another project, to restore this one.`);
   }
   db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(p.id);
-  res.json(getProject(req, p.id));
+  const emailed = await notifyPortalProjectStatus(req, p.id, { restored: true });
+  res.json({ ...getProject(req, p.id), emailed });
 });
 
 // ------------------------------------------------------------------ Programme & activities

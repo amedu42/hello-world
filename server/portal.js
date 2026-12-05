@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, decodeReport, computeOverall, UPLOAD_DIR } from './db.js';
 import { companyProject, hashPassword, verifyPassword } from './auth.js';
-import { appUrl, clientInviteEmail, clientReportEmail, clientResetEmail, sendMail } from './mail.js';
+import { appUrl, clientInviteEmail, clientProjectStatusEmail, clientReportEmail, clientResetEmail, sendMail } from './mail.js';
 import { planOf } from './plans.js';
 import { computeReportData, loadById, view as reportView } from './progressReports.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
@@ -380,7 +380,7 @@ async function sendInvite(req, client, project, company) {
 // Tell a project's clients when a progress report is published.
 appEvents.on('progress-report:published', ({ reportId, projectId }) => {
   const project = db.prepare('SELECT p.*, c.name AS company_name, c.status AS company_status FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(projectId);
-  if (!project || project.deleted_at || project.company_status !== 'active' || !seatsFor(project.company_id)) return;
+  if (!project || project.deleted_at || project.company_status !== 'active' || seatsFor(project.company_id) === 0) return;
   const r = reportView(loadById(reportId));
   const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const period = r.period_from ? `${fmt(r.period_from)} – ${fmt(r.period_to)}` : `As of ${fmt(r.period_to)}`;
@@ -396,6 +396,34 @@ appEvents.on('progress-report:published', ({ reportId, projectId }) => {
     }).catch((e) => console.error('Client report email failed:', e.message));
   }
 });
+
+/**
+ * Tell a project's portal users that it was deleted (gone from their portal) or restored. Sent to everyone who could
+ * see the project in the portal just before it was deleted, or can see it again after it was restored.
+ * Returns how many emails were sent.
+ */
+export async function notifyPortalProjectStatus(req, projectId, { restored }) {
+  const project = db.prepare('SELECT p.*, c.name AS company_name, c.status AS company_status FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(projectId);
+  if (!project || project.company_status !== 'active' || seatsFor(project.company_id) === 0) return 0;
+  const clients = db
+    .prepare('SELECT cu.*, pc.id AS pc_id, pc.created_at AS pc_created FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.password_hash IS NOT NULL')
+    .all(projectId);
+  const base = baseUrl(req);
+  let sent = 0;
+  for (const c of clients) {
+    if (availability({ ...project, pc_id: c.pc_id, pc_created: c.pc_created })) continue;
+    try {
+      await sendMail({
+        to: c.email,
+        ...clientProjectStatusEmail({ clientName: c.name, company: project.company_name, project: project.name, restored, link: restored ? `${base}/portal/projects/${projectId}` : `${base}/portal` }),
+      });
+      sent++;
+    } catch (e) {
+      console.error('Portal project email failed:', e.message);
+    }
+  }
+  return sent;
+}
 
 // ================================================================== client-facing API (/api/portal)
 

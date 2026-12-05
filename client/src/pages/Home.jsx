@@ -17,7 +17,8 @@ export default function Home() {
   const location = useLocation();
   const [notice, setNotice] = useState(() => {
     const d = location.state?.deleted;
-    return d ? `“${d.name}” was moved to Recently deleted. An admin can restore it until ${fmtDate(d.purge_on)}; after that it is removed for good.` : null;
+    const told = d?.emailed ? ` We emailed its ${d.emailed === 1 ? 'client portal user' : `${d.emailed} client portal users`} that it's no longer in their portal.` : '';
+    return d ? `“${d.name}” was moved to Recently deleted. An admin can restore it until ${fmtDate(d.purge_on)}; after that it is removed for good.${told}` : null;
   });
 
   const load = () => api.get('/api/projects').then(setProjects).catch((e) => setError(e.message));
@@ -81,7 +82,7 @@ export default function Home() {
       {isAdmin && (
         <RecentlyDeleted
           onRestored={(p) => {
-            setNotice(`“${p.name}” has been restored.`);
+            setNotice(`“${p.name}” has been restored.${p.emailed ? ` We emailed its ${p.emailed === 1 ? 'client portal user' : `${p.emailed} client portal users`} that it's back in their portal.` : ''}`);
             load();
           }}
         />
