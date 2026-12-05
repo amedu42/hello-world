@@ -486,17 +486,19 @@ function CommsCard({ projectId }) {
   }, [projectId]);
   if (!s?.available) return null;
   const hasMeetings = mt && (mt.next || mt.actions_open || mt.meetings);
-  if (!s.rfis_open && !s.rfis_answered && !s.rfis_draft && !s.documents && !hasMeetings) return null;
+  if (!s.rfis_open && !s.rfis_answered && !s.rfis_draft && !s.documents && !s.si_open && !hasMeetings) return null;
   return (
     <section className="card risk-card">
       <div className="row between wrap gap">
-        <h2 className="no-margin">RFIs, meetings and actions</h2>
+        <h2 className="no-margin">RFIs, instructions, meetings and actions</h2>
         <Link className="btn ghost sm" to={`/projects/${projectId}/communication`}>Communication</Link>
       </div>
       <div className="risk-card-stats small">
         {mt?.next && <span>Next meeting <Link to={`/projects/${projectId}/meetings/${mt.next.id}`}><b>{mt.next.code}</b></Link> {fmtDate(mt.next.date, { weekday: 'short', day: 'numeric', month: 'short' })}{mt.next.time ? ` ${mt.next.time}` : ''}</span>}
         {mt && (mt.actions_open > 0 || mt.meetings > 0) && <span><b>{mt.actions_open}</b> open action{mt.actions_open === 1 ? '' : 's'}</span>}
         {mt?.actions_overdue > 0 && <span className="bad-text"><b>{mt.actions_overdue}</b> overdue</span>}
+        {s.si_to_ack > 0 && <Link className="bad-text" to={`/projects/${projectId}/communication?tab=instructions`}><b>{s.si_to_ack}</b> site instruction{s.si_to_ack === 1 ? '' : 's'} to acknowledge</Link>}
+        {s.si_open > 0 && <span><b>{s.si_open}</b> instruction{s.si_open === 1 ? '' : 's'} open{s.si_unconfirmed ? `, ${s.si_unconfirmed} verbal unconfirmed` : ''}{s.si_overdue ? `, ${s.si_overdue} overdue` : ''}</span>}
         <span><b>{s.rfis_open}</b> RFI{s.rfis_open === 1 ? '' : 's'} awaiting answer</span>
         {s.rfis_overdue > 0 && <span className="bad-text"><b>{s.rfis_overdue}</b> overdue</span>}
         {s.avg_response_days != null && <span>Average response <b>{s.avg_response_days} days</b></span>}

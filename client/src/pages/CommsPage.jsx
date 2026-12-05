@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { ActionsTab, MeetingsTab, NewMeetingModal } from './MeetingsPanels.jsx';
+import { InstructionsTab } from './InstructionsPanel.jsx';
 
 const RSTATUS = { draft: 'neutral', sent: 'risk', answered: 'ahead', closed: 'ahead' };
 const IMPACT = { unknown: 'Not sure', yes: 'Yes', no: 'No' };
@@ -13,7 +14,7 @@ const day = (s) => (s ? fmtDate(s.slice(0, 10)) : '–');
 export default function CommsPage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = ['documents', 'transmittals', 'meetings', 'actions'].includes(params.get('tab')) ? params.get('tab') : 'rfis';
+  const tab = ['instructions', 'documents', 'transmittals', 'meetings', 'actions'].includes(params.get('tab')) ? params.get('tab') : 'rfis';
   const setTab = (t) => setParams(t === 'rfis' ? {} : { tab: t }, { replace: true });
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -65,18 +66,18 @@ export default function CommsPage() {
       <div className="page-head">
         <div>
           <h1>Communication</h1>
-          <p className="muted">Ask the consultants in writing, keep the latest drawings in one place, run meetings and follow up every action.</p>
+          <p className="muted">Ask the consultants in writing, act on site instructions, keep the latest drawings in one place, run meetings and follow up every action.</p>
         </div>
         <div className="row gap wrap">
           {tab === 'rfis' && <a className="btn ghost" href={`/api/projects/${id}/rfis/register.pdf`}>RFI register PDF</a>}
           {admin && ['documents', 'transmittals'].includes(tab) && <button className="btn ghost" onClick={() => setOpenDoc('new')}>+ Document</button>}
-          {['meetings', 'actions'].includes(tab) ? <button className="btn primary" onClick={() => setNewMeeting(true)}>+ Meeting</button> : <button className="btn primary" onClick={() => setOpenRfi('new')}>+ RFI</button>}
+          {['meetings', 'actions'].includes(tab) ? <button className="btn primary" onClick={() => setNewMeeting(true)}>+ Meeting</button> : tab === 'instructions' ? null : <button className="btn primary" onClick={() => setOpenRfi('new')}>+ RFI</button>}
         </div>
       </div>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
 
-      {!['meetings', 'actions'].includes(tab) && <div className="kpi-row">
+      {!['meetings', 'actions', 'instructions'].includes(tab) && <div className="kpi-row">
         <div className="stat"><div className="stat-label">Awaiting answer</div><div className="stat-value">{s.rfis_open}</div><div className="stat-sub">{s.rfis_draft} draft{s.rfis_draft === 1 ? '' : 's'} not sent</div></div>
         <div className="stat"><div className="stat-label">Overdue RFIs</div><div className={`stat-value ${s.rfis_overdue ? 'bad' : ''}`}>{s.rfis_overdue}</div><div className="stat-sub">past the date needed</div></div>
         <div className="stat"><div className="stat-label">Average response</div><div className="stat-value">{s.avg_response_days == null ? '–' : `${s.avg_response_days}d`}</div><div className="stat-sub">{s.rfis_answered} answered, to close</div></div>
@@ -84,12 +85,13 @@ export default function CommsPage() {
       </div>}
 
       <div className="segmented" role="tablist">
-        {[['rfis', `RFIs (${data.rfis.length})`], ['documents', `Documents (${data.documents.length})`], ['transmittals', `Transmittals (${data.transmittals.length})`], ['meetings', 'Meetings'], ['actions', 'Actions']].map(([k, label]) => (
+        {[['rfis', `RFIs (${data.rfis.length})`], ['instructions', `Instructions${data.instructions_open ? ` (${data.instructions_open})` : ''}`], ['documents', `Documents (${data.documents.length})`], ['transmittals', `Transmittals (${data.transmittals.length})`], ['meetings', 'Meetings'], ['actions', 'Actions']].map(([k, label]) => (
           <label key={k} className={tab === k ? 'on' : ''}><input type="radio" name="ctab" checked={tab === k} onChange={() => setTab(k)} /> {label}</label>
         ))}
       </div>
 
       {tab === 'rfis' && <RfiList data={data} onOpen={setOpenRfi} />}
+      {tab === 'instructions' && <InstructionsTab projectId={id} setNotice={setNotice} initialOpen={params.get('si') ? Number(params.get('si')) : null} onOpenRfi={(rid) => { load(); setTab('rfis'); setOpenRfi(rid); }} />}
       {tab === 'documents' && <Documents data={data} admin={admin} onOpen={setOpenDoc} onIssue={setIssue} />}
       {tab === 'transmittals' && <Transmittals data={data} />}
       {tab === 'meetings' && <MeetingsTab projectId={id} onNew={() => setNewMeeting(true)} />}

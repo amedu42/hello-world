@@ -203,6 +203,7 @@ export default function PortalProjectView({ v, onReload }) {
         </section>
       )}
       {doingAction && <DoneModal a={doingAction} url={`/api/portal/actions/${doingAction.id}/done`} onClose={() => setDoingAction(null)} onDone={(msg) => { setDoingAction(null); setNotice(msg); onReload?.(); }} />}
+      {v.instructions && <PortalInstructions v={v} onReload={onReload} />}
       {v.rfis && (
         <section className="card certifier-card">
           <h2 className="no-margin">RFIs: questions for you</h2>
@@ -929,6 +930,164 @@ function AnswerRfiModal({ r, onClose, onDone }) {
         <Field label="Organisation / role" className="span2"><input value={f.org} onChange={set('org')} maxLength={160} placeholder="e.g. Adeyemi Architects" /></Field>
       </div>
       <Field label="Sketches or marked-up drawings" hint="PDF or photos, optional"><input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ site instructions
+const SI_TONE = { issued: 'risk', unconfirmed: 'behind', disputed: 'behind', acknowledged: 'risk', complied: 'ahead', withdrawn: 'neutral' };
+function PortalInstructions({ v, onReload }) {
+  const [issuing, setIssuing] = useState(false);
+  const [confirming, setConfirming] = useState(null);
+  const [showAll, setShowAll] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [error, setError] = useState(null);
+  const si = v.instructions;
+  const toConfirm = si.list.filter((x) => x.to_confirm);
+  const open = si.list.filter((x) => !x.to_confirm && ['issued', 'acknowledged'].includes(x.status));
+  const closed = si.list.filter((x) => ['complied', 'withdrawn'].includes(x.status));
+  const done = (msg) => { setNotice(msg); setIssuing(false); setConfirming(null); onReload?.(); };
+  const withdraw = async (x) => {
+    const note = prompt(`Withdraw ${x.code}? Say why (optional):`);
+    if (note === null) return;
+    try {
+      await api.post(`/api/portal/instructions/${x.id}/withdraw`, { note });
+      done(`${x.code} withdrawn. The contractor has been told.`);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const row = (x) => (
+    <div key={x.id} className={`si-item ${x.urgent && x.status !== 'complied' ? 'urgent' : ''}`}>
+      <div className="row between wrap gap">
+        <b>{x.code} {x.title}{x.urgent && <span className="badge sm urgent">Urgent</span>}</b>
+        <span className={`status-tag ${x.overdue ? 'behind' : SI_TONE[x.status]}`}>{x.overdue ? `Overdue · ${x.status_label}` : x.status_label}</span>
+      </div>
+      <div className="muted small">{[x.kind === 'instruction' ? `Issued by ${x.issued_by}${x.issued_role ? ` (${x.issued_role})` : ''}, ${d(x.issued_at.slice(0, 10))}` : `${x.kind === 'verbal' ? 'Given verbally' : 'Given in writing'} by ${x.given_by}, ${d(x.given_on)}; recorded by ${x.issued_by}`, x.category, x.location, x.required_by && `required by ${d(x.required_by)}`].filter(Boolean).join(' · ')}</div>
+      {x.description && <div className="small pre-wrap">{x.description}</div>}
+      {x.files.length > 0 && <div className="row wrap gap">{x.files.map((f, k) => <a key={k} className="file-chip" href={f.url} target="_blank" rel="noreferrer">{f.kind === 'complied' ? 'Done: ' : ''}{f.name || 'File'}</a>)}</div>}
+      {x.ack_at && x.kind === 'instruction' && <div className="small"><b>Contractor:</b> {x.response || 'acknowledged'} ({x.ack_by}, {d(x.ack_at.slice(0, 10))}){x.ack_note ? `. ${x.ack_note}` : ''}</div>}
+      {x.confirmed_at && <div className="small good-text">Confirmed by {x.confirmed_by}, {d(x.confirmed_at.slice(0, 10))}</div>}
+      {x.status === 'disputed' && <div className="small bad-text">Disputed: {x.dispute_note}</div>}
+      {x.complied_at && <div className="small good-text"><b>Complied</b> {d(x.complied_at.slice(0, 10))} ({x.complied_by}){x.complied_note ? `: ${x.complied_note}` : ''}</div>}
+      {x.status === 'withdrawn' && <div className="small muted">Withdrawn by {x.withdrawn_by}{x.withdrawn_note ? `: ${x.withdrawn_note}` : ''}</div>}
+      <SignedBy signatures={x.signatures} labels={{ issued: 'Issued by', recorded: 'Recorded by', acknowledged: 'Acknowledged by', confirmed: 'Confirmed by', complied: 'Complied with' }} />
+      <div className="row gap wrap">
+        <a className="btn ghost sm" href={x.pdf} target="_blank" rel="noreferrer">PDF</a>
+        {x.to_confirm && <button className="btn primary sm" onClick={() => setConfirming(x)}>{x.status === 'disputed' ? 'Review again' : 'Confirm or dispute'}</button>}
+        {x.mine && ['issued', 'acknowledged'].includes(x.status) && <button className="btn ghost sm" onClick={() => withdraw(x)}>Withdraw</button>}
+      </div>
+    </div>
+  );
+  return (
+    <section className="card certifier-card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">Site instructions</h2>
+        <div className="row gap wrap">
+          {si.list.length > 0 && <a className="btn ghost sm" href={`/api/portal/projects/${v.project.id}/instructions/register.pdf`} target="_blank" rel="noreferrer">Register PDF</a>}
+          <button className="btn primary sm" onClick={() => setIssuing(true)}>+ Issue an instruction</button>
+        </div>
+      </div>
+      <p className="muted small">Instruct the contractor in writing. They acknowledge it, tell you if it may cost more or take longer, and record when it’s done. Verbal instructions given on site appear here for you to confirm.</p>
+      {notice && <div className="note success"><span>{notice}</span></div>}
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {toConfirm.length > 0 && <><h3 className="list-head">To confirm</h3><div className="stack">{toConfirm.map(row)}</div></>}
+      {open.length > 0 && <><h3 className="list-head">Open</h3><div className="stack">{open.map(row)}</div></>}
+      {!toConfirm.length && !open.length && <p className="muted small">No open instructions.</p>}
+      {closed.length > 0 && (
+        <details className="rfi-answered" open={showAll} onToggle={(e) => setShowAll(e.target.open)}>
+          <summary className="small">Complied and withdrawn ({closed.length})</summary>
+          <div className="stack">{closed.map(row)}</div>
+        </details>
+      )}
+      {issuing && <IssueInstructionModal v={v} onClose={() => setIssuing(false)} onDone={done} />}
+      {confirming && <ConfirmInstructionModal x={confirming} onClose={() => setConfirming(null)} onDone={done} />}
+    </section>
+  );
+}
+
+function IssueInstructionModal({ v, onClose, onDone }) {
+  const cats = v.instructions.labels.categories;
+  const [f, setF] = useState({ title: '', description: '', category: 'other', location: '', required_by: '', urgent: false, by: '', org: '' });
+  const [files, setFiles] = useState([]);
+  const [sign, setSign] = useState(false);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/api/portal/me').then((me) => setF((o) => ({ ...o, by: me.client?.name || '' }))).catch(() => {});
+  }, []);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      Object.entries(f).forEach(([k, val]) => fd.append(k, String(val ?? '')));
+      if (sign) fd.append('sign', 'true');
+      for (const x of files) fd.append('files', x);
+      const out = await api.post(`/api/portal/projects/${v.project.id}/instructions`, fd);
+      onDone(`${out.code} issued. The contractor has been notified and will acknowledge it.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Issue a site instruction" wide onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.title.trim() || !f.description.trim() || !f.by.trim()} onClick={submit}>{busy ? 'Issuing…' : sign ? 'Sign and issue' : 'Issue'}</button></>}>
+      <ErrorNote error={error} />
+      <Field label="Instruction (short title)"><input value={f.title} onChange={set('title')} maxLength={160} placeholder="e.g. Move kitchen door D4 600 mm east" /></Field>
+      <Field label="What should the contractor do?"><textarea rows={4} value={f.description} onChange={set('description')} maxLength={6000} /></Field>
+      <div className="adj-grid">
+        <Field label="Category"><select value={f.category} onChange={set('category')}>{Object.entries(cats).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label="Location" hint="Optional"><input value={f.location} onChange={set('location')} maxLength={160} /></Field>
+        <Field label="Required by" hint="Optional"><input type="date" value={f.required_by} min={todayISO()} onChange={set('required_by')} /></Field>
+        <Field label="Your name"><input value={f.by} onChange={set('by')} maxLength={120} /></Field>
+        <Field label="Organisation / role" className="span2"><input value={f.org} onChange={set('org')} maxLength={160} placeholder="e.g. Architect, ABC Associates" /></Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={f.urgent} onChange={(e) => setF({ ...f, urgent: e.target.checked })} /><span>Urgent</span></label>
+      <Field label="Sketches, marked-up drawings or photos" hint="Optional"><input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+      <p className="muted small">If this changes the scope, the contractor may raise a variation for the cost or time; you approve variations separately.</p>
+      <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as="Issued by" name={f.by} />
+    </Modal>
+  );
+}
+
+function ConfirmInstructionModal({ x, onClose, onDone }) {
+  const [decision, setDecision] = useState('confirm');
+  const [f, setF] = useState({ by: '', org: '', note: '' });
+  const [sign, setSign] = useState(false);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get('/api/portal/me').then((me) => setF((o) => ({ ...o, by: me.client?.name || '' }))).catch(() => {});
+  }, []);
+  const dispute = decision === 'dispute';
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/api/portal/instructions/${x.id}/confirm`, { decision, ...f, sign: !dispute && sign });
+      onDone(dispute ? `${x.code} disputed. The contractor has been told.` : `${x.code} confirmed.`);
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`${x.code} ${x.title}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.by.trim() || (dispute && !f.note.trim())} onClick={submit}>{dispute ? 'Dispute' : sign ? 'Sign and confirm' : 'Confirm'}</button></>}>
+      <ErrorNote error={error} />
+      <p className="small muted">{x.issued_by} recorded this instruction as given verbally by {x.given_by} on {d(x.given_on)}:</p>
+      <div className="si-text pre-wrap">{x.description || x.title}</div>
+      <div className="segmented">{[['confirm', 'This is correct'], ['dispute', 'This is not right']].map(([k, l]) => <label key={k} className={decision === k ? 'on' : ''}><input type="radio" checked={decision === k} onChange={() => setDecision(k)} /> {l}</label>)}</div>
+      <div className="adj-grid">
+        <Field label="Your name"><input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} maxLength={120} /></Field>
+        <Field label="Organisation / role" className="span2"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} /></Field>
+      </div>
+      {dispute ? (
+        <Field label="What is wrong?"><textarea rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={2000} placeholder="e.g. I asked for green, not blue." /></Field>
+      ) : (
+        <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as="Confirmed by" name={f.by} />
+      )}
     </Modal>
   );
 }

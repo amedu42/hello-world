@@ -15,6 +15,7 @@ import { riskSummary, safetyStats, INCIDENT_TYPES } from './risks.js';
 import { completionDates } from './variations.js';
 import { aiEnabled, describeAIError, draftMinutesWithAI } from './ai.js';
 import { renderMeetingPdf } from './meetingPdf.js';
+import { openInstructionLines } from './instructions.js';
 import { requireSaved, signDoc, signaturesFor, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 
 db.exec(`
@@ -88,7 +89,7 @@ export const STANDING = {
   last_minutes: 'Minutes of the last meeting',
   actions: 'Actions from previous meetings',
   progress: 'Progress against the programme',
-  rfis: 'RFIs and design information',
+  rfis: 'RFIs, site instructions and design information',
   quality: 'Quality',
   safety: 'Health and safety',
   risks: 'Risks',
@@ -168,6 +169,7 @@ export function standingLines(project, m, key) {
       const answered = since ? db.prepare("SELECT * FROM rfis WHERE project_id = ? AND answered_at >= ? ORDER BY number").all(project.id, since) : [];
       for (const r of answered) L.push({ text: `${rcode(r)} ${r.subject}: answered by ${r.answered_by} on ${nice(r.answered_at)}`, tag: 'Answered', tone: 'good' });
       if (!L.length) L.push({ text: 'No RFIs awaiting an answer.' });
+      L.push(...openInstructionLines(project.id, asOf));
     } else if (key === 'quality') {
       const q = qualitySummary(project.id);
       L.push({ text: `First-time inspection pass rate: ${q.first_time_pass == null ? 'no inspections signed off yet' : `${q.first_time_pass}%`}` });

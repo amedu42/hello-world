@@ -7,7 +7,7 @@ import { signatureBlock, signaturesFor } from './signatures.js';
 const RESULT = { pass: 'Pass', fail: 'FAIL', na: 'N/A' };
 const STATUS = { open: 'Open', awaiting_approval: 'Awaiting approval', passed: 'Passed', failed: 'Failed' };
 
-function photoGrid(doc, C, paths, { size = 120, max = 12 } = {}) {
+export function photoGrid(doc, C, paths, { size = 120, max = 12 } = {}) {
   const L = doc.page.margins.left;
   const W = doc.page.width - L - doc.page.margins.right;
   const per = Math.max(1, Math.floor((W + 10) / (size + 10)));

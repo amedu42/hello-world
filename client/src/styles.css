@@ -1188,3 +1188,13 @@ label.sig-here input { margin-top: 3px; }
 .sig-editor { width: 100%; }
 .signed-by { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--good, #2e7d32); background: rgba(46, 125, 50, 0.06); border-radius: 0 8px 8px 0; }
 .sig-tick { font-size: 13px; }
+
+/* Site instructions */
+.badge.urgent { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.si-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; font-size: 14px; }
+.si-facts dt { color: var(--muted); }
+.si-facts dd { margin: 0; }
+.si-text { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
+.si-timeline { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--line-2); }
+.si-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.si-item.urgent { border-color: var(--bad); }

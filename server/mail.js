@@ -421,3 +421,21 @@ Read the minutes and download the PDF (no login needed): ${link}
   <p style="color:#687384;font-size:13px">No login needed. The link is for you only.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `Minutes: ${code} ${title} – ${project}`, text, html };
 }
+
+/** Site instructions: one template for every step (issued, to confirm, acknowledged, complied, withdrawn). */
+export function instructionEmail({ name, from, project, code, title, intro, note, urgent, due, link, cta }) {
+  const text = `Hi ${name},
+
+${intro}
+
+${code} ${title}${urgent ? ' (URGENT)' : ''}${due ? `\nRequired by ${due}` : ''}${note ? `\n\n${note}` : ''}
+
+${cta}: ${link}
+
+– Proj4D, on behalf of ${from}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(intro)}</p>
+  <div style="background:${urgent ? '#fdecea' : '#f4f6f9'};border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(code)}</b> ${esc(title)}${urgent ? ' <b style="color:#b42318">URGENT</b>' : ''}${due ? `<br><span style="color:#687384">Required by ${esc(due)}</span>` : ''}${note ? `<div style="margin-top:8px;white-space:pre-wrap">${esc(note)}</div>` : ''}</div>
+  <p style="margin:22px 0">${button(link, cta)}</p>`, `Sent by Proj4D on behalf of ${esc(from)}`);
+  return { subject: `${urgent ? 'URGENT: ' : ''}${code} ${title} – ${project}`, text, html };
+}

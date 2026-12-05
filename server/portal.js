@@ -25,6 +25,7 @@ import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUplo
 import { notifyComms } from './notifications.js';
 import { clientSigner, maybeSign, requireSaved, signatureRoutes, signaturesPublic, voidSignatures, wantsSign } from './signatures.js';
 import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf } from './meetings.js';
+import { portalConfirm, portalInstruction, portalInstructionsView, portalIssue, portalWithdraw, sendInstructionFile, sendInstructionPdf, sendInstructionRegister } from './instructions.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
 db.exec(`
@@ -496,6 +497,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
     ...buildPortalView(p, company, portalSettings(p), 'client', { certifier: p.pc_role === 'certifier', inspector: p.pc_role === 'consultant' }),
     ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier'].includes(p.pc_role) }),
     ...portalMeetingsView(p, req.portalClient.id),
+    ...portalInstructionsView(p, req.portalClient.id),
     role: p.pc_role,
   });
 });
@@ -509,6 +511,44 @@ function consultantRfi(req, rid) {
   if (!isConsultant(p) || !planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
   return { r, p };
 }
+// ---------- site instructions: anyone on the project issues them; verbal ones are confirmed here
+function instructionProject(req, sid) {
+  const row = db.prepare('SELECT project_id FROM site_instructions WHERE id = ?').get(sid);
+  if (!row) throw new HttpError(404, 'Not found');
+  const p = clientProject(req, row.project_id);
+  return { p, s: portalInstruction(p, sid) };
+}
+portalRouter.post('/projects/:id/instructions', requireClient, rfiUpload.array('files', 10), async (req, res, next) => {
+  try {
+    const p = clientProject(req, req.params.id);
+    res.status(201).json(await portalIssue(req, p));
+  } catch (e) {
+    dropFiles(req.files);
+    next(e);
+  }
+});
+portalRouter.get('/projects/:id/instructions/register.pdf', requireClient, (req, res) => {
+  const p = clientProject(req, req.params.id);
+  if (!planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
+  sendInstructionRegister(p, res, true);
+});
+portalRouter.get('/instructions/:sid/pdf', requireClient, (req, res) => {
+  const { p, s } = instructionProject(req, req.params.sid);
+  sendInstructionPdf(s, p, res, true);
+});
+portalRouter.get('/instructions/:sid/files/:fid', requireClient, (req, res) => {
+  const { s } = instructionProject(req, req.params.sid);
+  sendInstructionFile(s.id, req.params.fid, res);
+});
+portalRouter.post('/instructions/:sid/withdraw', requireClient, (req, res) => {
+  const { p } = instructionProject(req, req.params.sid);
+  res.json(portalWithdraw(req, p, req.params.sid));
+});
+portalRouter.post('/instructions/:sid/confirm', requireClient, (req, res) => {
+  const { p } = instructionProject(req, req.params.sid);
+  res.json(portalConfirm(req, p, req.params.sid));
+});
+
 // ---------- meetings: minutes shared with the client, and actions they own
 portalRouter.get('/meetings/:mid/pdf', requireClient, (req, res) => {
   const row = db.prepare('SELECT project_id FROM meetings WHERE id = ?').get(req.params.mid);
