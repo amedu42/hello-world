@@ -169,7 +169,8 @@ export function TermsPage() {
             <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
             <li>
               A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 3 months). After
-              that period your subscription renews at the list price shown when you subscribed. This is part of the offer you accept, not a later price change; we remind you by
+              that period your subscription renews at the list price shown when you subscribed; if you paid by bank transfer or USSD it does not renew, and you keep the plan
+              until the end of the period you paid for, then choose it again at the list price. This is part of the offer you accept, not a later price change; we remind you by
               email about two weeks before the first renewal at the list price, and you can cancel or change plan before then.
             </li>
             <li>

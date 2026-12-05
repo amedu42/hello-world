@@ -140,7 +140,7 @@ async function activateFromTransaction(companyId, t) {
     until.setUTCMonth(until.getUTCMonth() + FOUNDING_MONTHS);
     db.prepare(
       `UPDATE companies SET founding_at = COALESCE(founding_at, ?), founding_until = COALESCE(founding_until, ?), on_founding_price = 1,
-         founding_notice_at = NULL, founding_moved_at = NULL, founding_move_failed_at = NULL WHERE id = ?`
+         founding_notice_at = NULL, founding_moved_at = NULL, founding_move_failed_at = NULL, founding_stopped_at = NULL WHERE id = ?`
     ).run(new Date(paidAt).toISOString(), until.toISOString(), companyId);
   } else {
     db.prepare('UPDATE companies SET on_founding_price = 0 WHERE id = ?').run(companyId);
@@ -396,19 +396,20 @@ const DAY = 86400000;
 /**
  * A founding company's subscription renews at the founding price until its lock ends. Paystack charges a subscription
  * its plan's amount, so before the first renewal after the lock the subscription is replaced by one at the list price,
- * starting on that renewal date and charged to the same card, and the founding one is stopped. Admins are emailed
- * NOTICE_DAYS before. If the move fails (no reusable card, Paystack error) it is retried on the next run and the platform
- * admin is told once.
+ * starting on that renewal date and charged to the same card, and the founding one is stopped. A company with no reusable
+ * card (paid by bank transfer or USSD) has its founding subscription stopped instead: it keeps its plan to the end of the
+ * period it paid for, then chooses the plan again at the list price. Admins are emailed NOTICE_DAYS before. If Paystack
+ * refuses, it is retried on the next run and the platform admin is told once.
  */
 export async function runFoundingJob(now = Date.now()) {
-  if (!paystackEnabled()) return { notices: 0, moved: 0, failed: 0 };
+  if (!paystackEnabled()) return { notices: 0, moved: 0, stopped: 0, failed: 0 };
   const rows = db
     .prepare(
       `SELECT * FROM companies WHERE on_founding_price = 1 AND founding_until IS NOT NULL AND subscription_status = 'active'
          AND plan IN (${FOUNDING_PLANS.map(() => '?').join(',')}) AND paystack_subscription_code IS NOT NULL`
     )
     .all(...FOUNDING_PLANS);
-  let notices = 0, moved = 0, failed = 0;
+  let notices = 0, moved = 0, stopped = 0, failed = 0;
   for (const c of rows) {
     const renewal = Date.parse(c.current_period_end || 0);
     // Only the first renewal on or after the end of the lock (a day's allowance for Paystack's exact payment time).
@@ -421,8 +422,13 @@ export async function runFoundingJob(now = Date.now()) {
     }
     if (renewal <= now + MOVE_DAYS * DAY) {
       try {
-        await moveToListPrice(c);
-        moved++;
+        if (c.paystack_authorization) {
+          await moveToListPrice(c);
+          moved++;
+        } else {
+          await stopFoundingSubscription(c);
+          stopped++;
+        }
       } catch (e) {
         failed++;
         logEvent('founding.move_failed', c.id, { error: e.message });
@@ -439,12 +445,24 @@ export async function runFoundingJob(now = Date.now()) {
       }
     }
   }
-  return { notices, moved, failed };
+  return { notices, moved, stopped, failed };
+}
+
+/**
+ * No reusable card (the company paid by bank transfer or USSD): the founding subscription is stopped instead, so it does
+ * not renew. The company keeps its plan until the end of the period it paid for, then chooses the plan again at the list
+ * price from Plan & billing (the notice email told its admins this).
+ */
+async function stopFoundingSubscription(c) {
+  await paystack('POST', '/subscription/disable', { code: c.paystack_subscription_code, token: c.paystack_email_token });
+  db.prepare(
+    "UPDATE companies SET subscription_status = 'cancelled', on_founding_price = 0, founding_stopped_at = datetime('now'), founding_move_failed_at = NULL WHERE id = ?"
+  ).run(c.id);
+  logEvent('founding.stopped', c.id, { subscription: c.paystack_subscription_code });
 }
 
 async function moveToListPrice(c) {
   if (!c.paystack_customer_code) throw new Error('No Paystack customer saved for this company.');
-  if (!c.paystack_authorization) throw new Error('No reusable card saved for this company (it may have paid by transfer or USSD).');
   const { code } = await planCode(c.plan, c.billing_currency, c.billing_interval, false);
   const created = await paystack('POST', '/subscription', {
     customer: c.paystack_customer_code,
@@ -482,7 +500,7 @@ async function emailFoundingEnding(c, list, renewal) {
         to: a.email,
         ...foundingEndingEmail({
           name: a.name, company: c.name, plan: PLANS[c.plan].name, interval: c.billing_interval, currency: c.billing_currency,
-          foundingPrice: last?.amount ?? list.founding_amount, listPrice: list.amount, lockedUntil: niceDate(Date.parse(c.founding_until)), renewOn: niceDate(renewal),
+          foundingPrice: last?.amount ?? list.founding_amount, listPrice: list.amount, lockedUntil: niceDate(Date.parse(c.founding_until)), renewOn: niceDate(renewal), renews: Boolean(c.paystack_authorization),
           link: base ? `${base}/billing` : null,
         }),
       });

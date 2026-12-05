@@ -134,6 +134,7 @@ export default function BillingPage() {
         return `Paid ${activeSub.interval === 'annually' ? 'yearly' : 'monthly'} in ${activeSub.currency}. Renews automatically on ${end}.${founding}`;
       }
       if (activeSub.status === 'attention') return `Your last renewal payment failed. Update your card to keep this plan (paid until ${end}).`;
+      if (b.founding?.stopped) return `Your founding price has ended. You paid by bank transfer or USSD, so this subscription doesn't renew automatically: you keep this plan until ${end}. Choose it again below to continue at the list price.`;
       return `Cancelled. You keep this plan until ${end}, then move to Free.`;
     }
     return 'Free forever. Upgrade any time for AI, cost control, quality and safety, and bigger teams.';

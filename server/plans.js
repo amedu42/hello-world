@@ -105,6 +105,7 @@ export function migrateBilling() {
   add('founding_notice_at', 'TEXT');
   add('founding_moved_at', 'TEXT');
   add('founding_move_failed_at', 'TEXT');
+  add('founding_stopped_at', 'TEXT'); // no reusable card: the founding subscription was stopped at the end of the lock
   add('paystack_authorization', 'TEXT'); // reusable card authorization, to move a subscription to a new price
   if (foundingIsNew && !isNew) {
     // Companies already paying for Professional or Business in naira paid the old prices, which become the founding
@@ -210,11 +211,13 @@ export function foundingPlaces() {
  * when it would get the founding price at checkout (lock running, or not yet founding and places left).
  */
 export function foundingStatus(companyId) {
-  const c = db.prepare('SELECT founding_at, founding_until, on_founding_price FROM companies WHERE id = ?').get(companyId);
+  const c = db.prepare('SELECT founding_at, founding_until, on_founding_price, founding_moved_at, founding_stopped_at FROM companies WHERE id = ?').get(companyId);
   if (!c) return { member: false, active: false, eligible: false };
   if (c.founding_at) {
-    const active = Date.parse(c.founding_until || 0) > Date.now();
-    return { member: true, active, eligible: active, since: c.founding_at, until: c.founding_until, on_founding_price: Boolean(c.on_founding_price) };
+    // Once the company has been moved to the list price (or its subscription stopped), the founding price is over for it.
+    const ended = Boolean(c.founding_moved_at || c.founding_stopped_at);
+    const active = !ended && Date.parse(c.founding_until || 0) > Date.now();
+    return { member: true, active, eligible: active, since: c.founding_at, until: c.founding_until, on_founding_price: Boolean(c.on_founding_price), stopped: Boolean(c.founding_stopped_at) };
   }
   const places = foundingPlaces();
   return { member: false, active: false, eligible: places.left > 0, places_left: places.left, places: places.limit, months: FOUNDING_MONTHS };

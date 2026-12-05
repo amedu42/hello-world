@@ -143,8 +143,9 @@ project shares in the portal, sent as one notification a minute after someone's 
   (₦60,000 / ₦150,000 a month; yearly, the list price less 3 months' saving: ₦705,000 / ₦1,815,000) for their first 3 months.
   The lock starts with the first founding payment and also covers switching between the two plans. Before the first renewal
   after the lock, a billing job (every 6 hours) replaces the Paystack subscription with one at the list price, starting on that
-  renewal date and charged to the same card, and stops the founding one. Admins are emailed 14 days before. If the move fails
-  (no reusable card, Paystack error) the platform admin is emailed and it is retried. Founding prices are edited with the other
+  renewal date and charged to the same card, and stops the founding one. A company with no reusable card (paid by bank transfer
+  or USSD) has its founding subscription stopped instead: it keeps the plan to the end of the paid period, then chooses it again
+  at the list price. Admins are emailed 14 days before. If Paystack refuses, the platform admin is emailed and it is retried. Founding prices are edited with the other
   prices in Platform admin; an empty founding price means none. `PROJ4D_BILLING_JOBS=off` turns the job off.
 - **Trial:** every new company gets 14 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
 - **Partner links:** in Platform admin → Partner links, create a link such as `/signup?partner=acme`. Companies that sign up
