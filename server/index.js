@@ -264,7 +264,8 @@ app.post('/api/deleted-projects/:id/restore', async (req, res) => {
   }
   db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL, removal_warned_at = NULL WHERE id = ?').run(p.id);
   const emailed = await notifyPortalProjectStatus(req, p.id, { restored: true });
-  res.json({ ...getProject(req, p.id), emailed });
+  const admins_emailed = await emailAdmins(p, 'restored', { portalEmailed: emailed, restoredBy: req.user.name });
+  res.json({ ...getProject(req, p.id), emailed, admins_emailed });
 });
 
 // ------------------------------------------------------------------ Programme & activities

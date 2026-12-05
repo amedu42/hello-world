@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { projectDeletedEmail, projectRemovalWarningEmail, projectRemovedEmail, sendMail } from './mail.js';
+import { projectDeletedEmail, projectRemovalWarningEmail, projectRemovedEmail, projectRestoredEmail, sendMail } from './mail.js';
 
 export const RETENTION_DAYS = 90;
 export const WARNING_DAYS = 7; // admins are warned this long before removal, and removal waits until they have been
@@ -125,10 +125,11 @@ const niceDate = (sqlDate) =>
   new Date(String(sqlDate).replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /**
- * Email the company's admins about a deleted project: `kind` is 'deleted' (just now), 'warning' (7 days before removal)
- * or 'removed' (gone for good). Returns how many were emailed.
+ * Email the company's admins about a deleted project: `kind` is 'deleted' (just now), 'restored' (back again; `p` is
+ * the project as it was while deleted), 'warning' (7 days before removal) or 'removed' (gone for good).
+ * Returns how many were emailed.
  */
-export async function emailAdmins(p, kind, { portalEmailed = 0 } = {}) {
+export async function emailAdmins(p, kind, { portalEmailed = 0, restoredBy = null } = {}) {
   const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id);
   if (!company) return 0;
   const admins = db
@@ -142,6 +143,8 @@ export async function emailAdmins(p, kind, { portalEmailed = 0 } = {}) {
         to: a.email,
         ...(kind === 'removed'
           ? projectRemovedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, days: RETENTION_DAYS, link: base ? `${base}/` : null })
+          : kind === 'restored'
+            ? projectRestoredEmail({ name: a.name, company: company.name, project: p.name, code: p.code, restoredBy, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, portalEmailed, link: base ? `${base}/projects/${p.id}` : null })
           : kind === 'deleted'
             ? projectDeletedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), days: WARNING_DAYS, portalEmailed, link: base ? `${base}/#recently-deleted` : null })
             : projectRemovalWarningEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), link: base ? `${base}/#recently-deleted` : null })),
