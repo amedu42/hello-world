@@ -252,8 +252,8 @@ Every push to `master` redeploys, and the disk keeps its data. Health check: `/h
   counting toward the plan's project limit. Admins can restore them from **Recently deleted** on the Projects page for
   90 days (a project can't be deleted while our remote PM team is working on it). After 90 days a daily job (`server/retention.js`)
   removes the project for good: every record, the signatures on its documents and every uploaded file it referred to.
-  The company's admins are emailed when it's deleted, 7 days before removal (both with a link to restore it) and when
-  it's removed. Removal always
+  The company's admins are emailed when it's deleted, if it's restored, 7 days before removal (with a link to restore it)
+  and when it's removed. Removal always
   waits until the warning went out at least 7 days earlier, so a missed day (server down) moves the removal back rather
   than shortening the notice.
   The same job also removes uploaded files that nothing refers to any more, once they are a week old. `PROJ4D_RETENTION=off`

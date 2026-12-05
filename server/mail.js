@@ -199,6 +199,26 @@ Read it in the client portal: ${link}
   return { subject: `New ${typeName} for ${project}`, text, html };
 }
 
+/** To a company's admins: a deleted project was restored and is back for everyone. */
+export function projectRestoredEmail({ name, company, project, code, restoredBy, deletedOn, deletedBy, portalEmailed, link }) {
+  const label = code ? `${project} (${code})` : project;
+  const portal = portalEmailed ? `Its ${portalEmailed === 1 ? 'client portal user was' : `${portalEmailed} client portal users were`} told it's back in their portal.` : '';
+  const text = `Hi ${name},
+
+${restoredBy || 'An admin'} restored ${label} in ${company}'s Proj4D account. It had been deleted on ${deletedOn}${deletedBy ? ` by ${deletedBy}` : ''}. Everything in it is back as it was, for your team${portalEmailed ? ' and client portal users' : ''}. ${portal}
+
+It will no longer be removed.${link ? `
+
+Open it: ${link}` : ''}
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(restoredBy || 'An admin')}</b> restored <b>${esc(label)}</b> in ${esc(company)}'s Proj4D account. It had been deleted on ${esc(deletedOn)}${deletedBy ? ` by ${esc(deletedBy)}` : ''}.</p>
+  <p>Everything in it is back as it was, for your team${portalEmailed ? ' and client portal users' : ''}.${portal ? ` ${esc(portal)}` : ''} It will no longer be removed.</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'Open the project')}</p>` : ''}`, `Sent to the admins of ${esc(company)}`);
+  return { subject: `${project} was restored`, text, html };
+}
+
 /** To a company's admins: a project was just deleted and can be restored until `removeOn`. */
 export function projectDeletedEmail({ name, company, project, code, deletedBy, removeOn, days, portalEmailed, link }) {
   const label = code ? `${project} (${code})` : project;
