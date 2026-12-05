@@ -131,7 +131,7 @@ project shares in the portal, sent as one notification a minute after someone's 
 | | Free | Starter | Professional | Business |
 |---|---|---|---|---|
 | Team members | 3 | 10 | 30 | Unlimited |
-| Projects | 2 | 10 | 30 | Unlimited |
+| Projects | 1 | 10 | 30 | Unlimited |
 | AI summaries, programme generator, PDF programmes | – | ✓ (10 programmes a month) | ✓ (30 a month) | ✓ (fair use, up to 100 a month) |
 | Weekly progress reports (AI narrative) | – | ✓ (Proj4D footer) | ✓ | ✓ |
 | AI from site notes, insights; monthly, status and milestone reports | – | – | ✓ | ✓ |

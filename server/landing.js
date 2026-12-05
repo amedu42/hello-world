@@ -96,7 +96,7 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ['How much does Proj4D cost?', `Every new company gets a ${TRIAL_DAYS}-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to 3 team members and 2 projects, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.`],
+  ['How much does Proj4D cost?', `Every new company gets a ${TRIAL_DAYS}-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to ${PLANS.free.members} team members and ${PLANS.free.projects} project${PLANS.free.projects === 1 ? '' : 's'}, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.`],
   ['Can AI really create our work programme?', 'Yes. Upload the working drawings (PDF or photos), the bill of quantities and any other documents, set the start and target completion dates and your working days, and AI drafts the phases, tasks, durations and links. Proj4D calculates the dates and critical path. You review and edit it, then download a Gantt PDF or MS Project XML, or use it as the project’s task list.'],
   ['Which reports can Proj4D produce?', 'Daily progress reports; weekly, monthly, project status and milestone reports; payment applications and certificates; variations; inspection, snag and NCR reports; RFI, site instruction and risk registers; meeting minutes; attendance and materials registers; and AI-generated work programmes. All download as PDFs in your company branding.'],
   ['Can we control costs and payments in Proj4D?', 'Yes, on the Professional and Business plans. Import the budget from your BOQ, record costs as they come in and see the value of work done, cost to date and forecast final cost by budget line. Prepare interim payment applications from site progress; your quantity surveyor or client certifies them in the portal, with retention, and you record the payments. Variations are priced, approved by the client and, when they add time, extend the completion date.'],
@@ -970,7 +970,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const title = 'Plans and pricing – Proj4D';
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
-  const limit = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
+  const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
   const pm = prices.pm_service || {};
   const pmPrice = pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
   const priceAttrs = (key) =>

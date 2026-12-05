@@ -20,7 +20,7 @@ const MODULES = [
   ['Quality', (f) => f.quality],
   ['Risks and safety', (f) => f.risks],
 ];
-const limitText = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
+const limitText = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
 
 const guessCurrency = () => {
   try {

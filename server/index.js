@@ -191,7 +191,7 @@ app.post('/api/projects', (req, res) => {
   const plan = planOf(req.company.id);
   const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
   if (plan.projects != null && count >= plan.projects) {
-    throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan to add more, or delete a finished project.`);
+    throw new HttpError(402, `Your ${plan.name} plan allows ${plan.projects === 1 ? '1 project' : `up to ${plan.projects} projects`}. Upgrade your plan to add more, or delete a finished project.`);
   }
   const vals = PROJECT_FIELDS.map((f) => (b[f] ?? '').toString().trim() || null);
   const r = db
@@ -265,7 +265,7 @@ app.post('/api/deleted-projects/:id/restore', async (req, res) => {
   const plan = planOf(req.company.id);
   const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
   if (plan.projects != null && count >= plan.projects) {
-    throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan, or delete another project, to restore this one.`);
+    throw new HttpError(402, `Your ${plan.name} plan allows ${plan.projects === 1 ? '1 project' : `up to ${plan.projects} projects`}. Upgrade your plan, or delete another project, to restore this one.`);
   }
   db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL, removal_warned_at = NULL WHERE id = ?').run(p.id);
   const emailed = await notifyPortalProjectStatus(req, p.id, { restored: true });
