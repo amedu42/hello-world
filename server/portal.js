@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, decodeReport, computeOverall, UPLOAD_DIR } from './db.js';
 import { companyProject, hashPassword, verifyPassword } from './auth.js';
-import { appUrl, clientInviteEmail, clientProjectStatusEmail, clientReportEmail, clientResetEmail, sendMail } from './mail.js';
+import { appUrl, clientInviteEmail, clientProjectStatusEmail, clientReportEmail, clientResetEmail, portalAccessChangedEmail, sendMail } from './mail.js';
 import { planOf } from './plans.js';
 import { computeReportData, loadById, view as reportView } from './progressReports.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
@@ -886,6 +886,48 @@ portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
 export const portalAdminRouter = express.Router();
 
+// What each portal role can do, for the emails to the company's admins.
+const PORTAL_ROLES = {
+  client: { label: 'a client', can: 'follow the project, comment on reports and issue site instructions' },
+  consultant: { label: 'a consultant', can: 'follow the project, comment, issue site instructions, answer RFIs, release hold points, verify snags and raise NCRs' },
+  certifier: { label: 'the certifier', can: 'follow the project, comment, issue site instructions, answer RFIs, certify payment applications and approve variations' },
+};
+const portalRole = (r) => (r === 'inspector' ? 'consultant' : ['certifier', 'consultant'].includes(r) ? r : 'client');
+
+/**
+ * Tell the company's admins that a project's portal users changed (someone added, removed, or given another role).
+ * The person who made the change isn't emailed. Never throws; returns how many admins were emailed.
+ */
+async function emailAdminsPortalChange(req, p, { change, client, role, oldRole }) {
+  try {
+    const company = ownerOf(p);
+    const admins = db
+      .prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active' AND u.id != ? ORDER BY m.id")
+      .all(p.company_id, req.user.id);
+    const count = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ?').get(p.id).n;
+    let sent = 0;
+    for (const a of admins) {
+      try {
+        await sendMail({
+          to: a.email,
+          ...portalAccessChangedEmail({
+            name: a.name, company: company.name, project: p.name, by: req.user.name, person: client.name, email: client.email,
+            role: role && PORTAL_ROLES[role].label, oldRole: oldRole && PORTAL_ROLES[oldRole].label, can: role && PORTAL_ROLES[role].can,
+            change, count, link: `${baseUrl(req)}/projects/${p.id}/clients`,
+          }),
+        });
+        sent++;
+      } catch (e) {
+        console.error('Portal change email to admins failed:', e.message);
+      }
+    }
+    return sent;
+  } catch (e) {
+    console.error('Portal change email to admins failed:', e.message);
+    return 0;
+  }
+}
+
 function staffProject(req) {
   const p = companyProject(req, req.params.id);
   return p;
@@ -943,13 +985,15 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, (req.body?.role === 'inspector' ? 'consultant' : ['certifier', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'));
+    const role = portalRole(req.body?.role);
+    db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, role);
     let emailed = false;
     try {
       emailed = await sendInvite(req, client, p, ownerOf(p));
     } catch (e) {
       console.error('Client invite email failed:', e.message);
     }
+    await emailAdminsPortalChange(req, p, { change: 'added', client, role });
     res.status(201).json({ ...adminView(req, p), emailed, invite_link: emailed ? null : client.password_hash ? `${baseUrl(req)}/portal` : tokenLink(req, client.id, 'invite', INVITE_DAYS * 86400000) });
   })
 );
@@ -970,16 +1014,24 @@ portalAdminRouter.post(
 );
 
 // Make someone the project's certifier (the client's QS / consultant), or a regular client again.
-portalAdminRouter.put('/projects/:id/clients/:cid', (req, res) => {
+const projectClient = (p, cid) =>
+  db.prepare('SELECT cu.id, cu.name, cu.email, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.id = ?').get(p.id, cid);
+
+portalAdminRouter.put('/projects/:id/clients/:cid', async (req, res) => {
   const p = staffProject(req);
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
-  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run((req.body?.role === 'inspector' ? 'consultant' : ['certifier', 'consultant'].includes(req.body?.role) ? req.body.role : 'client'), p.id, req.params.cid);
+  const before = projectClient(p, req.params.cid);
+  const role = portalRole(req.body?.role);
+  db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run(role, p.id, req.params.cid);
+  if (before && portalRole(before.role) !== role) await emailAdminsPortalChange(req, p, { change: 'role', client: before, role, oldRole: portalRole(before.role) });
   res.json(adminView(req, p));
 });
 
-portalAdminRouter.delete('/projects/:id/clients/:cid', (req, res) => {
+portalAdminRouter.delete('/projects/:id/clients/:cid', async (req, res) => {
   const p = staffProject(req);
+  const before = projectClient(p, req.params.cid);
   db.prepare('DELETE FROM project_clients WHERE project_id = ? AND client_user_id = ?').run(p.id, req.params.cid);
+  if (before) await emailAdminsPortalChange(req, p, { change: 'removed', client: before, oldRole: portalRole(before.role) });
   res.json(adminView(req, p));
 });
 
