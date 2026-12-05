@@ -138,7 +138,14 @@ project shares in the portal, sent as one notification a minute after someone's 
 | Quality, risks and safety | – | – | – | ✓ |
 
 - Plans are defined in `server/plans.js`. Prices are stored in the database and edited by the platform admin; the defaults are
-  ₦25,000 / $19, ₦60,000 / $45 and ₦150,000 / $110 a month. Yearly billing costs 10 × the monthly price.
+  ₦25,000 / $19, ₦75,000 / $45 and ₦195,000 / $110 a month. Yearly billing costs 10 × the monthly price.
+- **Founding offer:** the first 100 companies (`FOUNDING_COMPANIES`) to pay for Professional or Business pay the founding price
+  (₦60,000 / ₦150,000 a month; yearly, the list price less 3 months' saving: ₦705,000 / ₦1,815,000) for their first 3 months.
+  The lock starts with the first founding payment and also covers switching between the two plans. Before the first renewal
+  after the lock, a billing job (every 6 hours) replaces the Paystack subscription with one at the list price, starting on that
+  renewal date and charged to the same card, and stops the founding one. Admins are emailed 14 days before. If the move fails
+  (no reusable card, Paystack error) the platform admin is emailed and it is retried. Founding prices are edited with the other
+  prices in Platform admin; an empty founding price means none. `PROJ4D_BILLING_JOBS=off` turns the job off.
 - **Trial:** every new company gets 14 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
 - **Partner links:** in Platform admin → Partner links, create a link such as `/signup?partner=acme`. Companies that sign up
   through it get a longer trial (30 days by default, up to 90) and are counted against the partner (signups, on trial, paying).
@@ -208,6 +215,8 @@ Settings are environment variables. Locally they go in `.env` (see `.env.example
 | **Push and reminders** | |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push keys. Generated automatically if not set. |
 | `PROJ4D_REMINDERS` | `off` turns off the reminder clock, e.g. on a second server. |
+| `FOUNDING_COMPANIES` | Number of founding places (default 100). `0` closes the founding offer. |
+| `PROJ4D_BILLING_JOBS` | `off` turns off the job that moves founding subscriptions to the list price (e.g. on a second server). |
 | `PROJ4D_RETENTION` | `off` turns off the daily removal of projects deleted more than 90 days ago (and of unused files). |
 
 The older `SITEPULSE_*` names (`SITEPULSE_AI`, `SITEPULSE_REMINDERS`) are still accepted.

@@ -1,7 +1,7 @@
 // Public homepage (marketing site). Plain server-rendered HTML so it loads fast and search engines
 // can read it. Links into the app use APP_ORIGIN when the homepage and app are on different domains
 // (e.g. proj4d.com and app.proj4d.com); otherwise they are relative.
-import { TRIAL_DAYS } from './plans.js';
+import { FOUNDING_MONTHS, TRIAL_DAYS, foundingLimit } from './plans.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -946,6 +946,7 @@ const PLAN_CARD_FEATURES = {
 
 const PRICING_FAQ = [
   ['How does the free trial work?', `Every new company gets ${TRIAL_DAYS} days of every feature, AI included, with no card needed. If you came to us through one of our partners, their link gives you a longer trial. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.`],
+  ['What is the founding offer?', `Our first ${foundingLimit()} paying companies get the founding price on Professional or Business for their first ${FOUNDING_MONTHS} months (yearly: ${FOUNDING_MONTHS} months’ saving on the first year). It starts with your first payment and also applies if you switch between Professional and Business during those months. After that, your subscription renews at the list price on the same card, and we email you two weeks before.`],
   ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Nigerian customers pay in naira; customers elsewhere can pay in US dollars.'],
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
@@ -961,7 +962,7 @@ const PRICING_FAQ = [
 ];
 
 /** Public plans and pricing page, rendered on each request so it always shows the current prices. */
-export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS } = {}) {
+export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const title = 'Plans and pricing – Proj4D';
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
@@ -979,6 +980,32 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       )
       .join(' ');
 
+  // Founding offer (while places are left): a note on the cards that have a founding price, per currency and period.
+  const fp = founding && founding.places?.left > 0 ? founding.prices || {} : {};
+  const foundingNote = (key) => {
+    const attrs = ['NGN', 'USD']
+      .flatMap((c) =>
+        ['monthly', 'annually'].map((i) => {
+          const a = fp[key]?.[c]?.[i];
+          if (a == null) return '';
+          const text = i === 'annually' ? `Founding offer: ${money(a, c)} for your first year` : `Founding offer: ${money(a, c)} a month for your first ${founding.months} months`;
+          return `data-${c.toLowerCase()}-${i}="${esc(text)}"`;
+        })
+      )
+      .filter(Boolean);
+    return attrs.length ? `<div class="founding" ${attrs.join(' ')}></div>` : '';
+  };
+  // The banner quotes naira prices, so it only shows while naira is selected.
+  const foundingBanner = ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
+    ? `<p class="founding-banner" data-only-currency="ngn">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
+        .filter((k) => fp[k]?.NGN?.monthly != null)
+        .map((k) => `${money(fp[k].NGN.monthly, 'NGN')}`)
+        .join(' or ')} a month for their first ${founding.months} months instead of ${['professional', 'business']
+        .filter((k) => fp[k]?.NGN?.monthly != null)
+        .map((k) => money(prices[k]?.NGN?.monthly ?? 0, 'NGN'))
+        .join(' or ')}. ${founding.places.left} ${founding.places.left === 1 ? 'place' : 'places'} left.</span></p>`
+    : '';
+
   const cards = plans
     .map((p) => {
       const free = p.key === 'free';
@@ -991,6 +1018,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
           <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? ' forever' : '/month'}</span>
         </div>
         <div class="price-note">${free ? 'No card, no time limit' : '<span class="pm"></span>'}</div>
+        ${foundingNote(p.key)}
         <a class="btn ${featured ? 'btn-primary' : 'btn-outline'}" href="${app('/signup')}">${free ? 'Start free' : `Start ${trialDays}-day free trial`}</a>
         <ul class="ticks">
           <li>${icon('check')}<span><b>${esc(limit(p.members, 'members'))}</b></span></li>
@@ -1103,6 +1131,10 @@ ${CSS}
 .tier .amount { font-size: 36px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .tier .per { color: var(--muted); font-weight: 600; margin-left: 3px; }
 .tier .price-note { min-height: 22px; font-size: 13px; color: var(--muted); margin: 2px 0 16px; }
+.tier .founding { margin: -8px 0 16px; padding: 6px 10px; border-radius: 8px; background: #fff7e0; color: #8a5a00; font-size: 13px; font-weight: 600; }
+.founding-banner { display: flex; gap: 10px; align-items: flex-start; max-width: 860px; margin: 26px auto 0; padding: 12px 16px; border-radius: 12px; background: #fff7e0; border: 1px solid #f2d27a; color: var(--ink); font-size: 15px; }
+.founding-banner[hidden] { display: none; }
+.founding-banner svg { flex: none; width: 20px; height: 20px; margin-top: 2px; color: #b07a00; }
 .tier .btn { width: 100%; }
 .btn-outline { background: #fff; color: var(--navy); border-color: #cfd5de; }
 .btn-outline:hover { border-color: var(--navy); }
@@ -1164,6 +1196,7 @@ ${navHtml(app, false)}
     <div class="plans">
       ${cards}
     </div>
+    ${foundingBanner}
     <p class="trial-line"><b>Every new company starts with ${trialDays} days of every feature.</b> After the trial, keep going on the Free plan or choose the plan that fits.</p>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
   </div>
@@ -1214,7 +1247,10 @@ ${footerHtml(app, businessName)}
       amount.textContent = price.getAttribute(key);
       per.textContent = yearly ? '/year' : '/month';
       if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly';
+      var f = card.querySelector('.founding');
+      if (f) { var ft = f.getAttribute(key); f.textContent = ft || ''; f.hidden = !ft; }
     });
+    document.querySelectorAll('[data-only-currency]').forEach(function (el) { el.hidden = el.dataset.onlyCurrency !== state.currency; });
     try { localStorage.setItem('p4d_pricing', JSON.stringify(state)); } catch (e) {}
   }
   document.querySelectorAll('[data-interval]').forEach(function (b) { b.addEventListener('click', function () { state.interval = b.dataset.interval; render(); }); });

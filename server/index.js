@@ -28,7 +28,7 @@ import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
-import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
+import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
 
@@ -779,6 +779,7 @@ app.get('/pricing', (_req, res) => {
       plans: Object.values(PLANS).sort((a, b) => a.rank - b.rank),
       prices: priceList(),
       trialDays: TRIAL_DAYS,
+      founding: { prices: foundingPriceList(), places: foundingPlaces(), months: FOUNDING_MONTHS },
     })
   );
 });

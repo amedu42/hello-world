@@ -98,6 +98,7 @@ export default function BillingPage() {
   if (!data || !currency) return <Spinner label={busy === 'verify' ? 'Confirming your payment…' : 'Loading…'} />;
 
   const b = data.billing;
+  const founding = b.founding;
   const sub = b.subscription;
   const activeSub = sub?.active ? sub : null;
 
@@ -128,7 +129,10 @@ export default function BillingPage() {
     if (b.source === 'complimentary') return 'Provided free of charge by Proj4D.';
     if (activeSub) {
       const end = fmtDate(activeSub.current_period_end.slice(0, 10));
-      if (activeSub.status === 'active') return `Paid ${activeSub.interval === 'annually' ? 'yearly' : 'monthly'} in ${activeSub.currency}. Renews automatically on ${end}.`;
+      if (activeSub.status === 'active') {
+        const founding = b.founding?.on_founding_price && b.founding.until ? ` Founding price, locked until ${fmtDate(b.founding.until.slice(0, 10))}; renewals after that are at the list price.` : '';
+        return `Paid ${activeSub.interval === 'annually' ? 'yearly' : 'monthly'} in ${activeSub.currency}. Renews automatically on ${end}.${founding}`;
+      }
       if (activeSub.status === 'attention') return `Your last renewal payment failed. Update your card to keep this plan (paid until ${end}).`;
       return `Cancelled. You keep this plan until ${end}, then move to Free.`;
     }
@@ -193,6 +197,15 @@ export default function BillingPage() {
       )}
       {!data.is_admin && <div className="note info">Only your company admin can change the plan.</div>}
 
+      {founding?.eligible && !founding.member && Object.keys(data.founding_prices || {}).length > 0 && (
+        <div className="note founding-offer">
+          <span>
+            <b>Founding offer:</b> the first {founding.places} companies to choose Professional or Business pay the founding price for their first {data.founding_months} months, then the
+            list price. <b>{founding.places_left} {founding.places_left === 1 ? 'place' : 'places'} left.</b>
+          </span>
+        </div>
+      )}
+
       <div className="row between wrap gap plan-toggles">
         <div className="segmented" role="group" aria-label="Billing period">
           {[['monthly', 'Monthly'], ['annually', 'Yearly · 2 months free']].map(([k, label]) => (
@@ -212,7 +225,9 @@ export default function BillingPage() {
 
       <div className="plan-grid">
         {data.plans.map((p) => {
-          const price = data.prices[p.key]?.[currency]?.[interval];
+          const listPrice = data.prices[p.key]?.[currency]?.[interval];
+          const foundingPrice = founding?.eligible ? data.founding_prices?.[p.key]?.[currency]?.[interval] : undefined;
+          const price = foundingPrice ?? listPrice;
           const isCurrentPaid = activeSub && activeSub.plan === p.key && activeSub.interval === interval && activeSub.status === 'active';
           const isCurrent = p.key === b.plan && b.source !== 'trial';
           return (
@@ -227,9 +242,19 @@ export default function BillingPage() {
                   <>
                     {money(price, currency)}
                     <span>/{interval === 'annually' ? 'year' : 'month'}</span>
+                    {foundingPrice != null && ' '}
+                    {foundingPrice != null && <s className="list-price">{money(listPrice, currency)}</s>}
                   </>
                 )}
               </div>
+              {foundingPrice != null && (
+                <div className="founding-note small">
+                  {founding.member
+                    ? `Your founding price, until ${fmtDate(founding.until.slice(0, 10))}. `
+                    : `Founding price${interval === 'annually' ? `: ${data.founding_months} months' saving on your first year` : ` for your first ${data.founding_months} months`}. `}
+                  Then {money(listPrice, currency)} a {interval === 'annually' ? 'year' : 'month'}.
+                </div>
+              )}
               {p.key !== 'free' && interval === 'annually' && <div className="muted small">{money(Math.round((price / 12) * 100) / 100, currency)} a month, billed yearly</div>}
               <ul className="plan-features">
                 <li><b>{limitText(p.members, 'members')}</b></li>

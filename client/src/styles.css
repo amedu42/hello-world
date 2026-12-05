@@ -1236,3 +1236,8 @@ label.sig-here input { margin-top: 3px; }
 
 /* Platform admin: partner links */
 .partner-form { margin: 12px 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+
+/* Founding price */
+.note.founding-offer { background: #fff7e0; border-color: #f2d27a; color: var(--ink, #1c2430); }
+.plan-price .list-price { display: inline-block; font-size: 0.55em; font-weight: 500; color: var(--muted); }
+.founding-note { color: #8a5a00; font-weight: 600; margin-top: 2px; }

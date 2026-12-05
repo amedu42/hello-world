@@ -408,6 +408,9 @@ export function AdminPage() {
                         <span className="muted small">
                           {c.billing.source === 'trial' ? `trial, ${c.billing.trial_days_left}d left` : c.billing.source === 'paid' ? `paid${c.billing.subscription?.status !== 'active' ? `, ${c.billing.subscription?.status}` : ''}` : c.billing.source === 'complimentary' ? 'free of charge' : ''}
                         </span>
+                        {c.billing.founding?.member && (
+                          <div className="muted small">Founding{c.billing.founding.active ? ` until ${fmtDate(c.billing.founding.until.slice(0, 10))}` : ' (ended)'}{c.billing.founding.on_founding_price ? '' : c.billing.founding.active ? ', not on founding price' : ''}</div>
+                        )}
                         <div className="row gap wrap plan-actions">
                           <select
                             className="inline-select"
@@ -633,17 +636,18 @@ function PriceEditor() {
     api.get('/api/billing').then(setData).catch((e) => setError(e.message));
   }, []);
   if (!data) return error ? <ErrorNote error={error} /> : null;
-  const key = (p, c, i) => `${p}|${c}|${i}`;
+  const key = (p, c, i, kind = 'list') => `${kind}|${p}|${c}|${i}`;
   const val = (p, c, i) => draft[key(p, c, i)] ?? data.prices[p]?.[c]?.[i] ?? '';
+  const fval = (p, c, i) => draft[key(p, c, i, 'founding')] ?? data.founding_amounts?.[p]?.[c]?.[i] ?? '';
   const save = async () => {
     setError(null);
     try {
       const prices = Object.entries(draft).map(([k, amount]) => {
-        const [plan, currency, interval] = k.split('|');
-        return { plan, currency, interval, amount };
+        const [kind, plan, currency, interval] = k.split('|');
+        return { kind, plan, currency, interval, amount };
       });
       const res = await api.put('/api/billing/admin/prices', { prices });
-      setData((d) => ({ ...d, prices: res.prices }));
+      setData((d) => ({ ...d, prices: res.prices, founding_prices: res.founding_prices, founding_amounts: res.founding_amounts }));
       setDraft({});
       setSaved(true);
     } catch (e) {
@@ -655,6 +659,12 @@ function PriceEditor() {
     <section className="card">
       <h2 className="no-margin">Plan prices</h2>
       <p className="muted small">New prices apply to new subscriptions. Existing subscribers keep the price they signed up at.{!data.payments_enabled && ' Online payments are off until PAYSTACK_SECRET_KEY is set.'}</p>
+      {data.founding_places && (
+        <p className="muted small">
+          <b>Founding offer:</b> {data.founding_places.used} of {data.founding_places.limit} places taken ({data.founding_places.left} left). Founding companies pay the founding price
+          for their first {data.founding_months} months, then their subscription moves to the list price. Leave a founding price empty for none; set FOUNDING_COMPANIES to change the number of places.
+        </p>
+      )}
       <ErrorNote error={error} onClose={() => setError(null)} />
       <div className="table-scroll">
         <table className="table compact">
@@ -675,6 +685,28 @@ function PriceEditor() {
                       onChange={(e) => {
                         setSaved(false);
                         setDraft((d) => ({ ...d, [key(p.key, c, i)]: e.target.value }));
+                      }}
+                    />
+                  </td>
+                )))}
+              </tr>
+            ))}
+            {paid.filter((p) => ['professional', 'business'].includes(p.key)).map((p) => (
+              <tr key={`f-${p.key}`} className="founding-row">
+                <td><b>{p.name}</b><div className="muted small">founding price</div></td>
+                {['NGN', 'USD'].flatMap((c) => ['monthly', 'annually'].map((i) => (
+                  <td key={c + i} className="num">
+                    <input
+                      className="price-input"
+                      type="number"
+                      min="1"
+                      step={c === 'USD' ? '0.01' : '1'}
+                      placeholder="none"
+                      value={fval(p.key, c, i)}
+                      aria-label={`${p.name} founding ${c} ${i}`}
+                      onChange={(e) => {
+                        setSaved(false);
+                        setDraft((d) => ({ ...d, [key(p.key, c, i, 'founding')]: e.target.value }));
                       }}
                     />
                   </td>

@@ -606,3 +606,45 @@ ${cta}: ${link}
   <p style="margin:22px 0">${button(link, cta)}</p>`, from ? `Sent by Proj4D on behalf of ${esc(from)}` : '');
   return { subject: `Comment on ${doc} – ${project}`, text, html };
 }
+
+// ------------------------------------------------------------------ founding price
+
+const priceText = (amount, currency) =>
+  (currency === 'NGN' ? '₦' : '$') + Number(amount || 0).toLocaleString('en-US', currency === 'NGN' || Number.isInteger(amount) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** To a company's admins, about two weeks before the first renewal at the list price after the founding price ends. */
+export function foundingEndingEmail({ name, company, plan, interval, currency, foundingPrice, listPrice, lockedUntil, renewOn, link }) {
+  const per = interval === 'annually' ? 'a year' : 'a month';
+  const now = `${priceText(foundingPrice, currency)} ${per}`;
+  const next = `${priceText(listPrice, currency)} ${per}`;
+  const text = `Hi ${name},
+
+Thank you for being one of Proj4D's founding customers. ${company}'s founding price for the ${plan} plan was locked until ${lockedUntil}.
+
+From your next renewal on ${renewOn}, ${plan} will be ${next} (you pay ${now} now). It renews automatically on the same card; you don't need to do anything.
+
+If you'd like to change plan or cancel before then, you can do it from Plan & billing.${link ? `
+
+${link}` : ''}
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>Thank you for being one of Proj4D's founding customers. ${esc(company)}'s founding price for the <b>${esc(plan)}</b> plan was locked until ${esc(lockedUntil)}.</p>
+  <p>From your next renewal on <b>${esc(renewOn)}</b>, ${esc(plan)} will be <b>${esc(next)}</b> (you pay ${esc(now)} now). It renews automatically on the same card; you don't need to do anything.</p>
+  <p>If you'd like to change plan or cancel before then, you can do it from Plan &amp; billing.</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'Open Plan & billing')}</p>` : ''}`, `Sent to the admins of ${esc(company)}`);
+  return { subject: `Your Proj4D founding price ends on ${renewOn}`, text, html };
+}
+
+/** To the platform admin: a founding subscription could not be moved to the list price (it will be retried). */
+export function foundingMoveFailedEmail({ company, plan, renewOn, error }) {
+  const text = `${company}'s ${plan} subscription could not be moved from the founding price to the list price before its renewal on ${renewOn}.
+
+Reason: ${error}
+
+Proj4D will try again at every run. Until it succeeds, the company keeps renewing at the founding price. If the company has no saved card, ask them to choose the plan again from Plan & billing after their renewal, or contact them.`;
+  const html = layout(`<p style="margin-top:0"><b>${esc(company)}</b>'s ${esc(plan)} subscription could not be moved from the founding price to the list price before its renewal on ${esc(renewOn)}.</p>
+  <p>Reason: ${esc(error)}</p>
+  <p>Proj4D will try again at every run. Until it succeeds, the company keeps renewing at the founding price. If the company has no saved card, ask them to choose the plan again from Plan &amp; billing after their renewal, or contact them.</p>`, 'You get this because you are the Proj4D platform admin.');
+  return { subject: `Founding price not moved: ${company}`, text, html };
+}
