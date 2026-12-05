@@ -198,7 +198,9 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
   };
   const footer = (
     <>
-      {(admin || (open && i.user_id === data.me)) && <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(`Delete ${i.code}?`) && run(() => api.del(`/api/inspections/${i.id}`), 'Inspection deleted.', true)}>Delete</button>}
+      {(open ? admin || i.user_id === data.me : admin && !i.hold_decision) && (
+        <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm(open ? `Delete ${i.code}?` : `Delete ${i.code}? It has been signed off, so its results, photos and signatures will be lost.`) && run(() => api.del(`/api/inspections/${i.id}`), 'Inspection deleted.', true)}>Delete</button>
+      )}
       {!open && <a className="btn ghost" href={`/api/inspections/${i.id}/pdf?inline=1`} target="_blank" rel="noreferrer">PDF</a>}
       {i.status === 'failed' && <button className="btn ghost" disabled={busy} onClick={async () => { const n = await run(() => api.post(`/api/inspections/${i.id}/reinspect`, {}), 'Re-inspection started.'); if (n?.id) onOpenInspection(n.id); }}>Re-inspect</button>}
       {i.status === 'awaiting_approval' && admin && <button className="btn ghost" onClick={() => setHold({ decision: 'approve', by: '', org: '', note: '' })}>Record approval</button>}
@@ -221,17 +223,29 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
       {i.hold_decision && <div className={`note ${i.hold_decision === 'approved' ? 'success' : 'error'}`}><span>Hold point {i.hold_decision === 'approved' ? 'approved' : 'not approved'} by <b>{[i.hold_by, i.hold_org].filter(Boolean).join(', ')}</b>{i.hold_note ? `: ${i.hold_note}` : ''}</span></div>}
       <SignedBy signatures={i.signatures} labels={{ inspected: 'Inspected by', hold: i.hold_decision === 'rejected' ? 'Hold point not approved by' : 'Hold point approved by' }} />
       {i.status === 'awaiting_approval' && !i.hold_decision && <div className="note info"><span>Waiting for the client's consultant to approve the hold point in the client portal.</span></div>}
-      <Field label="Location"><input value={i.location || ''} disabled={!open} onChange={(e) => setI({ ...i, location: e.target.value })} maxLength={160} /></Field>
+      {open ? (
+        <Field label="Location"><input value={i.location || ''} onChange={(e) => setI({ ...i, location: e.target.value })} maxLength={160} /></Field>
+      ) : (
+        i.location && <p className="small no-margin">Location: <b>{i.location}</b></p>
+      )}
       <ol className="checklist">
         {i.items.map((it, k) => (
           <li key={it.id} className={it.result || ''}>
             <div className="check-text">{it.text}{it.hold && <span className="badge sm hold">hold point</span>}{it.snag_id && <span className="badge sm">snag raised</span>}</div>
-            <div className="pfn" role="radiogroup" aria-label={`Result for ${it.text}`}>
-              {[['pass', 'Pass'], ['fail', 'Fail'], ['na', 'N/A']].map(([v, l]) => (
-                <button key={v} type="button" disabled={!open} className={`${v} ${it.result === v ? 'on' : ''}`} onClick={() => setItem(k, { result: it.result === v ? null : v })}>{l}</button>
-              ))}
-            </div>
-            {(open || it.comment) && <input className="check-comment" disabled={!open} value={it.comment || ''} placeholder={it.result === 'fail' ? 'What is wrong? (becomes the snag)' : 'Comment (optional)'} onChange={(e) => setItem(k, { comment: e.target.value })} maxLength={1000} />}
+            {open ? (
+              <div className="pfn" role="radiogroup" aria-label={`Result for ${it.text}`}>
+                {[['pass', 'Pass'], ['fail', 'Fail'], ['na', 'N/A']].map(([v, l]) => (
+                  <button key={v} type="button" className={`${v} ${it.result === v ? 'on' : ''}`} onClick={() => setItem(k, { result: it.result === v ? null : v })}>{l}</button>
+                ))}
+              </div>
+            ) : (
+              <span className={`pfn-result ${it.result || 'none'}`}>{{ pass: '✓ Pass', fail: '✗ Fail', na: 'N/A' }[it.result] || 'Not checked'}</span>
+            )}
+            {open ? (
+              <input className="check-comment" value={it.comment || ''} placeholder={it.result === 'fail' ? 'What is wrong? (becomes the snag)' : 'Comment (optional)'} onChange={(e) => setItem(k, { comment: e.target.value })} maxLength={1000} />
+            ) : (
+              it.comment && <p className="check-note small">{it.comment}</p>
+            )}
             <div className="row wrap gap">
               {i.photos.filter((p) => p.item_id === it.id).map((p) => <a key={p.id} className="inc-photo" href={`/api/inspections/${i.id}/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/inspections/${i.id}/photos/${p.id}`} alt="" /></a>)}
               {open && <button type="button" className="link-btn small" onClick={() => { setPhotoFor(it.id); fileRef.current?.click(); }}>+ photo</button>}
@@ -240,7 +254,11 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
         ))}
       </ol>
       <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} />
-      <Field label="Notes"><textarea rows={2} value={i.notes || ''} disabled={!open} onChange={(e) => setI({ ...i, notes: e.target.value })} maxLength={2000} /></Field>
+      {open ? (
+        <Field label="Notes"><textarea rows={2} value={i.notes || ''} onChange={(e) => setI({ ...i, notes: e.target.value })} maxLength={2000} /></Field>
+      ) : (
+        i.notes && <p className="small prewrap">Notes: {i.notes}</p>
+      )}
       {hold && (
         <div className="cert-form">
           <h3 className="no-margin">Record the hold-point decision</h3>

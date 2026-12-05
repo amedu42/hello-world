@@ -1116,6 +1116,10 @@ tr.editing td { vertical-align: middle; }
 .pfn button.pass.on { background: var(--good); border-color: var(--good); color: #fff; }
 .pfn button.fail.on { background: var(--bad); border-color: var(--bad); color: #fff; }
 .pfn button.na.on { background: var(--muted); border-color: var(--muted); color: #fff; }
+.pfn-result { display: inline-block; width: fit-content; align-self: flex-start; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; background: var(--surface-2); color: var(--ink-2); }
+.pfn-result.pass { background: var(--good-bg); color: var(--good); }
+.pfn-result.fail { background: var(--bad-bg); color: var(--bad); }
+.check-note { margin: 4px 0 0; color: var(--ink-2); }
 .check-comment { width: 100%; }
 .snag-group h3 { margin: 14px 0 6px; font-size: 14px; }
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }

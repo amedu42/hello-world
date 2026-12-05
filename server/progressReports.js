@@ -200,17 +200,43 @@ function scheduleVarianceDays(acts, actual, asOf, frame) {
   return null;
 }
 
-/** Forecast finish from the progress rate over the last 4 weeks (null if there's no recent progress). */
-function forecastFinish(acts, H, asOf) {
+/**
+ * Forecast completion, measured against the programme rather than raw % per day (progress follows an S-curve,
+ * so a straight-line rate badly overstates delays early on and understates them later).
+ * - Early on (under 10% done or the first 4 weeks): the contract completion date moved by the days currently
+ *   behind (+) or ahead (−) of the programme, i.e. the remaining work is assumed to keep to the programme.
+ * - After that: earned schedule. The pace so far against the programme (time the plan needed to reach today's
+ *   progress ÷ time actually taken) is applied to the whole programme duration.
+ * `finish` is the contract completion including extensions of time. `rate` is progress per week over the last 4 weeks.
+ */
+function forecastFinish(acts, H, asOf, frame, finish, svDays) {
   const now = weighted(acts, H.at(asOf));
+  const before = weighted(acts, H.at(addDays(asOf, -28)));
+  const rate = r1(((now - before) / 28) * 7);
   if (now >= 100) {
     const done = [...H.actDone.values()].sort();
-    return { date: done[done.length - 1] || asOf, rate: null };
+    return { date: done[done.length - 1] || asOf, rate: null, method: 'complete' };
   }
-  const before = weighted(acts, H.at(addDays(asOf, -28)));
-  const rate = (now - before) / 28;
-  if (rate <= 0.01) return { date: null, rate: 0 };
-  return { date: addDays(asOf, Math.ceil((100 - now) / rate)), rate: r1(rate * 7) };
+  if (!frame.start || !finish || svDays == null) {
+    // No dated programme: fall back to the recent rate.
+    const perDay = (now - before) / 28;
+    if (perDay <= 0.01) return { date: null, rate: 0, method: null };
+    return { date: addDays(asOf, Math.ceil((100 - now) / perDay)), rate, method: 'rate' };
+  }
+  const elapsed = daysBetween(frame.start, asOf);
+  if (elapsed <= 0) return { date: finish, rate: null, method: 'programme' };
+  let date;
+  let method;
+  if (now < 10 || elapsed < 28) {
+    date = addDays(finish, svDays);
+    method = 'delay';
+  } else {
+    const spi = Math.min(2, Math.max(0.25, (elapsed - svDays) / elapsed));
+    date = addDays(frame.start, Math.ceil(daysBetween(frame.start, finish) / spi));
+    method = 'pace';
+  }
+  if (date < asOf) date = asOf;
+  return { date, rate, method };
 }
 
 function curve(projectId, acts, frame, asOf) {
@@ -273,9 +299,9 @@ export function computeReportData(project, type, from, to) {
   const progNow = H.at(asOf);
   const actual = weighted(acts, progNow);
   const planned = plannedOverall(acts, asOf);
-  const fc = forecastFinish(acts, H, asOf);
   const sections = sectionStats(acts, H, asOf);
   const svDays = scheduleVarianceDays(acts, actual, asOf, frame);
+  const fc = forecastFinish(acts, H, asOf, frame, target.finish, svDays);
   const counts = {
     total: acts.length,
     complete: acts.filter((a) => (progNow.get(a.id) || 0) >= 100).length,
@@ -313,7 +339,7 @@ export function computeReportData(project, type, from, to) {
     from: from || null,
     to,
     project: { name: project.name, code: project.code, client: project.client, location: project.location, contractor: project.contractor, start: frame.start, finish: target.finish, original_finish: eot.days ? eot.original : null, eot_days: eot.days, extensions: eot.extensions },
-    overall: { actual, planned, variance: planned == null ? null : r1(actual - planned), schedule_variance_days: svDays, forecast_finish: fc.date, progress_per_week: fc.rate, remaining: r1(100 - actual) },
+    overall: { actual, planned, variance: planned == null ? null : r1(actual - planned), schedule_variance_days: svDays, forecast_finish: fc.date, forecast_method: fc.method, progress_per_week: fc.rate, remaining: r1(100 - actual) },
     counts,
     sections,
     behind,
@@ -447,7 +473,8 @@ export function templateNarrative(type, d, notes) {
   const o = d.overall;
   const vs = o.planned == null ? '' : ` against ${o.planned}% planned (${o.variance >= 0 ? '+' : ''}${o.variance} points)`;
   const sv = o.schedule_variance_days == null ? '' : o.schedule_variance_days > 0 ? ` The project is about ${o.schedule_variance_days} days behind the programme.` : o.schedule_variance_days < 0 ? ` The project is about ${-o.schedule_variance_days} days ahead of the programme.` : ' The project is on programme.';
-  const fc = o.forecast_finish ? ` At the current rate, completion is forecast for ${fmt(o.forecast_finish)} (planned ${fmt(d.project.finish)}).` : '';
+  const basis = { delay: 'If the remaining work keeps to the programme, completion', pace: 'At the pace achieved so far against the programme, completion', rate: 'At the current rate, completion' }[o.forecast_method] || 'Completion';
+  const fc = o.forecast_finish ? ` ${basis} is forecast for ${fmt(o.forecast_finish)} (planned ${fmt(d.project.finish)}).` : '';
   const list = (rows, f) => rows.map((r) => `- ${f(r)}`).join('\n');
   const out = {};
   if (TYPES[type].period) {

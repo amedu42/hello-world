@@ -486,6 +486,7 @@ qualityRouter.post('/inspections/:iid/reinspect', (req, res) => {
 qualityRouter.delete('/inspections/:iid', (req, res) => {
   const { i } = inspectionFor(req, req.params.iid);
   if (!isAdmin(req) && !(i.status === 'open' && i.user_id === req.user.id)) throw new HttpError(403, 'Only company admins can delete signed-off inspections.');
+  if (i.hold_decision) throw new HttpError(400, 'The consultant has decided this hold point, so the inspection is part of the quality record and can’t be deleted.');
   const files = db.prepare('SELECT filename FROM qa_photos WHERE inspection_id = ?').all(i.id);
   db.prepare('DELETE FROM inspections WHERE id = ?').run(i.id);
   for (const f of files) fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {});
