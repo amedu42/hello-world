@@ -7,8 +7,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 
 const FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
-  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'Client portal (1 client per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with certifiers and consultants (up to 10 per project)', 'Reports without Proj4D branding (your logo only)', 'Optional remote PM team (per project)'],
   business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 // What the current plan includes, shown under the plan name.
@@ -20,7 +20,7 @@ const MODULES = [
   ['Quality', (f) => f.quality],
   ['Risks and safety', (f) => f.risks],
 ];
-const limitText = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
+const limitText = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
 
 const guessCurrency = () => {
   try {
@@ -33,6 +33,16 @@ const guessCurrency = () => {
 const money = (amount, currency) =>
   (currency === 'NGN' ? '₦' : '$') +
   Number(amount || 0).toLocaleString(undefined, currency === 'NGN' || Number.isInteger(amount) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function paymentLabel(p, plans) {
+  if (p.plan?.startsWith('credits_')) {
+    const n = Number(p.plan.split('_')[1]);
+    return `${n} AI programme ${n === 1 ? 'credit' : 'credits'}`;
+  }
+  if (p.plan === 'setup') return 'Set-up package';
+  const name = p.plan?.startsWith('pm_service') ? 'Remote PM team' : plans.find((x) => x.key === p.plan)?.name || p.plan;
+  return `${name} (${p.interval === 'annually' ? 'yearly' : 'monthly'})`;
+}
 
 export default function BillingPage() {
   const { reload } = useAuth();
@@ -47,8 +57,8 @@ export default function BillingPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get('/api/billing');
-      setData(d);
+      const [d, credits] = await Promise.all([api.get('/api/billing'), api.get('/api/credits')]);
+      setData({ ...d, credits });
       setCurrency((c) => c || d.billing.subscription?.currency || guessCurrency());
       if (d.billing.subscription?.interval) setPeriod((i) => (i === 'monthly' ? d.billing.subscription.interval : i));
     } catch (e) {
@@ -67,11 +77,18 @@ export default function BillingPage() {
     (async () => {
       setBusy('verify');
       try {
-        const r = await api.post('/api/billing/verify', { reference });
-        if (r.ok) {
-          setNotice(`Payment received. You're now on the ${r.billing.plan_name} plan. Thank you!`);
-          reload();
-        } else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. You have not been charged for the plan; please try again.`);
+        if (reference.startsWith('p4dcr_')) {
+          // AI programme credits
+          const r = await api.post('/api/credits/verify', { reference });
+          if (r.ok) setNotice(`Payment received: ${r.added} AI programme ${r.added === 1 ? 'credit' : 'credits'} added. You have ${r.balance}. Thank you!`);
+          else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. No credits were bought; please try again.`);
+        } else {
+          const r = await api.post('/api/billing/verify', { reference });
+          if (r.ok) {
+            setNotice(`Payment received. You're now on the ${r.billing.plan_name} plan. Thank you!`);
+            reload();
+          } else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. You have not been charged for the plan; please try again.`);
+        }
       } catch (e) {
         setError(e.message);
       } finally {
@@ -81,6 +98,12 @@ export default function BillingPage() {
       }
     })();
   }, [reference, load, reload, setParams]);
+
+  // Links such as /billing#credits open at that section once the page has loaded.
+  const loaded = Boolean(data && currency);
+  useEffect(() => {
+    if (loaded && window.location.hash === '#credits') document.getElementById('credits')?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
 
   const run = async (key, fn) => {
     setBusy(key);
@@ -98,6 +121,7 @@ export default function BillingPage() {
   if (!data || !currency) return <Spinner label={busy === 'verify' ? 'Confirming your payment…' : 'Loading…'} />;
 
   const b = data.billing;
+  const founding = b.founding;
   const sub = b.subscription;
   const activeSub = sub?.active ? sub : null;
 
@@ -128,8 +152,12 @@ export default function BillingPage() {
     if (b.source === 'complimentary') return 'Provided free of charge by Proj4D.';
     if (activeSub) {
       const end = fmtDate(activeSub.current_period_end.slice(0, 10));
-      if (activeSub.status === 'active') return `Paid ${activeSub.interval === 'annually' ? 'yearly' : 'monthly'} in ${activeSub.currency}. Renews automatically on ${end}.`;
+      if (activeSub.status === 'active') {
+        const founding = b.founding?.on_founding_price && b.founding.until ? ` Founding price, locked until ${fmtDate(b.founding.until.slice(0, 10))}; renewals after that are at the list price.` : '';
+        return `Paid ${activeSub.interval === 'annually' ? 'yearly' : 'monthly'} in ${activeSub.currency}. Renews automatically on ${end}.${founding}`;
+      }
       if (activeSub.status === 'attention') return `Your last renewal payment failed. Update your card to keep this plan (paid until ${end}).`;
+      if (b.founding?.stopped) return `Your founding price has ended. You paid by bank transfer or USSD, so this subscription doesn't renew automatically: you keep this plan until ${end}. Choose it again below to continue at the list price.`;
       return `Cancelled. You keep this plan until ${end}, then move to Free.`;
     }
     return 'Free forever. Upgrade any time for AI, cost control, quality and safety, and bigger teams.';
@@ -181,10 +209,14 @@ export default function BillingPage() {
         <div className="hero-stats">
           {usageRow('Members', b.usage.members, b.limits.members)}
           {usageRow('Projects', b.usage.projects, b.limits.projects)}
-          <div className="stat">
-            <div className="stat-label">Features</div>
-            <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'Core'}</div>
-          </div>
+          {b.programmes ? (
+            usageRow(b.programmes.trial ? 'AI programmes (trial)' : 'AI programmes this month', b.programmes.used, b.programmes.limit)
+          ) : (
+            <div className="stat">
+              <div className="stat-label">Features</div>
+              <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'Core'}</div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -192,6 +224,15 @@ export default function BillingPage() {
         <div className="note info"><span>Online payment isn't switched on yet. <Link to="/home#demo">Contact us</Link> to subscribe.</span></div>
       )}
       {!data.is_admin && <div className="note info">Only your company admin can change the plan.</div>}
+
+      {founding?.eligible && !founding.member && Object.keys(data.founding_prices || {}).length > 0 && (
+        <div className="note founding-offer">
+          <span>
+            <b>Founding offer:</b> the first {founding.places} companies to choose Professional or Business pay the founding price for their first {data.founding_months} months, then the
+            list price. <b>{founding.places_left} {founding.places_left === 1 ? 'place' : 'places'} left.</b>
+          </span>
+        </div>
+      )}
 
       <div className="row between wrap gap plan-toggles">
         <div className="segmented" role="group" aria-label="Billing period">
@@ -212,7 +253,9 @@ export default function BillingPage() {
 
       <div className="plan-grid">
         {data.plans.map((p) => {
-          const price = data.prices[p.key]?.[currency]?.[interval];
+          const listPrice = data.prices[p.key]?.[currency]?.[interval];
+          const foundingPrice = founding?.eligible ? data.founding_prices?.[p.key]?.[currency]?.[interval] : undefined;
+          const price = foundingPrice ?? listPrice;
           const isCurrentPaid = activeSub && activeSub.plan === p.key && activeSub.interval === interval && activeSub.status === 'active';
           const isCurrent = p.key === b.plan && b.source !== 'trial';
           return (
@@ -227,14 +270,24 @@ export default function BillingPage() {
                   <>
                     {money(price, currency)}
                     <span>/{interval === 'annually' ? 'year' : 'month'}</span>
+                    {foundingPrice != null && ' '}
+                    {foundingPrice != null && <s className="list-price">{money(listPrice, currency)}</s>}
                   </>
                 )}
               </div>
+              {foundingPrice != null && (
+                <div className="founding-note small">
+                  {founding.member
+                    ? `Your founding price, until ${fmtDate(founding.until.slice(0, 10))}. `
+                    : `Founding price${interval === 'annually' ? `: ${data.founding_months} months' saving on your first year` : ` for your first ${data.founding_months} months`}. `}
+                  Then {money(listPrice, currency)} a {interval === 'annually' ? 'year' : 'month'}.
+                </div>
+              )}
               {p.key !== 'free' && interval === 'annually' && <div className="muted small">{money(Math.round((price / 12) * 100) / 100, currency)} a month, billed yearly</div>}
               <ul className="plan-features">
                 <li><b>{limitText(p.members, 'members')}</b></li>
                 <li><b>{limitText(p.projects, 'projects')}</b></li>
-                {p.programmes_per_day > 0 && <li><b>Up to {p.programmes_per_day} AI programmes a day</b></li>}
+                {p.programmes_per_month > 0 && <li><b>{p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></li>}
                 {FEATURES[p.key].map((f) => (
                   <li key={f}>{f}</li>
                 ))}
@@ -265,6 +318,39 @@ export default function BillingPage() {
         and records from features your plan doesn't include stay saved until you upgrade again. <a href="/pricing#compare">Compare everything each plan includes</a>.
       </p>
 
+      <section className="card credits-card" id="credits">
+        <div className="row between wrap gap">
+          <div>
+            <h2 className="no-margin">AI programme credits</h2>
+            <p className="muted small no-margin">
+              Pay per programme, on any plan. Credits are used once your plan's monthly allowance runs out, never expire, and a generation that fails gives its credit back.
+            </p>
+          </div>
+          <div className="credit-balance"><b>{data.credits.balance}</b> {data.credits.balance === 1 ? 'credit' : 'credits'} left</div>
+        </div>
+        <div className="credit-packs">
+          {data.credits.packs.map((pk) => {
+            const price = pk.prices[currency];
+            const each = price / pk.size;
+            return (
+              <div key={pk.size} className="credit-pack">
+                <div className="credit-size">{pk.size} {pk.size === 1 ? 'programme' : 'programmes'}</div>
+                <div className="credit-price">{money(price, currency)}</div>
+                <div className="muted small">{pk.size === 1 ? 'Single credit' : `${money(Math.round(each * 100) / 100, currency)} each`}</div>
+                <button
+                  className={`btn ${pk.size === 5 ? 'primary' : 'ghost'} sm`}
+                  disabled={!data.is_admin || !data.payments_enabled || !!busy}
+                  onClick={() => run(`credits:${pk.size}`, async () => { const { url } = await api.post('/api/credits/checkout', { pack: pk.size, currency }); window.location.assign(url); })}
+                >
+                  {busy === `credits:${pk.size}` ? 'Opening Paystack…' : 'Buy'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {!data.is_admin && <p className="muted small">Only your company admin can buy credits.</p>}
+      </section>
+
       {data.payments.length > 0 && (
         <section className="card">
           <h2 className="no-margin">Payments</h2>
@@ -275,7 +361,7 @@ export default function BillingPage() {
                 {data.payments.map((p) => (
                   <tr key={p.reference}>
                     <td className="nowrap">{fmtDate((p.paid_at || '').slice(0, 10))}</td>
-                    <td data-label="Plan">{p.plan === 'pm_service' ? 'Remote PM team' : data.plans.find((x) => x.key === p.plan)?.name || p.plan} ({p.interval === 'annually' ? 'yearly' : 'monthly'})</td>
+                    <td data-label="Plan">{paymentLabel(p, data.plans)}</td>
                     <td className="num" data-label="Amount">{money(p.amount, p.currency)}</td>
                     <td data-label="Method">{p.channel || '—'}</td>
                     <td className="muted small break" data-label="Reference">{p.reference}</td>

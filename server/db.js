@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS pm_services (
   subscription_status TEXT,
   current_period_end TEXT,
   activated_at TEXT,
-  cancelled_at TEXT
+  cancelled_at TEXT,
+  amount REAL                    -- monthly price of paystack_plan_code
 );
 CREATE INDEX IF NOT EXISTS idx_pm_services_project ON pm_services(project_id);
 
@@ -116,6 +117,8 @@ CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);
   if (!cols.includes('deleted_by')) db.exec('ALTER TABLE projects ADD COLUMN deleted_by TEXT');
   if (!cols.includes('removal_warned_at')) db.exec('ALTER TABLE projects ADD COLUMN removal_warned_at TEXT'); // admins warned 7 days before removal
 }
+// The monthly price of each PM team service's Paystack plan (the price depends on the company's plan).
+if (!db.prepare('PRAGMA table_info(pm_services)').all().some((c) => c.name === 'amount')) db.exec('ALTER TABLE pm_services ADD COLUMN amount REAL');
 
 export const JSON_FIELDS = ['weather', 'labour', 'equipment', 'materials', 'visitors', 'issues'];
 

@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import fs from 'node:fs';
+import { recordAIUsage } from './aiUsage.js';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 
@@ -21,7 +22,7 @@ function getClient() {
 /** One structured-output call. Returns the parsed object or throws a readable Error. */
 // Always streamed: the SDK refuses non-streaming calls that could run past 10 minutes, and large
 // documents with a big max_tokens easily qualify.
-async function structured({ system, content, schema, effort = 'medium', maxTokens = 16000 }) {
+async function structured({ feature, system, content, schema, effort = 'medium', maxTokens = 16000 }) {
   const stream = getClient().beta.messages.stream({
     model: MODEL,
     max_tokens: maxTokens,
@@ -32,6 +33,7 @@ async function structured({ system, content, schema, effort = 'medium', maxToken
     output_config: { effort, format: betaZodOutputFormat(schema) },
   });
   const response = await stream.finalMessage();
+  recordAIUsage(feature, response); // billed even when the answer below is unusable
   if (response.stop_reason === 'refusal') {
     throw new Error('The AI declined this request' + (response.stop_details?.explanation ? `: ${response.stop_details.explanation}` : '.'));
   }
@@ -87,7 +89,7 @@ export async function extractActivitiesWithAI({ text, pdfPath }) {
   } else {
     content.push({ type: 'text', text: `Extract every activity from this work programme:\n\n<programme>\n${text}\n</programme>` });
   }
-  const out = await structured({ system: PROGRAMME_SYSTEM, content, schema: ActivitySchema, effort: 'medium', maxTokens: 32000 });
+  const out = await structured({ feature: 'programme_import', system: PROGRAMME_SYSTEM, content, schema: ActivitySchema, effort: 'medium', maxTokens: 32000 });
   return out.activities
     .filter((a) => a.name?.trim())
     .map((a) => {
@@ -148,7 +150,7 @@ Match work described in the notes to the programme activities (by meaning, not e
 Progress is cumulative percent complete for the whole activity, not today's increment. If the notes give an increment ("another 10%"), add it to the activity's current progress. If no progress figure is given or implied, use null.
 Record only what the notes say. Leave lists empty and fields null when the notes don't mention them.`;
   const text = `Report date: ${date}\n\nProgramme activities (id, code, name, current progress):\n<activities>\n${list || '(none uploaded)'}\n</activities>\n\nSupervisor's notes:\n<notes>\n${notes}\n</notes>`;
-  return structured({ system, content: [{ type: 'text', text }], schema: NotesSchema, effort: 'low' });
+  return structured({ feature: 'site_notes', system, content: [{ type: 'text', text }], schema: NotesSchema, effort: 'low' });
 }
 
 // ---------------------------------------------------------------- Report narrative
@@ -182,6 +184,7 @@ Use only the facts given. No markdown, headings or bullet points. Keep it under 
       : undefined,
   };
   const out = await structured({
+    feature: 'report_summary',
     system,
     content: [{ type: 'text', text: `<report_data>\n${JSON.stringify(payload, null, 2)}\n</report_data>` }],
     schema: SummarySchema,
@@ -244,6 +247,7 @@ Base every point on the data: compare actual against planned progress, look for 
     })),
   };
   return structured({
+    feature: 'insights',
     system,
     content: [{ type: 'text', text: `<project_data>\n${JSON.stringify(data)}\n</project_data>` }],
     schema: InsightSchema,
@@ -301,7 +305,7 @@ How to work:
  */
 export async function generateProgrammePlan({ brief, docs }) {
   const content = [...docs, { type: 'text', text: brief }];
-  return structured({ system: PLANNER_SYSTEM, content, schema: PlanSchema, effort: 'high', maxTokens: 64000 });
+  return structured({ feature: 'programme', system: PLANNER_SYSTEM, content, schema: PlanSchema, effort: 'high', maxTokens: 64000 });
 }
 
 // ---------------------------------------------------------------- Weekly / monthly / status / milestone reports
@@ -331,7 +335,7 @@ Rules:
     type: 'text',
     text: `<report_data>\n${JSON.stringify(data)}\n</report_data>${notes ? `\n\n<site_team_notes>\n${notes}\n</site_team_notes>` : ''}\n\nWrite the sections: ${sections.map(([, t]) => t).join(', ')}.`,
   });
-  return structured({ system, content, schema, effort: 'medium', maxTokens: 12000 });
+  return structured({ feature: 'progress_report', system, content, schema, effort: 'medium', maxTokens: 12000 });
 }
 
 // ---------------------------------------------------------------- BOQ (PDF) -> budget lines
@@ -354,6 +358,7 @@ Do not include grand totals, sub-totals carried forward, VAT or page totals as l
 /** Reads a BOQ PDF into bill-level budget lines: [{ name, budget }] and the currency if stated. */
 export async function extractBoqWithAI({ pdfPath }) {
   const out = await structured({
+    feature: 'boq_import',
     system: BOQ_SYSTEM,
     content: [
       { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fs.readFileSync(pdfPath).toString('base64') } },
@@ -397,6 +402,7 @@ in the register. Score likelihood and impact honestly on 1-5 scales. Keep wordin
 /** Suggests risks from a compact JSON summary of the project's recent data. */
 export async function suggestRisksWithAI({ context }) {
   const out = await structured({
+    feature: 'risk_suggestions',
     system: RISK_SYSTEM,
     content: [{ type: 'text', text: `Project data (JSON):\n${JSON.stringify(context)}\n\nSuggest risks for the register.` }],
     schema: RiskSuggestionSchema,
@@ -435,6 +441,7 @@ Never invent discussion, decisions, owners or dates that are not in the notes. L
 /** Suggests minutes per agenda item and a list of actions from rough meeting notes. */
 export async function draftMinutesWithAI({ meeting, items, people, notes, today }) {
   return structured({
+    feature: 'minutes',
     system: MINUTES_SYSTEM,
     content: [{ type: 'text', text: `Meeting: ${JSON.stringify(meeting)}\nToday: ${today}\nAgenda items: ${JSON.stringify(items)}\nAttendees: ${JSON.stringify(people)}\n\nRough notes:\n${notes}` }],
     schema: MinutesSchema,

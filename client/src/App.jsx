@@ -15,6 +15,7 @@ import ProgrammeGeneratorPage from './pages/ProgrammeGeneratorPage.jsx';
 import BillingPage from './pages/BillingPage.jsx';
 import ClientPortalPage from './pages/ClientPortalPage.jsx';
 import PmServicePage from './pages/PmServicePage.jsx';
+import SetupPage from './pages/SetupPage.jsx';
 import CostPage from './pages/CostPage.jsx';
 import RisksPage from './pages/RisksPage.jsx';
 import QualityPage from './pages/QualityPage.jsx';
@@ -200,6 +201,7 @@ export default function App() {
               <Route path="/projects/:id/progress-reports" element={<ProgressReportsPage />} />
               <Route path="/projects/:id/clients" element={<ClientPortalPage />} />
               <Route path="/projects/:id/pm-service" element={<PmServicePage />} />
+              <Route path="/projects/:id/setup" element={<SetupPage />} />
               <Route path="/projects/:id/costs" element={<CostPage />} />
               <Route path="/projects/:id/risks" element={<RisksPage />} />
               <Route path="/projects/:id/quality" element={<QualityPage />} />

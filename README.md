@@ -39,7 +39,7 @@ else is on every plan, including Free. During the 14-day trial (30 days through 
   absent (with a reason). There's a day or period register as a PDF, and the evening report's labour is pre-filled from it.
 - **Materials register:** stock on site, deliveries, usage by activity, wastage and low-stock warnings. You can download a
   register PDF covering 1 to 92 days.
-- **Progress reports** (Pro): weekly, monthly, project status (WIP) and milestone reports. AI drafts the narrative from the
+- **Progress reports**: weekly (Starter and up), monthly, project status (WIP) and milestone reports (Professional and up). AI drafts the narrative from the
   project's figures, notes and photos, and you edit it and publish it to the client portal.
 
 ### Costs, contracts and payments (Pro)
@@ -66,15 +66,17 @@ else is on every plan, including Free. During the 14-day trial (30 days through 
 - **Risk register** with ratings, owners, actions, review dates and AI-suggested risks.
 - **Safety incidents** (near miss up to lost time), with days since the last lost-time injury.
 
-### Client portal (Pro)
-- Invite clients, consultants and certifiers to a project. They have their own login, separate from company users. Professional
-  includes 5 per project and Business is unlimited. Portal users don't count as team members.
+### Client portal (Starter: 1 client; Pro: 10 with roles)
+- Invite clients, consultants and certifiers to a project. They have their own login, separate from company users. Starter
+  includes 1 client per project with no consultant or certifier roles (the client follows progress and comments on reports; a
+  role kept from a higher plan is ignored), Professional includes 10 per project and Business is unlimited. Portal users don't
+  count as team members.
 - You choose what each project shares: progress against the programme, daily reports, site issues, attendance, materials, quality,
   risks and safety, and variations. Published progress reports are always shared.
 - When someone is added to a project's portal, removed from it, or given a different role, the company's other admins are
   emailed (the person who made the change isn't).
 - **What portal users can do:**
-  - Everyone can comment on reports and issue site instructions.
+  - Everyone can comment on reports. On Professional and Business they can also issue site instructions.
   - *Consultants* and *certifiers* also answer RFIs.
   - *Consultants* release hold points.
   - *Certifiers* certify payment applications and approve variations.
@@ -129,24 +131,50 @@ project shares in the portal, sent as one notification a minute after someone's 
 | | Free | Starter | Professional | Business |
 |---|---|---|---|---|
 | Team members | 3 | 10 | 30 | Unlimited |
-| Projects | 2 | 10 | Unlimited | Unlimited |
-| AI summaries, programme generator, PDF programmes | – | ✓ (5 a day) | ✓ (20 a day) | ✓ (50 a day) |
-| AI from site notes, insights, progress reports | – | – | ✓ | ✓ |
+| Projects | 1 | 10 | 30 | Unlimited |
+| AI summaries, programme generator, PDF programmes | – | ✓ (10 programmes a month) | ✓ (30 a month) | ✓ (fair use, up to 100 a month) |
+| Weekly progress reports (AI narrative) | – | ✓ (Proj4D footer) | ✓ | ✓ |
+| AI from site notes, insights; monthly, status and milestone reports | – | – | ✓ | ✓ |
 | Costs, variations, payments; RFIs, instructions, documents, meetings | – | – | ✓ | ✓ |
-| Client portal (users per project) | – | – | 5 | Unlimited |
+| Client portal (users per project) | – | 1 (client only) | 10 | Unlimited |
 | No Proj4D branding on PDFs | – | – | ✓ | ✓ |
 | Quality, risks and safety | – | – | – | ✓ |
 
 - Plans are defined in `server/plans.js`. Prices are stored in the database and edited by the platform admin; the defaults are
-  ₦25,000 / $19, ₦60,000 / $45 and ₦150,000 / $110 a month. Yearly billing costs 10 × the monthly price.
+  ₦25,000 / $29, ₦75,000 / $69 and ₦195,000 / $179 a month. Yearly billing costs 10 × the monthly price.
+- **Founding offer:** the first 100 companies (`FOUNDING_COMPANIES`) to pay for Professional or Business pay the founding price
+  (₦60,000 / ₦150,000 a month; yearly, the list price less 3 months' saving: ₦705,000 / ₦1,815,000) for their first 3 months.
+  The lock starts with the first founding payment and also covers switching between the two plans. Before the first renewal
+  after the lock, a billing job (every 6 hours) replaces the Paystack subscription with one at the list price, starting on that
+  renewal date and charged to the same card, and stops the founding one. A company with no reusable card (paid by bank transfer
+  or USSD) has its founding subscription stopped instead: it keeps the plan to the end of the paid period, then chooses it again
+  at the list price. Admins are emailed 14 days before. If Paystack refuses, the platform admin is emailed and it is retried. Founding prices are edited with the other
+  prices in Platform admin; an empty founding price means none. `PROJ4D_BILLING_JOBS=off` turns the job off.
 - **Trial:** every new company gets 14 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
+- **AI programmes:** the allowance is per calendar month (UTC) and renews on the 1st; the trial includes 10 for the whole trial
+  (`TRIAL_PROGRAMMES`). A generation that fails is given back. `PROGRAMME_MONTHLY_LIMIT` overrides every plan's allowance.
+- **AI cost per company:** every AI call is logged in `ai_usage` with its feature, model, tokens and an estimated cost in US
+  dollars at Anthropic's list prices (`server/aiUsage.js`). Platform admin shows the cost per company for each month.
 - **Partner links:** in Platform admin → Partner links, create a link such as `/signup?partner=acme`. Companies that sign up
   through it get a longer trial (30 days by default, up to 90) and are counted against the partner (signups, on trial, paying).
 - **Payments** go through **Paystack**, by card, bank transfer or USSD, in NGN or USD. Subscriptions renew automatically. A cancelled plan
   runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
 - **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are
   kept until the company upgrades again.
-- **Remote PM team** (Business add-on): our project managers work on one project for a monthly fee per project. The company requests it
+- **AI programme credits** (`server/addons.js`): one AI work programme each, bought online (Paystack, one-off) one at a time
+  or in packs of 5 or 10 (defaults ₦7,000 / $5, ₦30,000 / $20 and ₦50,000 / $35). They work on any plan, including Free
+  (buying credits opens the generator), are used only once the monthly or trial allowance has run out, never expire, and a
+  failed generation gives its credit back. Generations paid with a credit don't count against the allowance. The platform
+  admin edits the prices and can give or take away credits from the companies table.
+- **Set-up package** (`server/addons.js`): one-off per project (default ₦100,000 / $100), bought from the project's More
+  menu. Once paid, the platform owner is alerted and the platform company's team can open that project until the package is
+  marked done on the Platform admin page (the customer is emailed at each step).
+- **Enterprise** (contact us): shown under the plans on the pricing page for large contractors and MDAs (invoice billing,
+  contract, SLA, onboarding, account manager). "Contact us" opens the homepage demo form with *Interested in: Enterprise*;
+  demo requests record what the visitor is interested in, shown on the Platform admin page. Enterprise companies are set up
+  by the platform admin (e.g. a complimentary Business plan while invoiced outside Paystack).
+- **Remote PM team** (Professional and Business add-on): our project managers work on one project for a monthly fee per project
+  (defaults ₦550,000 / $900 on Professional and ₦450,000 / $750 on Business, set by the platform admin). The company requests it
   from the project page, and it is managed on the Platform admin page.
 
 ## Running it locally
@@ -190,7 +218,7 @@ Settings are environment variables. Locally they go in `.env` (see `.env.example
 | `ANTHROPIC_API_KEY` | Turns on the AI features. |
 | `CLAUDE_MODEL` | Claude model to use. Default `claude-opus-5-5`. |
 | `PROJ4D_AI` | `off` turns AI off even when a key is set. |
-| `PROGRAMME_DAILY_LIMIT` | Overrides each plan's daily allowance for AI programme generation. |
+| `PROGRAMME_MONTHLY_LIMIT` | Overrides each plan's monthly allowance of AI programmes (and the trial's). |
 | **Email** | |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Any SMTP provider (e.g. Resend, Brevo, Mailgun). Port 587 is usual. |
 | `MAIL_FROM` | Sender, e.g. `Proj4D <no-reply@yourdomain.com>`. Use a domain you have verified with your email provider. |
@@ -208,6 +236,8 @@ Settings are environment variables. Locally they go in `.env` (see `.env.example
 | **Push and reminders** | |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push keys. Generated automatically if not set. |
 | `PROJ4D_REMINDERS` | `off` turns off the reminder clock, e.g. on a second server. |
+| `FOUNDING_COMPANIES` | Number of founding places (default 100). `0` closes the founding offer. |
+| `PROJ4D_BILLING_JOBS` | `off` turns off the job that moves founding subscriptions to the list price (e.g. on a second server). |
 | `PROJ4D_RETENTION` | `off` turns off the daily removal of projects deleted more than 90 days ago (and of unused files). |
 
 The older `SITEPULSE_*` names (`SITEPULSE_AI`, `SITEPULSE_REMINDERS`) are still accepted.

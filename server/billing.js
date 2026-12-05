@@ -5,8 +5,8 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { db } from './db.js';
 import { isPlatformAdmin, requireCompany, requireUser } from './auth.js';
-import { appUrl } from './mail.js';
-import { CURRENCIES, INTERVALS, PAID, PLANS, TRIAL_DAYS, billingSummary, priceList } from './plans.js';
+import { appUrl, foundingEndingEmail, foundingMoveFailedEmail, sendMail } from './mail.js';
+import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, ADDON_DEFAULT_PRICES, TRIAL_DAYS, billingSummary, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
 
 const SECRET = () => process.env.PAYSTACK_SECRET_KEY || '';
 const BASE = (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/+$/, '');
@@ -48,26 +48,36 @@ export const addInterval = (fromMs, interval) => {
   return d.toISOString();
 };
 
-/** The Paystack plan for a price, created the first time someone checks out at that price. */
-async function planCode(plan, currency, interval) {
+/** The Paystack plan for a price (the list price, or the founding price), created the first time someone checks out at it. */
+async function planCode(plan, currency, interval, founding = false) {
   const row = db.prepare('SELECT * FROM plan_prices WHERE plan = ? AND currency = ? AND interval = ?').get(plan, currency, interval);
   if (!row) throw new HttpError(400, 'That plan is not available.');
-  if (row.paystack_plan_code) return { code: row.paystack_plan_code, amount: row.amount };
+  if (founding && row.founding_amount == null) throw new HttpError(400, 'The founding price is not available for that plan.');
+  const amount = founding ? row.founding_amount : row.amount;
+  const col = founding ? 'founding_plan_code' : 'paystack_plan_code';
+  if (row[col]) return { code: row[col], amount };
   const created = await paystack('POST', '/plan', {
-    name: `Proj4D ${PLANS[plan].name} (${interval === 'annually' ? 'annual' : 'monthly'}, ${currency} ${row.amount})`,
+    name: `Proj4D ${PLANS[plan].name}${founding ? ' founding price' : ''} (${interval === 'annually' ? 'annual' : 'monthly'}, ${currency} ${amount})`,
     interval,
-    amount: toMinor(row.amount),
+    amount: toMinor(amount),
     currency,
     send_invoices: true,
     send_sms: false,
   });
-  db.prepare('UPDATE plan_prices SET paystack_plan_code = ? WHERE plan = ? AND currency = ? AND interval = ?').run(created.plan_code, plan, currency, interval);
-  return { code: created.plan_code, amount: row.amount };
+  db.prepare(`UPDATE plan_prices SET ${col} = ? WHERE plan = ? AND currency = ? AND interval = ?`).run(created.plan_code, plan, currency, interval);
+  return { code: created.plan_code, amount };
 }
 
 function planForCode(code) {
-  const r = db.prepare('SELECT plan, currency, interval FROM plan_prices WHERE paystack_plan_code = ?').get(code);
+  if (!code) return null;
+  const r = db.prepare('SELECT plan, currency, interval, founding_plan_code = ? AS founding FROM plan_prices WHERE paystack_plan_code = ? OR founding_plan_code = ?').get(code, code, code);
   return r ? { ...r } : null;
+}
+
+/** Keep the card authorization from a payment, so a subscription can later be moved to another price. */
+function saveAuthorization(companyId, t) {
+  const a = t.authorization;
+  if (a?.reusable && a.authorization_code) db.prepare('UPDATE companies SET paystack_authorization = ? WHERE id = ?').run(a.authorization_code, companyId);
 }
 
 function logEvent(event, companyId, payload) {
@@ -122,6 +132,19 @@ async function activateFromTransaction(companyId, t) {
        paystack_customer_code = COALESCE(?, paystack_customer_code) WHERE id = ?`
   ).run(plan, interval, t.currency, addInterval(paidAt, interval), t.customer?.customer_code || null, companyId);
   recordPayment(companyId, t, { plan, interval });
+  saveAuthorization(companyId, t);
+  // Founding price: the company's lock starts with its first founding payment and is never restarted.
+  const founding = meta.founding === true || meta.founding === 'true';
+  if (founding) {
+    const until = new Date(paidAt);
+    until.setUTCMonth(until.getUTCMonth() + FOUNDING_MONTHS);
+    db.prepare(
+      `UPDATE companies SET founding_at = COALESCE(founding_at, ?), founding_until = COALESCE(founding_until, ?), on_founding_price = 1,
+         founding_notice_at = NULL, founding_moved_at = NULL, founding_move_failed_at = NULL, founding_stopped_at = NULL WHERE id = ?`
+    ).run(new Date(paidAt).toISOString(), until.toISOString(), companyId);
+  } else {
+    db.prepare('UPDATE companies SET on_founding_price = 0 WHERE id = ?').run(companyId);
+  }
 
   const sub = await findSubscription(t.customer?.id, code);
   if (sub) {
@@ -179,6 +202,7 @@ billingRouter.post(
             plan, interval, data.currency, addInterval(from, interval), companyId
           );
           recordPayment(companyId, data, { plan, interval });
+          saveAuthorization(companyId, data);
         }
       } else if (event === 'subscription.create' && companyId) {
         const p = planForCode(data.plan?.plan_code);
@@ -215,6 +239,9 @@ billingRouter.get('/', (req, res) => {
     billing: billingSummary(req.company.id),
     plans: Object.values(PLANS),
     prices: priceList(),
+    founding_prices: foundingPriceList(),
+    founding_months: FOUNDING_MONTHS,
+    ...(isPlatformAdmin(req.user) ? { founding_amounts: foundingAmounts(), founding_places: foundingPlaces() } : {}),
     currencies: CURRENCIES,
     trial_days: TRIAL_DAYS,
     payments_enabled: paystackEnabled(),
@@ -233,7 +260,9 @@ billingRouter.post(
     const cur = billingSummary(req.company.id).subscription;
     if (cur?.active && cur.plan === plan && cur.interval === interval && cur.status === 'active') throw new HttpError(409, `You're already on the ${PLANS[plan].name} plan.`);
 
-    const { code, amount } = await planCode(plan, currency, interval);
+    // The founding price while the company's lock runs, or while founding places are left.
+    const founding = Boolean(foundingOffer(req.company.id, plan, currency, interval));
+    const { code, amount } = await planCode(plan, currency, interval, founding);
     const reference = `p4d_${req.company.id}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
     const t = await paystack('POST', '/transaction/initialize', {
@@ -249,9 +278,10 @@ billingRouter.post(
         plan,
         interval,
         plan_code: code,
+        founding,
         custom_fields: [
           { display_name: 'Company', variable_name: 'company', value: req.company.name },
-          { display_name: 'Plan', variable_name: 'plan', value: `${PLANS[plan].name} (${interval})` },
+          { display_name: 'Plan', variable_name: 'plan', value: `${PLANS[plan].name} (${interval})${founding ? ', founding price' : ''}` },
         ],
       },
     });
@@ -307,16 +337,41 @@ billingRouter.post(
 
 // ---------- platform admin: prices and complimentary plans
 
+/** Every founding price as set, including ones not lower than the list price (for the price editor). */
+const foundingAmounts = () => {
+  const out = {};
+  for (const r of db.prepare('SELECT plan, currency, interval, founding_amount FROM plan_prices WHERE founding_amount IS NOT NULL').all()) {
+    if (FOUNDING_PLANS.includes(r.plan)) ((out[r.plan] ??= {})[r.currency] ??= {})[r.interval] = r.founding_amount;
+  }
+  return out;
+};
+
 billingRouter.put('/admin/prices', requirePlatformAdmin, (req, res) => {
   const rows = Array.isArray(req.body?.prices) ? req.body.prices : [];
   const upd = db.prepare('UPDATE plan_prices SET amount = ?, paystack_plan_code = NULL WHERE plan = ? AND currency = ? AND interval = ? AND amount != ?');
+  const updFounding = db.prepare(
+    'UPDATE plan_prices SET founding_amount = ?, founding_plan_code = NULL WHERE plan = ? AND currency = ? AND interval = ? AND founding_amount IS NOT ?'
+  );
   for (const r of rows) {
+    if (r.kind === 'founding') {
+      // Founding prices (Professional and Business): empty means no founding price for that currency and period.
+      const blank = r.amount === '' || r.amount == null;
+      const f = blank ? null : Math.round(Number(r.amount) * 100) / 100;
+      if (!FOUNDING_PLANS.includes(r.plan) || !CURRENCIES.includes(r.currency) || !INTERVALS.includes(r.interval) || (!blank && !(f > 0))) {
+        throw new HttpError(400, 'A founding price must be more than 0, or left empty for none.');
+      }
+      updFounding.run(f, r.plan, r.currency, r.interval, f);
+      continue;
+    }
     const amount = Math.round(Number(r.amount) * 100) / 100;
-    const ok = PAID.includes(r.plan) || (r.plan === 'pm_service' && r.interval === 'monthly');
-    if (!ok || !CURRENCIES.includes(r.currency) || !INTERVALS.includes(r.interval) || !(amount > 0)) throw new HttpError(400, 'Every price must be more than 0.');
+    const ok =
+      (PAID.includes(r.plan) && INTERVALS.includes(r.interval)) ||
+      (Object.values(PM_PRICE_KEYS).includes(r.plan) && r.interval === 'monthly') ||
+      (ADDON_DEFAULT_PRICES[r.plan] && r.interval === 'once');
+    if (!ok || !CURRENCIES.includes(r.currency) || !(amount > 0)) throw new HttpError(400, 'Every price must be more than 0.');
     upd.run(amount, r.plan, r.currency, r.interval, amount); // a new Paystack plan is created at the next checkout; existing subscribers keep their price
   }
-  res.json({ prices: priceList() });
+  res.json({ prices: priceList(), founding_prices: foundingPriceList(), founding_amounts: foundingAmounts() });
 });
 
 billingRouter.put('/admin/companies/:cid', requirePlatformAdmin, (req, res) => {
@@ -334,3 +389,134 @@ billingRouter.put('/admin/companies/:cid', requirePlatformAdmin, (req, res) => {
   }
   res.json({ billing: billingSummary(c.id) });
 });
+
+// ------------------------------------------------------------------ end of the founding price
+
+const NOTICE_DAYS = 14; // admins are told this long before the first renewal at the list price
+const MOVE_DAYS = 3; // the subscription is moved to the list price this long before that renewal
+const DAY = 86400000;
+
+/**
+ * A founding company's subscription renews at the founding price until its lock ends. Paystack charges a subscription
+ * its plan's amount, so before the first renewal after the lock the subscription is replaced by one at the list price,
+ * starting on that renewal date and charged to the same card, and the founding one is stopped. A company with no reusable
+ * card (paid by bank transfer or USSD) has its founding subscription stopped instead: it keeps its plan to the end of the
+ * period it paid for, then chooses the plan again at the list price. Admins are emailed NOTICE_DAYS before. If Paystack
+ * refuses, it is retried on the next run and the platform admin is told once.
+ */
+export async function runFoundingJob(now = Date.now()) {
+  if (!paystackEnabled()) return { notices: 0, moved: 0, stopped: 0, failed: 0 };
+  const rows = db
+    .prepare(
+      `SELECT * FROM companies WHERE on_founding_price = 1 AND founding_until IS NOT NULL AND subscription_status = 'active'
+         AND plan IN (${FOUNDING_PLANS.map(() => '?').join(',')}) AND paystack_subscription_code IS NOT NULL`
+    )
+    .all(...FOUNDING_PLANS);
+  let notices = 0, moved = 0, stopped = 0, failed = 0;
+  for (const c of rows) {
+    const renewal = Date.parse(c.current_period_end || 0);
+    // Only the first renewal on or after the end of the lock (a day's allowance for Paystack's exact payment time).
+    if (!(renewal >= Date.parse(c.founding_until) - DAY) || renewal < now) continue;
+    const list = db.prepare('SELECT amount, founding_amount FROM plan_prices WHERE plan = ? AND currency = ? AND interval = ?').get(c.plan, c.billing_currency, c.billing_interval);
+    if (!list) continue;
+    if (!c.founding_notice_at && renewal <= now + NOTICE_DAYS * DAY) {
+      notices += await emailFoundingEnding(c, list, renewal);
+      db.prepare("UPDATE companies SET founding_notice_at = ? WHERE id = ?").run(new Date(now).toISOString(), c.id);
+    }
+    if (renewal <= now + MOVE_DAYS * DAY) {
+      try {
+        if (c.paystack_authorization) {
+          await moveToListPrice(c);
+          moved++;
+        } else {
+          await stopFoundingSubscription(c);
+          stopped++;
+        }
+      } catch (e) {
+        failed++;
+        logEvent('founding.move_failed', c.id, { error: e.message });
+        console.error(`Could not move company #${c.id} to the list price:`, e.message);
+        if (!c.founding_move_failed_at) {
+          db.prepare('UPDATE companies SET founding_move_failed_at = ? WHERE id = ?').run(new Date(now).toISOString(), c.id);
+          const to = (process.env.PLATFORM_ADMIN_EMAIL || '').trim();
+          if (to) {
+            await sendMail({ to, ...foundingMoveFailedEmail({ company: c.name, plan: PLANS[c.plan].name, renewOn: niceDate(renewal), error: e.message }) }).catch((err) =>
+              console.error('Founding move alert failed:', err.message)
+            );
+          }
+        }
+      }
+    }
+  }
+  return { notices, moved, stopped, failed };
+}
+
+/**
+ * No reusable card (the company paid by bank transfer or USSD): the founding subscription is stopped instead, so it does
+ * not renew. The company keeps its plan until the end of the period it paid for, then chooses the plan again at the list
+ * price from Plan & billing (the notice email told its admins this).
+ */
+async function stopFoundingSubscription(c) {
+  await paystack('POST', '/subscription/disable', { code: c.paystack_subscription_code, token: c.paystack_email_token });
+  db.prepare(
+    "UPDATE companies SET subscription_status = 'cancelled', on_founding_price = 0, founding_stopped_at = datetime('now'), founding_move_failed_at = NULL WHERE id = ?"
+  ).run(c.id);
+  logEvent('founding.stopped', c.id, { subscription: c.paystack_subscription_code });
+}
+
+async function moveToListPrice(c) {
+  if (!c.paystack_customer_code) throw new Error('No Paystack customer saved for this company.');
+  const { code } = await planCode(c.plan, c.billing_currency, c.billing_interval, false);
+  const created = await paystack('POST', '/subscription', {
+    customer: c.paystack_customer_code,
+    plan: code,
+    authorization: c.paystack_authorization,
+    start_date: new Date(c.current_period_end).toISOString(),
+  });
+  // Stop the founding subscription; if Paystack won't, cancel the new one too so the company is never charged twice.
+  try {
+    await paystack('POST', '/subscription/disable', { code: c.paystack_subscription_code, token: c.paystack_email_token });
+  } catch (e) {
+    await disableSubscription(created.subscription_code, created.email_token);
+    db.prepare('UPDATE companies SET paystack_subscription_code = ?, paystack_email_token = ? WHERE id = ?').run(c.paystack_subscription_code, c.paystack_email_token, c.id);
+    throw new Error(`Could not stop the founding-price subscription: ${e.message}`);
+  }
+  db.prepare(
+    "UPDATE companies SET paystack_subscription_code = ?, paystack_email_token = ?, on_founding_price = 0, founding_moved_at = datetime('now'), founding_move_failed_at = NULL WHERE id = ?"
+  ).run(created.subscription_code, created.email_token, c.id);
+  logEvent('founding.moved', c.id, { from: c.paystack_subscription_code, to: created.subscription_code, plan: code });
+}
+
+const niceDate = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+async function emailFoundingEnding(c, list, renewal) {
+  const admins = db
+    .prepare("SELECT u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id")
+    .all(c.id);
+  const base = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  // What they pay now: their last payment for this plan, or the founding price.
+  const last = db.prepare("SELECT amount FROM payments WHERE company_id = ? AND plan = ? AND currency = ? AND status = 'success' ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 1").get(c.id, c.plan, c.billing_currency);
+  let sent = 0;
+  for (const a of admins) {
+    try {
+      await sendMail({
+        to: a.email,
+        ...foundingEndingEmail({
+          name: a.name, company: c.name, plan: PLANS[c.plan].name, interval: c.billing_interval, currency: c.billing_currency,
+          foundingPrice: last?.amount ?? list.founding_amount, listPrice: list.amount, lockedUntil: niceDate(Date.parse(c.founding_until)), renewOn: niceDate(renewal), renews: Boolean(c.paystack_authorization),
+          link: base ? `${base}/billing` : null,
+        }),
+      });
+      sent++;
+    } catch (e) {
+      console.error('Founding price email failed:', e.message);
+    }
+  }
+  return sent;
+}
+
+if (process.env.PROJ4D_BILLING_JOBS !== 'off') {
+  const run = () => runFoundingJob().catch((e) => console.error('Founding price job failed:', e));
+  setTimeout(run, 90000).unref();
+  setInterval(run, 6 * 3600000).unref();
+}

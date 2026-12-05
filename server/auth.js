@@ -317,11 +317,17 @@ export function platformCompanyId() {
   );
 }
 
-/** Projects whose remote PM team service is running (paid period not over, with 3 days' grace). */
+/**
+ * Projects the platform team works on: a running remote PM team service (paid period not over, with 3 days' grace), or a
+ * paid set-up package that isn't finished yet (addons.js).
+ */
 export function activeManagedProjectIds() {
   const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
   return db
-    .prepare("SELECT DISTINCT project_id FROM pm_services WHERE status IN ('active', 'cancelled') AND current_period_end IS NOT NULL AND current_period_end > ?")
+    .prepare(
+      `SELECT project_id FROM pm_services WHERE status IN ('active', 'cancelled') AND current_period_end IS NOT NULL AND current_period_end > ?
+       UNION SELECT project_id FROM setup_packages WHERE status IN ('paid', 'in_progress')`
+    )
     .all(cutoff)
     .map((r) => r.project_id);
 }

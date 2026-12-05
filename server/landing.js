@@ -1,7 +1,7 @@
 // Public homepage (marketing site). Plain server-rendered HTML so it loads fast and search engines
 // can read it. Links into the app use APP_ORIGIN when the homepage and app are on different domains
 // (e.g. proj4d.com and app.proj4d.com); otherwise they are relative.
-import { TRIAL_DAYS } from './plans.js';
+import { FOUNDING_MONTHS, PLANS, PM_PRICE_KEYS, TRIAL_DAYS, TRIAL_PROGRAMMES, foundingLimit } from './plans.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -74,7 +74,7 @@ const FEATURE_GROUPS = [
     ['Drawings and transmittals', 'A document register with revisions, and transmittals that record who got what.'],
     ['Meetings and actions', 'Agendas that fill themselves from the project, minutes, and an action log that follows up.'],
   ]],
-  ['portal', 'Clients and reporting', 'Reports on Professional and Business', [
+  ['portal', 'Clients and reporting', 'Weekly reports and a client portal from Starter', [
     ['Weekly, monthly, status and milestone reports', 'Figures from your records, a narrative from AI, edited and approved by you.'],
     ['Client portal', 'Progress, reports and photos in your branding, plus approvals, certificates and instructions.'],
     ['Electronic signatures', 'Sign reports, certificates, variations, inspections and minutes with a saved signature.'],
@@ -82,7 +82,7 @@ const FEATURE_GROUPS = [
   ]],
   ['team', 'Your team and platform', 'Every plan', [
     ['Teams across companies', 'One login for consultants and subcontractors who work with several companies.'],
-    ['Remote PM team', 'On the Business plan, our project managers run a project with your site team.'],
+    ['Remote PM team', 'On Professional and Business, our project managers run a project with your site team.'],
     ['Reminders and alerts', 'Push notifications for reports, serious issues, low stock, budget overruns and slippage.'],
     ['Any device, private and secure', 'Install it on Android, iPhone or desktop. Each company’s data stays private.'],
   ]],
@@ -96,20 +96,21 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ['How much does Proj4D cost?', `Every new company gets a ${TRIAL_DAYS}-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to 3 team members and 2 projects, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.`],
+  ['How much does Proj4D cost?', `Every new company gets a ${TRIAL_DAYS}-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to ${PLANS.free.members} team members and ${PLANS.free.projects} project${PLANS.free.projects === 1 ? '' : 's'}, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.`],
   ['Can AI really create our work programme?', 'Yes. Upload the working drawings (PDF or photos), the bill of quantities and any other documents, set the start and target completion dates and your working days, and AI drafts the phases, tasks, durations and links. Proj4D calculates the dates and critical path. You review and edit it, then download a Gantt PDF or MS Project XML, or use it as the project’s task list.'],
   ['Which reports can Proj4D produce?', 'Daily progress reports; weekly, monthly, project status and milestone reports; payment applications and certificates; variations; inspection, snag and NCR reports; RFI, site instruction and risk registers; meeting minutes; attendance and materials registers; and AI-generated work programmes. All download as PDFs in your company branding.'],
   ['Can we control costs and payments in Proj4D?', 'Yes, on the Professional and Business plans. Import the budget from your BOQ, record costs as they come in and see the value of work done, cost to date and forecast final cost by budget line. Prepare interim payment applications from site progress; your quantity surveyor or client certifies them in the portal, with retention, and you record the payments. Variations are priced, approved by the client and, when they add time, extend the completion date.'],
   ['Does Proj4D cover quality and safety?', 'Yes, on the Business plan. Inspect the work against checklists for each trade, with photos. Hold points wait for the consultant to release them in the portal. Snags, non-conformance reports and test results are tracked to close-out, and the risk register and safety incident log sit alongside them, with reviews and actions.'],
   ['Can consultants answer RFIs and clients issue instructions?', 'Yes, on the Professional and Business plans. Send RFIs to the consultants with the date you need an answer; they reply in the portal and you get an email. Clients can issue site instructions in the portal, and verbal instructions you record on site go to the client to confirm in writing. If an instruction or answer changes the cost or time, raise a variation from it in one click.'],
   ['How do electronic signatures work?', 'Each person draws their signature once, on a phone or computer, and adds their position. When they sign a report, certificate, variation, inspection, instruction or set of minutes, the signature goes on the PDF with their name, company, the date and time, and a reference. If a signed document is reopened or changed, its signatures are cancelled and it is signed again. Check your contract for any formal signing requirements.'],
-  ['Can clients comment on reports?', 'Yes. Everyone on the project, your team and the client portal users who can see a report, can comment on daily and progress reports. Your team replies and marks each comment accepted or noted, and both sides are emailed so nothing waits unread.'],
+  ['Can clients comment on reports?', 'Yes, on every plan with the client portal (Starter, Professional and Business). Everyone on the project, your team and the client portal users who can see a report, can comment on daily and progress reports. Your team replies and marks each comment accepted or noted, and both sides are emailed so nothing waits unread.'],
   ['Can we edit what the AI writes?', 'Always. AI drafts are just that: you can change any text, choose which tables to include, adjust milestones and photos, and only then publish. The figures themselves come from your own programme and site records, not from the AI.'],
   ['Do I need to install anything?', 'No. Proj4D runs in any modern browser on phones, tablets and computers. You can also install it as an app on Android, iPhone and desktop so it opens from its own icon and sends notifications.'],
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
-  ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients, certifiers and consultants to a project’s client portal. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
-  ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
+  ['Can our clients follow the project?', 'Yes. On Starter you can invite one client per project to the client portal. On Professional (up to 10 per project) and Business (unlimited) you can also invite certifiers and consultants. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
+  ['Do you have a plan for large contractors and government agencies?', 'Yes. Enterprise is for large contractors, developers and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training for your teams, and a named account manager. Pricing depends on the number of projects and users. Book a demo and choose Enterprise, and we’ll prepare a proposal.'],
+  ['Can Proj4D run a project for us?', 'Yes. On the Professional and Business plans you can add our remote project management team to any project for a monthly fee per project (lower on Business). Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
@@ -789,12 +790,12 @@ ${navHtml(app)}
 <section class="pm-band" id="pm-team">
   <div class="wrap pm-grid">
     <div>
-      <span class="eyebrow">${icon('pm')} Remote PM team · Business plan</span>
+      <span class="eyebrow">${icon('pm')} Remote PM team · Professional and Business</span>
       <h2>Short on project managers? We’ll run it with you</h2>
-      <p class="lead">Add our experienced remote project managers to any project on the Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
+      <p class="lead">Add our experienced remote project managers to any project on the Professional or Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="#demo">Talk to us</a>
-        <a class="btn btn-ghost" href="/pricing">See the Business plan</a>
+        <a class="btn btn-ghost" href="/pricing">See the plans</a>
       </div>
     </div>
     <ul class="pm-list">
@@ -894,8 +895,11 @@ ${navHtml(app)}
       <div class="f"><label for="d-company">Company *</label><input id="d-company" name="company" autocomplete="organization" required maxlength="120" /></div>
       <div class="f"><label for="d-email">Work email *</label><input id="d-email" name="email" type="email" autocomplete="email" required maxlength="160" /></div>
       <div class="f"><label for="d-phone">Phone / WhatsApp</label><input id="d-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" /></div>
-      <div class="f full"><label for="d-size">Team size</label>
+      <div class="f"><label for="d-size">Team size</label>
         <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
+      </div>
+      <div class="f"><label for="d-interest">Interested in</label>
+        <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Remote PM team</option></select>
       </div>
       <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" placeholder="e.g. We run 4 sites and want AI programmes, daily reports, cost control and monthly client reports."></textarea></div>
       <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
@@ -913,6 +917,9 @@ ${footerHtml(app, businessName)}
 (function () {
   ${MENU_JS}
   var form = document.getElementById('demo-form'), msg = document.getElementById('form-msg');
+  // Links such as /?interest=enterprise#demo choose the topic.
+  var want = new URLSearchParams(location.search).get('interest');
+  if (want && form.interest.querySelector('option[value="' + want.replace(/[^a-z_]/g, '') + '"]')) form.interest.value = want;
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var data = {}; new FormData(form).forEach(function (v, k) { data[k] = String(v).trim(); });
@@ -937,38 +944,54 @@ const money = (amount, cur) =>
   (cur === 'NGN' ? '₦' : '$') + Number(amount).toLocaleString('en-US', Number.isInteger(amount) || cur === 'NGN' ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur === 'NGN' ? 1 : 100)) / (cur === 'NGN' ? 1 : 100), cur);
 
+const ENTERPRISE_FEATURES = ['Everything in Business', 'Pay by invoice (bank transfer), monthly or yearly', 'A contract that fits your procurement', 'Service level agreement (SLA)', 'Onboarding and training for your teams', 'A named account manager'];
 const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
-  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'Client portal (1 client per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with certifiers and consultants (up to 10 per project)', 'Reports without Proj4D branding (your logo only)', 'Optional remote PM team (per project)'],
   business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 
 const PRICING_FAQ = [
   ['How does the free trial work?', `Every new company gets ${TRIAL_DAYS} days of every feature, AI included, with no card needed. If you came to us through one of our partners, their link gives you a longer trial. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.`],
+  ['What is the founding offer?', `Our first ${foundingLimit()} paying companies get the founding price on Professional or Business for their first ${FOUNDING_MONTHS} months (yearly: ${FOUNDING_MONTHS} months’ saving on the first year). It starts with your first payment and also applies if you switch between Professional and Business during those months. After that, your subscription renews at the list price on the same card, and we email you two weeks before. If you paid by bank transfer or USSD, it doesn’t renew: you keep the plan until the end of the period you paid for, then choose it again at the list price.`],
   ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Nigerian customers pay in naira; customers elsewhere can pay in US dollars.'],
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade.'],
   ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
-  ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the portal don’t need a plan or a place on your team. Professional includes up to 5 per project and Business is unlimited. They see only what you share, can comment on reports and, depending on their role, certify payment applications, approve variations, answer RFIs, release hold points and issue site instructions.'],
+  ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the portal don’t need a plan or a place on your team. Starter includes 1 client per project, Professional up to 10 per project and Business is unlimited. They see only what you share, can comment on reports and, on Professional and Business, depending on their role, certify payment applications, approve variations, answer RFIs, release hold points and issue site instructions.'],
   ['Which plan do I need for cost control or quality?', 'Cost control, variations, payment applications and certificates, RFIs, site instructions, the drawing register and meetings come with Professional. Inspections and hold points, snags, NCRs, tests, the risk register and safety incidents come with Business. You can try them all during the free trial.'],
   ['Are electronic signatures included?', 'Yes, on every plan. Each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app or the client portal. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
   ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
-  ['What is the daily AI programme limit?', 'The number of work programmes your company can generate with AI each day: 5 on Starter, 20 on Professional and 50 on Business. Editing and downloading a programme doesn’t count.'],
-  ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
+  [
+    'How many AI programmes can we generate?',
+    `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional. Business is fair use, up to ${PLANS.business.programmes_per_month} a month. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
+  ],
+  ['Can we pay per programme instead of a monthly plan?', 'Yes. Buy AI programme credits on the Plan & billing page: one at a time or in packs of 5 or 10 (cheaper per programme). Each credit pays for one AI work programme, on any plan including Free, once your plan’s monthly allowance has run out. Credits never expire, and a generation that fails gives its credit back.'],
+  ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details.'],
+  ['What is the remote PM team?', 'An optional add-on for Professional and Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month, with a lower price on Business (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
 ];
 
 /** Public plans and pricing page, rendered on each request so it always shows the current prices. */
-export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS } = {}) {
+export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const title = 'Plans and pricing – Proj4D';
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
-  const limit = (n, word) => (n == null ? `Unlimited ${word}` : `Up to ${n} ${word}`);
-  const pm = prices.pm_service || {};
-  const pmPrice = pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+  const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
+  const both = (key, interval) =>
+    ['NGN', 'USD']
+      .map((c) => {
+        const a = prices[key]?.[c]?.[interval];
+        return a == null ? '' : `<span data-only-currency="${c.toLowerCase()}"${c === 'USD' ? ' hidden' : ''}>${esc(money(a, c))}</span>`;
+      })
+      .join('');
+  const pmPrice = (plan) => {
+    const pm = prices[PM_PRICE_KEYS[plan]] || {};
+    return pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+  };
   const priceAttrs = (key) =>
     ['NGN', 'USD']
       .flatMap((c) =>
@@ -978,6 +1001,32 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
         })
       )
       .join(' ');
+
+  // Founding offer (while places are left): a note on the cards that have a founding price, per currency and period.
+  const fp = founding && founding.places?.left > 0 ? founding.prices || {} : {};
+  const foundingNote = (key) => {
+    const attrs = ['NGN', 'USD']
+      .flatMap((c) =>
+        ['monthly', 'annually'].map((i) => {
+          const a = fp[key]?.[c]?.[i];
+          if (a == null) return '';
+          const text = i === 'annually' ? `Founding offer: ${money(a, c)} for your first year` : `Founding offer: ${money(a, c)} a month for your first ${founding.months} months`;
+          return `data-${c.toLowerCase()}-${i}="${esc(text)}"`;
+        })
+      )
+      .filter(Boolean);
+    return attrs.length ? `<div class="founding" ${attrs.join(' ')}></div>` : '';
+  };
+  // The banner quotes naira prices, so it only shows while naira is selected.
+  const foundingBanner = ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
+    ? `<p class="founding-banner" data-only-currency="ngn">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
+        .filter((k) => fp[k]?.NGN?.monthly != null)
+        .map((k) => `${money(fp[k].NGN.monthly, 'NGN')}`)
+        .join(' or ')} a month for their first ${founding.months} months instead of ${['professional', 'business']
+        .filter((k) => fp[k]?.NGN?.monthly != null)
+        .map((k) => money(prices[k]?.NGN?.monthly ?? 0, 'NGN'))
+        .join(' or ')}. ${founding.places.left} ${founding.places.left === 1 ? 'place' : 'places'} left.</span></p>`
+    : '';
 
   const cards = plans
     .map((p) => {
@@ -991,11 +1040,12 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
           <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? ' forever' : '/month'}</span>
         </div>
         <div class="price-note">${free ? 'No card, no time limit' : '<span class="pm"></span>'}</div>
+        ${foundingNote(p.key)}
         <a class="btn ${featured ? 'btn-primary' : 'btn-outline'}" href="${app('/signup')}">${free ? 'Start free' : `Start ${trialDays}-day free trial`}</a>
         <ul class="ticks">
           <li>${icon('check')}<span><b>${esc(limit(p.members, 'members'))}</b></span></li>
           <li>${icon('check')}<span><b>${esc(limit(p.projects, 'projects'))}</b></span></li>
-          ${p.programmes_per_day ? `<li>${icon('check')}<span><b>Up to ${p.programmes_per_day} AI programmes a day</b></span></li>` : ''}
+          ${p.programmes_per_month ? `<li>${icon('check')}<span><b>${p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></span></li>` : ''}
           ${(PLAN_CARD_FEATURES[p.key] || []).map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
           ${free ? `<li class="no"><span>No AI features</span></li>` : ''}
         </ul>
@@ -1025,7 +1075,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ]],
     ['AI', [
       ['AI report summaries', (p) => has(p, 'summaries')],
-      ['AI work programme generator', (p) => (p.features.programmes ? `${p.programmes_per_day} a day` : no)],
+      ['AI work programme generator', (p) => (p.features.programmes ? (p.fair_use ? `Fair use (up to ${p.programmes_per_month} a month)` : `${p.programmes_per_month} a month`) : no)],
       ['Read PDF programmes with AI', (p) => has(p, 'programme_pdf')],
       ['Fill reports from site notes with AI', (p) => has(p, 'notes')],
       ['AI project insights', (p) => has(p, 'insights')],
@@ -1052,18 +1102,20 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['Client reports and sign-off', [
       ['PDF reports with your logo and colours', () => yes],
       ['Electronic signatures on reports and certificates', () => yes],
-      ['Comments on reports (team and client)', () => yes],
-      ['Weekly and monthly progress reports', (p) => has(p, 'progress_reports')],
+      ['Comments on reports (your team)', () => yes],
+      ['Weekly progress reports', (p) => has(p, 'weekly_reports')],
+      ['Monthly progress reports', (p) => has(p, 'progress_reports')],
       ['Project status (WIP) reports', (p) => has(p, 'progress_reports')],
       ['Milestone tracking reports', (p) => has(p, 'progress_reports')],
       ['No Proj4D branding on PDFs', (p) => has(p, 'white_label')],
       ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : p.client_seats) : no)],
-      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => has(p, 'client_portal')],
+      ['Client comments in the portal', (p) => (p.features.client_portal ? yes : no)],
+      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => (p.features.client_portal && p.portal_roles !== false ? yes : no)],
     ]],
     ['Support', [
       ['Email and WhatsApp support', () => yes],
       ['Priority support', (p) => (p.key === 'business' ? yes : no)],
-      ['Remote project management team (optional add-on)', (p) => (p.key === 'business' ? `${pmPrice} / project / month` : no)],
+      ['Remote project management team (optional add-on)', (p) => (PM_PRICE_KEYS[p.key] ? `${pmPrice(p.key)} / project / month` : no)],
     ]],
   ];
   const table = `<table class="compare">
@@ -1103,12 +1155,39 @@ ${CSS}
 .tier .amount { font-size: 36px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .tier .per { color: var(--muted); font-weight: 600; margin-left: 3px; }
 .tier .price-note { min-height: 22px; font-size: 13px; color: var(--muted); margin: 2px 0 16px; }
+.tier .founding { margin: -8px 0 16px; padding: 6px 10px; border-radius: 8px; background: #fff7e0; color: #8a5a00; font-size: 13px; font-weight: 600; }
+.founding-banner { display: flex; gap: 10px; align-items: flex-start; max-width: 860px; margin: 26px auto 0; padding: 12px 16px; border-radius: 12px; background: #fff7e0; border: 1px solid #f2d27a; color: var(--ink); font-size: 15px; }
+.founding-banner[hidden] { display: none; }
+.founding-banner svg { flex: none; width: 20px; height: 20px; margin-top: 2px; color: #b07a00; }
 .tier .btn { width: 100%; }
 .btn-outline { background: #fff; color: var(--navy); border-color: #cfd5de; }
 .btn-outline:hover { border-color: var(--navy); }
 .tier .ticks { margin-top: 20px; font-size: 14.5px; }
 .tier .ticks li { margin-bottom: 9px; }
 .tier .ticks .no { color: var(--muted); padding-left: 30px; }
+.enterprise { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 26px; padding: 26px 28px; background: var(--navy); color: #fff; border-radius: 18px; }
+.enterprise h2 { margin: 0; font-size: 24px; color: #fff; }
+.enterprise .blurb { margin: 4px 0 14px; color: #c9d4e2; }
+.enterprise .ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.enterprise .ticks li { display: flex; gap: 8px; align-items: flex-start; color: #e3e9f2; font-size: 15px; }
+.enterprise .ticks .ico { flex: none; color: var(--amber); width: 18px; height: 18px; margin-top: 2px; }
+.enterprise-cta { text-align: center; padding: 20px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
+.enterprise-cta .amount { font-size: 26px; font-weight: 800; }
+.enterprise-cta p { margin: 4px 0 14px; color: #c9d4e2; font-size: 14px; }
+.enterprise-cta .btn { width: 100%; justify-content: center; }
+@media (max-width: 760px) { .enterprise { grid-template-columns: 1fr; padding: 22px 18px; } .enterprise .ticks { grid-template-columns: 1fr; } }
+.addons { margin-top: 40px; }
+.addons h2 { text-align: center; margin: 0 0 18px; }
+.addon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.addon { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.addon h3 { margin: 0; font-size: 19px; }
+.addon p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.addon-prices { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 6px; }
+.addon-prices li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding-top: 6px; font-size: 15px; }
+.addon-prices b { white-space: nowrap; }
+.addon .btn { margin-top: auto; justify-content: center; }
+[data-only-currency][hidden] { display: none; }
+@media (max-width: 900px) { .addon-grid { grid-template-columns: 1fr; } }
 .trial-line { text-align: center; margin: 26px 0 0; color: var(--ink-2); }
 .trial-line b { color: var(--ink); }
 .pay-logos { display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; color: var(--muted); }
@@ -1164,6 +1243,44 @@ ${navHtml(app, false)}
     <div class="plans">
       ${cards}
     </div>
+    ${foundingBanner}
+    <article class="enterprise" id="enterprise">
+      <div>
+        <h2>Enterprise</h2>
+        <p class="blurb">For large contractors, developers and government agencies (MDAs).</p>
+        <ul class="ticks">
+          ${ENTERPRISE_FEATURES.map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
+        </ul>
+      </div>
+      <div class="enterprise-cta">
+        <div class="amount">Custom pricing</div>
+        <p>Priced for your number of projects and users.</p>
+        <a class="btn btn-primary" href="/?interest=enterprise#demo">Contact us</a>
+      </div>
+    </article>
+    <div class="addons" id="addons">
+      <h2>Add-ons</h2>
+      <div class="addon-grid">
+        <article class="addon">
+          <h3>AI programme credits</h3>
+          <p>Pay per AI work programme, on any plan including Free. Used once your plan’s monthly allowance runs out; they never expire.</p>
+          <ul class="addon-prices">${[1, 5, 10].map((n) => `<li><span>${n} ${n === 1 ? 'programme' : 'programmes'}</span><b>${both(`credits_${n}`, 'once')}</b></li>`).join('')}</ul>
+          <a class="btn btn-outline" href="${app('/billing#credits')}">Buy credits</a>
+        </article>
+        <article class="addon">
+          <h3>Set-up package</h3>
+          <p>We set a project up for you: programme, budget from your BOQ, client portal, and an online training session for your team.</p>
+          <ul class="addon-prices"><li><span>Per project, one-off</span><b>${both('setup', 'once')}</b></li></ul>
+          <a class="btn btn-outline" href="${app('/signup')}">Start, then buy from a project</a>
+        </article>
+        <article class="addon">
+          <h3>Remote PM team</h3>
+          <p>Our project managers run a project with your site team: programme updates, report review, client reports and a weekly call.</p>
+          <ul class="addon-prices">${['professional', 'business'].map((k) => `<li><span>${PLANS[k].name}, per project / month</span><b>${both(PM_PRICE_KEYS[k], 'monthly')}</b></li>`).join('')}</ul>
+          <a class="btn btn-outline" href="/?interest=pm_team#demo">Talk to us</a>
+        </article>
+      </div>
+    </div>
     <p class="trial-line"><b>Every new company starts with ${trialDays} days of every feature.</b> After the trial, keep going on the Free plan or choose the plan that fits.</p>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
   </div>
@@ -1214,7 +1331,10 @@ ${footerHtml(app, businessName)}
       amount.textContent = price.getAttribute(key);
       per.textContent = yearly ? '/year' : '/month';
       if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly';
+      var f = card.querySelector('.founding');
+      if (f) { var ft = f.getAttribute(key); f.textContent = ft || ''; f.hidden = !ft; }
     });
+    document.querySelectorAll('[data-only-currency]').forEach(function (el) { el.hidden = el.dataset.onlyCurrency !== state.currency; });
     try { localStorage.setItem('p4d_pricing', JSON.stringify(state)); } catch (e) {}
   }
   document.querySelectorAll('[data-interval]').forEach(function (b) { b.addEventListener('click', function () { state.interval = b.dataset.interval; render(); }); });

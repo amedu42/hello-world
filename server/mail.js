@@ -606,3 +606,54 @@ ${cta}: ${link}
   <p style="margin:22px 0">${button(link, cta)}</p>`, from ? `Sent by Proj4D on behalf of ${esc(from)}` : '');
   return { subject: `Comment on ${doc} – ${project}`, text, html };
 }
+
+// ------------------------------------------------------------------ founding price
+
+const priceText = (amount, currency) =>
+  (currency === 'NGN' ? '₦' : '$') + Number(amount || 0).toLocaleString('en-US', currency === 'NGN' || Number.isInteger(amount) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** To a company's admins, about two weeks before the first renewal at the list price after the founding price ends. */
+export function foundingEndingEmail({ name, company, plan, interval, currency, foundingPrice, listPrice, lockedUntil, renewOn, renews = true, link }) {
+  const per = interval === 'annually' ? 'a year' : 'a month';
+  const now = `${priceText(foundingPrice, currency)} ${per}`;
+  const next = `${priceText(listPrice, currency)} ${per}`;
+  const text = `Hi ${name},
+
+Thank you for being one of Proj4D's founding customers. ${company}'s founding price for the ${plan} plan was locked until ${lockedUntil}.
+
+${
+    renews
+      ? `From your next renewal on ${renewOn}, ${plan} will be ${next} (you pay ${now} now). It renews automatically on the same card; you don't need to do anything.
+
+If you'd like to change plan or cancel before then, you can do it from Plan & billing.`
+      : `You paid by bank transfer or USSD, so your subscription will not renew automatically. You keep ${plan} until ${renewOn}. To continue after that, choose ${plan} again from Plan & billing and pay ${next} (you pay ${now} now) by card, bank transfer or USSD. If you don't, your company moves to the Free plan; nothing is deleted.`
+  }${link ? `
+
+${link}` : ''}
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>Thank you for being one of Proj4D's founding customers. ${esc(company)}'s founding price for the <b>${esc(plan)}</b> plan was locked until ${esc(lockedUntil)}.</p>
+  ${
+    renews
+      ? `<p>From your next renewal on <b>${esc(renewOn)}</b>, ${esc(plan)} will be <b>${esc(next)}</b> (you pay ${esc(now)} now). It renews automatically on the same card; you don't need to do anything.</p>
+  <p>If you'd like to change plan or cancel before then, you can do it from Plan &amp; billing.</p>`
+      : `<p>You paid by bank transfer or USSD, so your subscription will not renew automatically. You keep ${esc(plan)} until <b>${esc(renewOn)}</b>.</p>
+  <p>To continue after that, choose ${esc(plan)} again from Plan &amp; billing and pay <b>${esc(next)}</b> (you pay ${esc(now)} now) by card, bank transfer or USSD. If you don't, your company moves to the Free plan; nothing is deleted.</p>`
+  }
+  ${link ? `<p style="margin:22px 0">${button(link, 'Open Plan & billing')}</p>` : ''}`, `Sent to the admins of ${esc(company)}`);
+  return { subject: renews ? `Your Proj4D founding price ends on ${renewOn}` : `Your Proj4D founding price ends: renew ${plan} by ${renewOn}`, text, html };
+}
+
+/** To the platform admin: a founding subscription could not be moved to the list price (it will be retried). */
+export function foundingMoveFailedEmail({ company, plan, renewOn, error }) {
+  const text = `${company}'s ${plan} subscription could not be moved from the founding price to the list price (or stopped, if it has no saved card) before its renewal on ${renewOn}.
+
+Reason: ${error}
+
+Proj4D will try again at every run. Until it succeeds, the company keeps renewing at the founding price.`;
+  const html = layout(`<p style="margin-top:0"><b>${esc(company)}</b>'s ${esc(plan)} subscription could not be moved from the founding price to the list price (or stopped, if it has no saved card) before its renewal on ${esc(renewOn)}.</p>
+  <p>Reason: ${esc(error)}</p>
+  <p>Proj4D will try again at every run. Until it succeeds, the company keeps renewing at the founding price.</p>`, 'You get this because you are the Proj4D platform admin.');
+  return { subject: `Founding price not moved: ${company}`, text, html };
+}

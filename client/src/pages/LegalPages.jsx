@@ -168,6 +168,12 @@ export function TermsPage() {
             <li>If you move to a plan that doesn't include a feature you have used (for example cost control or quality), its records are kept but can't be opened or changed until you move to a plan that includes it again. Ask us if you need an export first.</li>
             <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
             <li>
+              A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 3 months). After
+              that period your subscription renews at the list price shown when you subscribed; if you paid by bank transfer or USSD it does not renew, and you keep the plan
+              until the end of the period you paid for, then choose it again at the list price. This is part of the offer you accept, not a later price change; we remind you by
+              email about two weeks before the first renewal at the list price, and you can cancel or change plan before then.
+            </li>
+            <li>
               Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
               renews monthly until cancelled, and while it runs our team can work on that project (and only that project) in your account.
             </li>

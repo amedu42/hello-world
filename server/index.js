@@ -24,11 +24,13 @@ import { renderLanding, renderPricing } from './landing.js';
 import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { partnersRouter } from './partners.js';
+import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
+import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
-import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
+import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
 
@@ -69,6 +71,7 @@ app.use(
 );
 app.use(loadSession);
 app.use(sameOrigin);
+app.use(aiContext); // lets AI calls record which company they were for
 app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
 app.use('/api/public', publicRouter); // homepage forms (no login)
@@ -77,6 +80,7 @@ app.use('/shared', sharedRouter);
 app.use('/shared', meetingsSharedRouter); // meeting agendas and minutes: secure link, no login // documents issued by transmittal: secure link, no login
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use('/api', partnersRouter); // partner signup links (the lookup needs no login; the admin routes check it)
+app.use('/api', aiUsageRouter); // platform admin: AI cost per company
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
 app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireVerified(req, res, next)));
@@ -188,7 +192,7 @@ app.post('/api/projects', (req, res) => {
   const plan = planOf(req.company.id);
   const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
   if (plan.projects != null && count >= plan.projects) {
-    throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan to add more, or delete a finished project.`);
+    throw new HttpError(402, `Your ${plan.name} plan allows ${plan.projects === 1 ? '1 project' : `up to ${plan.projects} projects`}. Upgrade your plan to add more, or delete a finished project.`);
   }
   const vals = PROJECT_FIELDS.map((f) => (b[f] ?? '').toString().trim() || null);
   const r = db
@@ -262,7 +266,7 @@ app.post('/api/deleted-projects/:id/restore', async (req, res) => {
   const plan = planOf(req.company.id);
   const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
   if (plan.projects != null && count >= plan.projects) {
-    throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan, or delete another project, to restore this one.`);
+    throw new HttpError(402, `Your ${plan.name} plan allows ${plan.projects === 1 ? '1 project' : `up to ${plan.projects} projects`}. Upgrade your plan, or delete another project, to restore this one.`);
   }
   db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL, removal_warned_at = NULL WHERE id = ?').run(p.id);
   const emailed = await notifyPortalProjectStatus(req, p.id, { restored: true });
@@ -728,6 +732,8 @@ app.use('/api', progressReportsRouter);
 app.use('/api', portalAdminRouter);
 app.use('/api', pmRouter);
 app.use('/api/admin/pm-services', pmAdminRouter);
+app.use('/api', addonsRouter);
+app.use('/api/admin/addons', addonsAdminRouter);
 app.use('/api', attendanceRouter);
 app.use('/api', materialsRouter);
 app.use('/api', costsRouter);
@@ -779,6 +785,7 @@ app.get('/pricing', (_req, res) => {
       plans: Object.values(PLANS).sort((a, b) => a.rank - b.rank),
       prices: priceList(),
       trialDays: TRIAL_DAYS,
+      founding: { prices: foundingPriceList(), places: foundingPlaces(), months: FOUNDING_MONTHS },
     })
   );
 });

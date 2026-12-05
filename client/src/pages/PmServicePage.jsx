@@ -1,4 +1,4 @@
-// Remote project management team (Business add-on): request, pay, manage, for one project.
+// Remote project management team (Professional and Business add-on): request, pay, manage, for one project.
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
@@ -70,7 +70,7 @@ export default function PmServicePage() {
       </nav>
       <div className="page-head">
         <div>
-          <h1>Remote project management team <span className="premium-tag">Business</span></h1>
+          <h1>Remote project management team {!data.eligible && <span className="premium-tag">{data.min_plan || 'Professional'}</span>}</h1>
           <p className="muted">Our experienced project managers run <b>{data.project.name}</b> with your site team, inside Proj4D.</p>
         </div>
       </div>
@@ -83,6 +83,13 @@ export default function PmServicePage() {
             <b>{money(ngn, 'NGN')}</b><span> per project / month</span>
           </div>
           <p className="muted small">or {money(usd, 'USD')} a month in US dollars. Billed monthly by Paystack; cancel any time.</p>
+          {data.plan_prices?.business && (
+            <p className="muted small">
+              {data.eligible && ngn === data.plan_prices.business.NGN?.monthly
+                ? 'Business plan price.'
+                : <>{data.eligible ? 'Professional plan price. ' : `On the ${data.min_plan || 'Professional'} plan. `}On Business it is {money(data.plan_prices.business.NGN?.monthly, 'NGN')} ({money(data.plan_prices.business.USD?.monthly, 'USD')}) a month.</>}
+            </p>
+          )}
           <h3>What's included</h3>
           <ul className="ticks">
             {data.scope.map((t) => (
@@ -95,8 +102,8 @@ export default function PmServicePage() {
         <section className="card pm-status">
           {!data.eligible && !['active', 'cancelled'].includes(status) ? (
             <>
-              <h2 className="no-margin">Available on the Business plan</h2>
-              <p>Upgrade to Business to add our remote project management team to any of your projects.</p>
+              <h2 className="no-margin">Available on the {data.min_plan || 'Professional'} and Business plans</h2>
+              <p>Upgrade to add our remote project management team to any of your projects.</p>
               <Link className="btn primary" to="/billing">See plans</Link>
             </>
           ) : !s || ['declined', 'ended'].includes(status) ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
@@ -360,6 +360,16 @@ export function AdminPage() {
     }
   };
 
+  const giveCredits = async (c) => {
+    const n = prompt(`AI programme credits to give ${c.name} (a negative number takes them away). They have ${c.billing.credits || 0}.`, '1');
+    if (n === null || !Number(n)) return;
+    try {
+      await api.post(`/api/admin/addons/companies/${c.id}/credits`, { credits: Number(n), note: 'Given by Proj4D' });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
   const setBilling = async (c, body, question) => {
     if (question && !confirm(question)) return;
     try {
@@ -408,6 +418,9 @@ export function AdminPage() {
                         <span className="muted small">
                           {c.billing.source === 'trial' ? `trial, ${c.billing.trial_days_left}d left` : c.billing.source === 'paid' ? `paid${c.billing.subscription?.status !== 'active' ? `, ${c.billing.subscription?.status}` : ''}` : c.billing.source === 'complimentary' ? 'free of charge' : ''}
                         </span>
+                        {c.billing.founding?.member && (
+                          <div className="muted small">Founding{c.billing.founding.active ? ` until ${fmtDate(c.billing.founding.until.slice(0, 10))}` : ' (ended)'}{c.billing.founding.on_founding_price ? '' : c.billing.founding.active ? ', not on founding price' : ''}</div>
+                        )}
                         <div className="row gap wrap plan-actions">
                           <select
                             className="inline-select"
@@ -422,6 +435,7 @@ export function AdminPage() {
                             ))}
                           </select>
                           <button className="btn ghost sm" onClick={() => setBilling(c, { extend_trial_days: 7 }, `Add 7 trial days for ${c.name}?`)}>+7 trial days</button>
+                          <button className="btn ghost sm" onClick={() => giveCredits(c)} title="Give or take away AI programme credits">Credits{c.billing.credits ? ` (${c.billing.credits})` : ''}</button>
                         </div>
                       </td>
                       <td className="right nowrap">
@@ -445,12 +459,80 @@ export function AdminPage() {
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
           <PmRequests />
+          <SetupPackages />
           <Partners />
+          <AIUsage />
           <PriceEditor />
           <DemoRequests />
         </>
       )}
     </>
+  );
+}
+
+/** AI cost per company for a month: calls, estimated cost at Anthropic's list prices, and which features used it. */
+function AIUsage() {
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    api.get(`/api/admin/ai-usage?month=${month}`).then(setData).catch((e) => setError(e.message));
+  }, [month]);
+  const months = [];
+  const first = data?.first_month && data.first_month < thisMonth ? data.first_month : thisMonth;
+  for (let d = new Date(thisMonth + '-01T00:00:00Z'); d.toISOString().slice(0, 7) >= first && months.length < 24; d.setUTCMonth(d.getUTCMonth() - 1)) months.push(d.toISOString().slice(0, 7));
+  const label = (m) => new Date(m + '-01T00:00:00Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const usd = (n) => `$${(n || 0).toFixed(n >= 100 ? 0 : 2)}`;
+  return (
+    <section className="card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">AI usage</h2>
+        <select className="auto-width" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          {months.map((m) => <option key={m} value={m}>{label(m)}</option>)}
+        </select>
+      </div>
+      <p className="muted small">AI calls per company and their estimated cost at Anthropic’s list prices, in US dollars. Months run 1st to 1st (UTC).</p>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {!data ? null : !data.companies.length ? (
+        <p className="muted small">No AI use in {label(month)}.</p>
+      ) : (
+        <>
+          <p className="small">
+            <b>{usd(data.total.cost_usd)}</b> in total · {data.total.calls} AI calls · {data.total.programmes} AI programmes
+          </p>
+          <div className="table-scroll">
+            <table className="table compact stack-mobile">
+              <thead><tr><th>Company</th><th>Plan</th><th className="num">AI programmes</th><th className="num">AI calls</th><th className="num">Est. cost</th><th /></tr></thead>
+              <tbody>
+                {data.companies.map((c) => (
+                  <Fragment key={c.company_id ?? 0}>
+                    <tr>
+                      <td className="cell-title"><b>{c.name}</b></td>
+                      <td data-label="Plan">{c.plan_name ? `${c.plan_name}${c.source === 'trial' ? ' (trial)' : c.source === 'complimentary' ? ' (free)' : ''}` : '–'}</td>
+                      <td className="num" data-label="AI programmes"><span className="nowrap">{c.programmes}{c.programme_limit ? <span className="muted"> / {c.programme_limit}</span> : null}</span></td>
+                      <td className="num" data-label="AI calls">{c.calls}</td>
+                      <td className="num" data-label="Est. cost"><b>{usd(c.cost_usd)}</b></td>
+                      <td className="right">{c.features.length > 0 && <button className="btn ghost sm" onClick={() => setOpen(open === c.company_id ? null : c.company_id)}>{open === c.company_id ? 'Hide' : 'By feature'}</button>}</td>
+                    </tr>
+                    {open === c.company_id && (
+                      <tr className="sub-row">
+                        <td colSpan={6}>
+                          <ul className="ai-features">
+                            {c.features.map((f) => <li key={f.feature}><span>{f.label}</span><span className="muted">{f.calls} {f.calls === 1 ? 'call' : 'calls'}</span><b>{usd(f.cost_usd)}</b></li>)}
+                          </ul>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -595,7 +677,7 @@ function DemoRequests() {
       ) : (
         <div className="table-scroll">
           <table className="table stack-mobile">
-            <thead><tr><th>Received</th><th>Name</th><th>Company</th><th>Contact</th><th>Team</th><th>Message</th><th>Status</th></tr></thead>
+            <thead><tr><th>Received</th><th>Name</th><th>Company</th><th>Contact</th><th>Team</th><th>Interest</th><th>Message</th><th>Status</th></tr></thead>
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id}>
@@ -607,6 +689,7 @@ function DemoRequests() {
                     {r.phone && <><br /><a href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}>{r.phone}</a></>}
                   </td>
                   <td data-label="Team">{r.team_size || '–'}</td>
+                  <td data-label="Interest">{r.interest === 'enterprise' ? <span className="status-tag ahead">Enterprise</span> : r.interest === 'pm_team' ? 'Remote PM team' : r.interest === 'plan' ? 'A plan' : '–'}</td>
                   <td data-label="Message" className="muted">{r.message || '–'}</td>
                   <td data-label="Status">
                     <select className="inline-select" value={r.status} onChange={(e) => setStatus(r, e.target.value)} aria-label={`Status for ${r.name}`}>
@@ -633,17 +716,18 @@ function PriceEditor() {
     api.get('/api/billing').then(setData).catch((e) => setError(e.message));
   }, []);
   if (!data) return error ? <ErrorNote error={error} /> : null;
-  const key = (p, c, i) => `${p}|${c}|${i}`;
+  const key = (p, c, i, kind = 'list') => `${kind}|${p}|${c}|${i}`;
   const val = (p, c, i) => draft[key(p, c, i)] ?? data.prices[p]?.[c]?.[i] ?? '';
+  const fval = (p, c, i) => draft[key(p, c, i, 'founding')] ?? data.founding_amounts?.[p]?.[c]?.[i] ?? '';
   const save = async () => {
     setError(null);
     try {
       const prices = Object.entries(draft).map(([k, amount]) => {
-        const [plan, currency, interval] = k.split('|');
-        return { plan, currency, interval, amount };
+        const [kind, plan, currency, interval] = k.split('|');
+        return { kind, plan, currency, interval, amount };
       });
       const res = await api.put('/api/billing/admin/prices', { prices });
-      setData((d) => ({ ...d, prices: res.prices }));
+      setData((d) => ({ ...d, prices: res.prices, founding_prices: res.founding_prices, founding_amounts: res.founding_amounts }));
       setDraft({});
       setSaved(true);
     } catch (e) {
@@ -655,6 +739,12 @@ function PriceEditor() {
     <section className="card">
       <h2 className="no-margin">Plan prices</h2>
       <p className="muted small">New prices apply to new subscriptions. Existing subscribers keep the price they signed up at.{!data.payments_enabled && ' Online payments are off until PAYSTACK_SECRET_KEY is set.'}</p>
+      {data.founding_places && (
+        <p className="muted small">
+          <b>Founding offer:</b> {data.founding_places.used} of {data.founding_places.limit} places taken ({data.founding_places.left} left). Founding companies pay the founding price
+          for their first {data.founding_months} months, then their subscription moves to the list price. Leave a founding price empty for none; set FOUNDING_COMPANIES to change the number of places.
+        </p>
+      )}
       <ErrorNote error={error} onClose={() => setError(null)} />
       <div className="table-scroll">
         <table className="table compact">
@@ -681,15 +771,50 @@ function PriceEditor() {
                 )))}
               </tr>
             ))}
-            <tr>
-              <td><b>Remote PM team</b><div className="muted small">per project</div></td>
-              {['NGN', 'USD'].map((c) => (
-                <td key={c} className="num" colSpan={2}>
-                  <input className="price-input" type="number" min="1" value={val('pm_service', c, 'monthly')} aria-label={`PM team ${c} monthly`}
-                    onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key('pm_service', c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
-                </td>
-              ))}
-            </tr>
+            {paid.filter((p) => ['professional', 'business'].includes(p.key)).map((p) => (
+              <tr key={`f-${p.key}`} className="founding-row">
+                <td><b>{p.name}</b><div className="muted small">founding price</div></td>
+                {['NGN', 'USD'].flatMap((c) => ['monthly', 'annually'].map((i) => (
+                  <td key={c + i} className="num">
+                    <input
+                      className="price-input"
+                      type="number"
+                      min="1"
+                      step={c === 'USD' ? '0.01' : '1'}
+                      placeholder="none"
+                      value={fval(p.key, c, i)}
+                      aria-label={`${p.name} founding ${c} ${i}`}
+                      onChange={(e) => {
+                        setSaved(false);
+                        setDraft((d) => ({ ...d, [key(p.key, c, i, 'founding')]: e.target.value }));
+                      }}
+                    />
+                  </td>
+                )))}
+              </tr>
+            ))}
+            {[['credits_1', 'AI programme credit', '1 credit'], ['credits_5', 'AI programme credits', 'pack of 5'], ['credits_10', 'AI programme credits', 'pack of 10'], ['setup', 'Set-up package', 'per project']].map(([k, label, sub]) => (
+              <tr key={k}>
+                <td><b>{label}</b><div className="muted small">{sub} · one-off</div></td>
+                {['NGN', 'USD'].map((c) => (
+                  <td key={c} className="num" colSpan={2}>
+                    <input className="price-input" type="number" min="1" value={val(k, c, 'once')} aria-label={`${label} ${sub} ${c}`}
+                      onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key(k, c, 'once')]: e.target.value })); }} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {[['pm_service_professional', 'Professional'], ['pm_service', 'Business']].map(([k, label]) => (
+              <tr key={k}>
+                <td><b>Remote PM team</b><div className="muted small">per project · {label}</div></td>
+                {['NGN', 'USD'].map((c) => (
+                  <td key={c} className="num" colSpan={2}>
+                    <input className="price-input" type="number" min="1" value={val(k, c, 'monthly')} aria-label={`PM team ${label} ${c} monthly`}
+                      onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key(k, c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -697,6 +822,63 @@ function PriceEditor() {
         {saved && <span className="muted small">Prices saved.</span>}
         <button className="btn primary sm" disabled={!Object.keys(draft).length} onClick={save}>Save prices</button>
       </div>
+    </section>
+  );
+}
+
+const SETUP_STATUS = { paid: ['risk', 'Paid, to start'], in_progress: ['active', 'In progress'], done: ['ahead', 'Done'], cancelled: ['', 'Cancelled'] };
+
+/** Paid set-up packages (platform admin): start them, then mark them done (which ends the team's access). */
+function SetupPackages() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api.get('/api/admin/addons/setup-packages').then((d) => setRows(d.packages)).catch((e) => setError(e.message)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const act = async (s, action, ask) => {
+    const note = prompt(ask, '');
+    if (note === null) return;
+    try {
+      await api.put(`/api/admin/addons/setup-packages/${s.id}`, { action, note });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  if (!rows) return error ? <ErrorNote error={error} /> : null;
+  const open = rows.filter((r) => r.status === 'paid').length;
+  return (
+    <section className="card">
+      <h2 className="no-margin">Set-up packages {open > 0 && <span className="status-tag behind">{open} to start</span>}</h2>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {rows.length === 0 ? (
+        <p className="muted">None yet. Customers buy the set-up package from a project's More menu.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table stack-mobile">
+            <thead><tr><th>Project</th><th>Bought by</th><th>Notes</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const [cls, label] = SETUP_STATUS[r.status] || ['', r.status];
+                return (
+                  <tr key={r.id}>
+                    <td className="cell-title"><b>{r.project_name}</b><div className="muted small">{r.company_name}</div></td>
+                    <td data-label="Bought by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">Paid {fmtDateTime(r.paid_at)}{r.amount ? ` · ${r.currency === 'USD' ? '$' : '₦'}${Number(r.amount).toLocaleString()}` : ''}</div></td>
+                    <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
+                    <td data-label="Status"><span className={`status-tag ${cls}`}>{label}</span>{r.done_at && <div className="muted small">{fmtDateTime(r.done_at).split(',')[0]}</div>}</td>
+                    <td className="right nowrap">
+                      {r.status === 'paid' && <button className="btn primary sm" onClick={() => act(r, 'start', 'Start: optional note for the customer (e.g. training date)')}>Start</button>}{' '}
+                      {['paid', 'in_progress'].includes(r.status) && <button className="btn ghost sm" onClick={() => act(r, 'done', 'Mark done: optional message emailed to the customer. Your team loses access to the project.')}>Mark done</button>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">While a package is paid and not done, your team can open the project from the Projects list.</p>
     </section>
   );
 }
@@ -732,7 +914,7 @@ function PmRequests() {
       <h2 className="no-margin">Remote PM team {fresh > 0 && <span className="status-tag behind">{fresh} new</span>}</h2>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {rows.length === 0 ? (
-        <p className="muted">No requests yet. Business customers request the PM team from a project's More menu.</p>
+        <p className="muted">No requests yet. Professional and Business customers request the PM team from a project's More menu.</p>
       ) : (
         <div className="table-scroll">
           <table className="table stack-mobile">
