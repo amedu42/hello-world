@@ -1114,6 +1114,7 @@ function ConfirmInstructionModal({ x, onClose, onDone }) {
 
 function CommentsButton({ v, type, id, sm, onOpen }) {
   const n = v.comment_counts?.[`${type}:${id}`]?.total || 0;
+  if (v.view_only && !n) return null; // view-only portal: nothing to read, and no posting
   return (
     <button className={`btn ghost sm comments-btn${sm ? '' : ' pr-comments'}`} onClick={onOpen}>
       💬 {n ? `Comments (${n})` : 'Comment'}

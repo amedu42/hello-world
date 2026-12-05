@@ -9,7 +9,7 @@ import path from 'node:path';
 import { db, decodeReport, computeOverall, UPLOAD_DIR } from './db.js';
 import { companyProject, hashPassword, verifyPassword } from './auth.js';
 import { appUrl, clientInviteEmail, clientProjectStatusEmail, clientReportEmail, clientResetEmail, portalAccessChangedEmail, sendMail } from './mail.js';
-import { planOf } from './plans.js';
+import { PLANS, planOf, planWith } from './plans.js';
 import { computeReportData, loadById, view as reportView } from './progressReports.js';
 import { renderProgressReportPdf } from './progressReportPdf.js';
 import { attendanceOverview } from './attendance.js';
@@ -346,8 +346,15 @@ function clientProject(req, projectId) {
   if (!row) throw new HttpError(404, 'Project not found');
   const unavailable = availability(row);
   if (unavailable) throw new HttpError(403, unavailable);
+  // View-only portal (Starter): the client can look and download, but not comment, answer, approve or sign. Every
+  // client action goes through here, so a refusal here covers them all; any consultant or certifier role is ignored.
+  if (viewOnly(row.company_id)) {
+    if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(403, 'The client portal for this project is view only.');
+    return { ...row, pc_role: 'client', view_only: true };
+  }
   return { ...row };
 }
+const viewOnly = (companyId) => Boolean(planOf(companyId).portal_view_only);
 
 function availability(row) {
   if (row.company_status !== 'active') return `${row.company_name}'s portal is not available at the moment.`;
@@ -529,6 +536,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
     ...portalInstructionsView(p, req.portalClient.id),
     comment_counts: commentCounts(p.id),
     role: p.pc_role,
+    view_only: Boolean(p.view_only),
   });
 });
 
@@ -551,8 +559,8 @@ function commentDoc(req, type, id) {
 }
 const commentsOut = (t, who) => ({ doc: { type: t.type, id: t.id, title: t.title }, statuses: COMMENT_STATUS, threads: threadsFor(t, who) });
 portalRouter.get('/comments', requireClient, (req, res) => {
-  const { t, who } = commentDoc(req, req.query.type, req.query.id);
-  res.json(commentsOut(t, who));
+  const { t, p, who } = commentDoc(req, req.query.type, req.query.id);
+  res.json({ ...commentsOut(t, who), read_only: Boolean(p.view_only) });
 });
 portalRouter.post('/comments', requireClient, async (req, res) => {
   const { t, who } = commentDoc(req, req.body?.type, req.body?.id);
@@ -935,7 +943,7 @@ function staffProject(req) {
 /** The company that owns a project (its plan, seats and branding apply, also when the PM team works on it). */
 const ownerOf = (p) => db.prepare('SELECT * FROM companies WHERE id = ?').get(p.company_id);
 const requirePortal = (p) => {
-  if (!planOf(p.company_id).features.client_portal) throw new HttpError(402, 'The client portal is included in the Professional and Business plans. Upgrade on the Plan & billing page.');
+  if (!planOf(p.company_id).features.client_portal) throw new HttpError(402, `The client portal is included in the ${planWith('client_portal').name} plan and above. Upgrade on the Plan & billing page.`);
 };
 
 function clientsOf(projectId) {
@@ -953,6 +961,8 @@ function adminView(req, p) {
   const clients = clientsOf(p.id);
   return {
     access: Boolean(planOf(p.company_id).features.client_portal),
+    view_only: viewOnly(p.company_id),
+    full_portal_plan: Object.values(PLANS).find((x) => x.features.client_portal && !x.portal_view_only)?.name,
     seats, // null = unlimited
     clients: clients.map((c, i) => ({ ...c, paused: seats != null && i >= seats })),
     settings: portalSettings(p),
@@ -978,14 +988,17 @@ portalAdminRouter.post(
     if (!isEmail(email)) throw new HttpError(400, 'Enter a valid email address.');
     const seats = seatsFor(p.company_id);
     const count = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ?').get(p.id).n;
-    if (seats != null && count >= seats) throw new HttpError(402, `Your plan allows ${seats} clients per project. Upgrade to Business for unlimited clients, or remove someone first.`);
+    if (seats != null && count >= seats) {
+      const more = Object.values(PLANS).filter((x) => x.features.client_portal && (x.client_seats == null || x.client_seats > seats)).sort((a, b) => a.rank - b.rank)[0];
+      throw new HttpError(402, `Your plan allows ${seats} ${seats === 1 ? 'client' : 'clients'} per project. ${more ? `Upgrade to ${more.name} for ${more.client_seats == null ? 'unlimited clients' : `up to ${more.client_seats}`}, or remove someone first.` : 'Remove someone first.'}`);
+    }
     let client = db.prepare('SELECT * FROM client_users WHERE email = ?').get(email);
     if (!client) {
       const id = db.prepare('INSERT INTO client_users (email, name) VALUES (?, ?)').run(email, name).lastInsertRowid;
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    const role = portalRole(req.body?.role);
+    const role = viewOnly(p.company_id) ? 'client' : portalRole(req.body?.role); // view-only portal: clients only
     db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, role);
     let emailed = false;
     try {
@@ -1022,6 +1035,9 @@ portalAdminRouter.put('/projects/:id/clients/:cid', async (req, res) => {
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
   const before = projectClient(p, req.params.cid);
   const role = portalRole(req.body?.role);
+  if (viewOnly(p.company_id) && role !== 'client') {
+    throw new HttpError(402, `Consultants and certifiers who approve, certify and answer in the portal are included in the ${Object.values(PLANS).find((x) => x.features.client_portal && !x.portal_view_only).name} plan and above.`);
+  }
   db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run(role, p.id, req.params.cid);
   if (before && portalRole(before.role) !== role) await emailAdminsPortalChange(req, p, { change: 'role', client: before, role, oldRole: portalRole(before.role) });
   res.json(adminView(req, p));

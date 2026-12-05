@@ -7,8 +7,8 @@ import { ErrorNote, Spinner } from '../components/ui.jsx';
 
 const FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
-  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'View-only client portal (1 client per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
   business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 // What the current plan includes, shown under the plan name.

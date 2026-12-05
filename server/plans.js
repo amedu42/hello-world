@@ -11,21 +11,23 @@ const GRACE_DAYS = 3; // keep a paid plan this long after a renewal is due, whil
  * AI features: summaries (report summaries), programmes (AI programme generator), programme_pdf (read PDF programmes),
  * notes (fill reports from site notes), insights (AI project insights).
  */
-const NO_AI = { summaries: false, programmes: false, programme_pdf: false, notes: false, insights: false, progress_reports: false, white_label: false, client_portal: false, costs: false, comms: false };
-const STARTER_AI = { ...NO_AI, summaries: true, programmes: true, programme_pdf: true };
-const ALL_AI = { summaries: true, programmes: true, programme_pdf: true, notes: true, insights: true, progress_reports: true, white_label: true, client_portal: true, costs: true, comms: true }; // comms: RFIs, documents, meetings // costs: cost control // white_label: PDFs without Proj4D branding
+const NO_AI = { summaries: false, programmes: false, programme_pdf: false, notes: false, insights: false, weekly_reports: false, progress_reports: false, white_label: false, client_portal: false, costs: false, comms: false };
+// Starter: weekly reports only (with the Proj4D footer) and a view-only portal for one client per project.
+const STARTER_AI = { ...NO_AI, summaries: true, programmes: true, programme_pdf: true, weekly_reports: true, client_portal: true };
+const ALL_AI = { summaries: true, programmes: true, programme_pdf: true, notes: true, insights: true, weekly_reports: true, progress_reports: true, white_label: true, client_portal: true, costs: true, comms: true }; // comms: RFIs, documents, meetings // costs: cost control // white_label: PDFs without Proj4D branding
 export const AI_FEATURE_NAMES = {
   summaries: 'AI report summaries',
   programmes: 'The AI work programme generator',
   programme_pdf: 'Reading PDF programmes with AI',
   notes: 'Filling reports from site notes with AI',
   insights: 'AI project insights',
-  progress_reports: 'Weekly, monthly, status and milestone reports',
+  weekly_reports: 'Weekly progress reports',
+  progress_reports: 'Monthly, status and milestone reports',
 };
 // Business also has risks (the risk register).
 export const PLANS = {
   free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_month: 0, client_seats: 0, blurb: 'For small teams getting started' },
-  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_month: 10, client_seats: 0, blurb: 'AI report summaries and work programmes' },
+  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_month: 10, client_seats: 1, portal_view_only: true, blurb: 'AI programmes and weekly client reports' },
   professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_month: 30, client_seats: 5, blurb: 'Costs, payments, RFIs, meetings and client reports' },
   business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: { ...ALL_AI, risks: true, quality: true }, programmes_per_month: 100, fair_use: true, client_seats: null, blurb: 'Adds quality and safety, for larger contractors' },
 };

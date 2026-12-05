@@ -40,6 +40,7 @@ export default function ProgressReportsPage() {
 
   if (error && !data) return <ErrorNote error={error} />;
   if (!data) return <Spinner label="Loading…" />;
+  const allowed = (type) => !data.allowed_types || data.allowed_types.includes(type);
 
   const crumbs = (
     <nav className="crumbs">
@@ -52,7 +53,7 @@ export default function ProgressReportsPage() {
       {crumbs}
       <div className="page-head">
         <div>
-          <h1>Progress reports {!data.access && <span className="premium-tag">Professional</span>}</h1>
+          <h1>Progress reports {!data.access && <span className="premium-tag">Starter</span>}</h1>
           <p className="muted">Weekly, monthly, status and milestone reports built from your programme and daily reports, written up with AI. Edit before you publish.</p>
         </div>
         {data.access && (
@@ -71,18 +72,25 @@ export default function ProgressReportsPage() {
             ))}
             <li>Numbers come straight from your programme and daily reports; AI writes the narrative. Edit everything, then publish and download the PDF.</li>
           </ul>
-          <p>Included in the Professional plan and above. Daily progress reports stay available on every plan.</p>
+          <p>Weekly reports are included in the Starter plan; monthly, status and milestone reports in {data.upgrade_plan || 'Professional'} and above. Daily progress reports stay available on every plan.</p>
           <Link className="btn primary" to="/billing">See plans</Link>
         </section>
       ) : (
         <>
           <div className="report-types">
-            {data.types.map((t) => (
-              <button key={t.key} className="card report-type" onClick={() => setCreating(t.key)}>
-                <b>{t.name}</b>
-                <span className="muted small">{DESCRIPTIONS[t.key]}</span>
-              </button>
-            ))}
+            {data.types.map((t) =>
+              allowed(t.key) ? (
+                <button key={t.key} className="card report-type" onClick={() => setCreating(t.key)}>
+                  <b>{t.name}</b>
+                  <span className="muted small">{DESCRIPTIONS[t.key]}</span>
+                </button>
+              ) : (
+                <Link key={t.key} className="card report-type locked" to="/billing" title={`Included in ${data.upgrade_plan || 'Professional'} and above`}>
+                  <b>{t.name} <span className="premium-tag">{data.upgrade_plan || 'Professional'}</span></b>
+                  <span className="muted small">{DESCRIPTIONS[t.key]}</span>
+                </Link>
+              )
+            )}
             <Link className="card report-type" to={`/projects/${id}`}>
               <b>Daily Progress Report</b>
               <span className="muted small">Day-to-day work, crew counts, equipment, weather and site issues. Filed from the project page.</span>
@@ -115,7 +123,7 @@ export default function ProgressReportsPage() {
         </>
       )}
 
-      {creating && <NewReportModal data={data} initialType={typeof creating === 'string' ? creating : 'weekly'} onClose={() => setCreating(false)} />}
+      {creating && <NewReportModal data={{ ...data, types: data.types.filter((t) => allowed(t.key)) }} initialType={typeof creating === 'string' ? creating : 'weekly'} onClose={() => setCreating(false)} />}
     </div>
   );
 }

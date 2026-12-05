@@ -1247,3 +1247,5 @@ label.sig-here input { margin-top: 3px; }
 .ai-features li { display: grid; grid-template-columns: 1fr auto 80px; gap: 12px; font-size: 13px; }
 .ai-features li b { text-align: right; }
 select.auto-width { width: auto; }
+.report-type.locked { background: var(--bg-soft, #f6f7f9); }
+.report-type.locked b { color: var(--muted); }

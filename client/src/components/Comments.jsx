@@ -53,6 +53,7 @@ export default function Comments({ base = '/api', type, id, team = false, onCoun
       setReplyTo(null);
     }
   };
+  const ro = Boolean(data.read_only); // view-only client portal: read the threads, no posting
   const message = (c, root) => (
     <div className={`comment ${c.author_kind === 'user' ? 'from-team' : 'from-client'}`} key={c.id}>
       <div className="comment-head">
@@ -74,7 +75,7 @@ export default function Comments({ base = '/api', type, id, team = false, onCoun
       ) : (
         <p className="comment-body prewrap">{c.body}</p>
       )}
-      {!c.deleted && editing?.id !== c.id && (
+      {!c.deleted && editing?.id !== c.id && !ro && (
         <div className="comment-actions">
           {root && <button className="link-btn small" onClick={() => { setReplyTo(c.id); setReply(''); }}>Reply</button>}
           {c.mine && <button className="link-btn small" onClick={() => setEditing({ id: c.id, body: c.body })}>Edit</button>}
@@ -111,6 +112,9 @@ export default function Comments({ base = '/api', type, id, team = false, onCoun
           )}
         </div>
       ))}
+      {ro ? (
+        <p className="muted small">Comments are read only on this portal.</p>
+      ) : (
       <div className="comment-new stack">
         <textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000} placeholder={team ? 'Add a comment for the client and the team…' : 'Ask a question or comment on this report…'} />
         <div className="row between wrap gap">
@@ -118,6 +122,7 @@ export default function Comments({ base = '/api', type, id, team = false, onCoun
           <button className="btn primary sm" disabled={busy || !draft.trim()} onClick={post}>Post comment</button>
         </div>
       </div>
+      )}
     </div>
   );
 }

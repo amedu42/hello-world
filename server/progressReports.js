@@ -1,4 +1,4 @@
-// Weekly, monthly, project status (WIP) and milestone tracking reports (Professional plan).
+// Weekly, monthly, project status (WIP) and milestone tracking reports (weekly on Starter; all four on Professional and up).
 // Numbers come from the project's own data (programme, daily reports, registers); AI writes the narrative.
 // Reports are drafts the user edits in the browser, then publishes and downloads as PDF.
 import express from 'express';
@@ -629,17 +629,25 @@ function writeNarrative(r, project, { keepEdits = false } = {}) {
 /** A report as the editor needs it. */
 function full(req, r) {
   const p = companyProject(req, r.project_id);
-  return { ...view(r), project: { id: p.id, name: p.name }, access: hasReportsAccess(req), ai: aiEnabled() };
+  return { ...view(r), project: { id: p.id, name: p.name }, access: hasReportsAccess(req, r.type), ai: aiEnabled() };
 }
 
 export const progressReportsRouter = express.Router();
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-export const hasReportsAccess = (req) => isPlatformAdmin(req.user) || Boolean(planOf(req.company.id).features.progress_reports);
-const requireAccess = (req) => {
-  if (!hasReportsAccess(req)) {
-    throw new HttpError(402, `Weekly, monthly, status and milestone reports are included in the ${planWith('progress_reports').name} plan and above. Upgrade on the Plan & billing page.`);
+/** Report types the company's plan includes: Starter has weekly reports only, Professional and Business have all four. */
+export function reportTypesFor(req) {
+  const f = planOf(req.company.id).features;
+  if (isPlatformAdmin(req.user) || f.progress_reports) return Object.keys(TYPES);
+  return f.weekly_reports ? ['weekly'] : [];
+}
+export const hasReportsAccess = (req, type = null) => (type ? reportTypesFor(req).includes(type) : reportTypesFor(req).length > 0);
+const requireAccess = (req, type) => {
+  if (hasReportsAccess(req, type)) return;
+  if (type && type !== 'weekly') {
+    throw new HttpError(402, `${TYPES[type].name}s are included in the ${planWith('progress_reports').name} plan and above. Upgrade on the Plan & billing page.`);
   }
+  throw new HttpError(402, `Weekly progress reports are included in the ${planWith('weekly_reports').name} plan and above. Upgrade on the Plan & billing page.`);
 };
 
 const photoUpload = multer({
@@ -656,6 +664,8 @@ progressReportsRouter.get('/projects/:id/progress-reports', (req, res) => {
   const rows = db.prepare('SELECT * FROM progress_reports WHERE project_id = ? ORDER BY period_to DESC, id DESC').all(p.id);
   res.json({
     access: hasReportsAccess(req),
+    allowed_types: reportTypesFor(req),
+    upgrade_plan: planWith('progress_reports').name,
     ai: aiEnabled(),
     project: { id: p.id, name: p.name, client: p.client, start_date: p.start_date },
     types: Object.entries(TYPES).map(([key, t]) => ({ key, ...t })),
@@ -670,10 +680,10 @@ progressReportsRouter.post(
     const uploaded = req.files || [];
     try {
       const p = companyProject(req, req.params.id);
-      requireAccess(req);
       const b = req.body || {};
       const type = TYPES[b.type] ? b.type : null;
       if (!type) throw new HttpError(400, 'Choose a report type.');
+      requireAccess(req, type);
       const to = isDate(b.to) ? b.to : todayISO();
       let from = TYPES[type].period ? (isDate(b.from) ? b.from : null) : null;
       if (TYPES[type].period && !from) throw new HttpError(400, 'Choose the reporting period.');
@@ -721,7 +731,7 @@ progressReportsRouter.get('/progress-reports/:rid', (req, res) => {
 });
 
 const editable = (req, r) => {
-  requireAccess(req);
+  requireAccess(req, r.type);
   if (r.status === 'published') throw new HttpError(409, 'This report is published. Unpublish it to make changes.');
   if (r.status === 'generating') throw new HttpError(409, 'The narrative is still being written. Please wait a moment.');
 };
@@ -823,7 +833,7 @@ progressReportsRouter.post('/progress-reports/:rid/publish', (req, res) => {
 
 progressReportsRouter.post('/progress-reports/:rid/unpublish', (req, res) => {
   const r = load(req, req.params.rid);
-  requireAccess(req);
+  requireAccess(req, r.type);
   if (r.status !== 'published') throw new HttpError(400, 'This report is not published.');
   save(r.id, { status: 'draft', published_at: null, published_by: null });
   voidSignatures('progress_report', r.id, 'Report unpublished for changes');
@@ -833,7 +843,7 @@ progressReportsRouter.post('/progress-reports/:rid/unpublish', (req, res) => {
 // Sign a published report: whoever prepared it, or a company admin as reviewed / approved.
 progressReportsRouter.post('/progress-reports/:rid/sign', (req, res) => {
   const r = load(req, req.params.rid);
-  requireAccess(req);
+  requireAccess(req, r.type);
   if (r.status !== 'published') throw new HttpError(400, 'Publish the report before signing it.');
   const slot = req.body?.slot === 'approved' ? 'approved' : 'prepared';
   if (slot === 'approved' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can approve a report.');

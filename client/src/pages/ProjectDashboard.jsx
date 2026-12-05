@@ -82,7 +82,7 @@ export default function ProjectDashboard() {
                 {me.user.role === 'admin' ? 'Cost control' : 'Costs and variations'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/clients`)}>
-                Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Pro</span>}
+                Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Starter</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/programme-generator`)}>
                 Generate programme with AI{!me.company.billing?.features.programmes && <span className="premium-tag">Starter</span>}

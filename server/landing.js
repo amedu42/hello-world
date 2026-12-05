@@ -74,7 +74,7 @@ const FEATURE_GROUPS = [
     ['Drawings and transmittals', 'A document register with revisions, and transmittals that record who got what.'],
     ['Meetings and actions', 'Agendas that fill themselves from the project, minutes, and an action log that follows up.'],
   ]],
-  ['portal', 'Clients and reporting', 'Reports on Professional and Business', [
+  ['portal', 'Clients and reporting', 'Weekly reports and a view-only portal from Starter', [
     ['Weekly, monthly, status and milestone reports', 'Figures from your records, a narrative from AI, edited and approved by you.'],
     ['Client portal', 'Progress, reports and photos in your branding, plus approvals, certificates and instructions.'],
     ['Electronic signatures', 'Sign reports, certificates, variations, inspections and minutes with a saved signature.'],
@@ -103,12 +103,12 @@ const FAQ = [
   ['Does Proj4D cover quality and safety?', 'Yes, on the Business plan. Inspect the work against checklists for each trade, with photos. Hold points wait for the consultant to release them in the portal. Snags, non-conformance reports and test results are tracked to close-out, and the risk register and safety incident log sit alongside them, with reviews and actions.'],
   ['Can consultants answer RFIs and clients issue instructions?', 'Yes, on the Professional and Business plans. Send RFIs to the consultants with the date you need an answer; they reply in the portal and you get an email. Clients can issue site instructions in the portal, and verbal instructions you record on site go to the client to confirm in writing. If an instruction or answer changes the cost or time, raise a variation from it in one click.'],
   ['How do electronic signatures work?', 'Each person draws their signature once, on a phone or computer, and adds their position. When they sign a report, certificate, variation, inspection, instruction or set of minutes, the signature goes on the PDF with their name, company, the date and time, and a reference. If a signed document is reopened or changed, its signatures are cancelled and it is signed again. Check your contract for any formal signing requirements.'],
-  ['Can clients comment on reports?', 'Yes. Everyone on the project, your team and the client portal users who can see a report, can comment on daily and progress reports. Your team replies and marks each comment accepted or noted, and both sides are emailed so nothing waits unread.'],
+  ['Can clients comment on reports?', 'Yes, on the Professional and Business plans (the Starter portal is view only). Everyone on the project, your team and the client portal users who can see a report, can comment on daily and progress reports. Your team replies and marks each comment accepted or noted, and both sides are emailed so nothing waits unread.'],
   ['Can we edit what the AI writes?', 'Always. AI drafts are just that: you can change any text, choose which tables to include, adjust milestones and photos, and only then publish. The figures themselves come from your own programme and site records, not from the AI.'],
   ['Do I need to install anything?', 'No. Proj4D runs in any modern browser on phones, tablets and computers. You can also install it as an app on Android, iPhone and desktop so it opens from its own icon and sends notifications.'],
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
-  ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients, certifiers and consultants to a project’s client portal. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
+  ['Can our clients follow the project?', 'Yes. On Starter you can invite one client per project to a view-only portal. On the Professional and Business plans you can invite clients, certifiers and consultants to a project’s client portal. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
   ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
@@ -939,8 +939,8 @@ const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur ==
 
 const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
-  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Weekly, monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
+  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'View-only client portal (1 client per project)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with approvals (up to 5 clients per project)', 'Reports without Proj4D branding (your logo only)'],
   business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 
@@ -952,7 +952,7 @@ const PRICING_FAQ = [
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade.'],
   ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
-  ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the portal don’t need a plan or a place on your team. Professional includes up to 5 per project and Business is unlimited. They see only what you share, can comment on reports and, depending on their role, certify payment applications, approve variations, answer RFIs, release hold points and issue site instructions.'],
+  ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the portal don’t need a plan or a place on your team. Starter includes 1 client per project with a view-only portal, Professional up to 5 per project and Business is unlimited. They see only what you share and, on Professional and Business, can comment on reports and, depending on their role, certify payment applications, approve variations, answer RFIs, release hold points and issue site instructions.'],
   ['Which plan do I need for cost control or quality?', 'Cost control, variations, payment applications and certificates, RFIs, site instructions, the drawing register and meetings come with Professional. Inspections and hold points, snags, NCRs, tests, the risk register and safety incidents come with Business. You can try them all during the free trial.'],
   ['Are electronic signatures included?', 'Yes, on every plan. Each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app or the client portal. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
   ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
@@ -1083,13 +1083,15 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['Client reports and sign-off', [
       ['PDF reports with your logo and colours', () => yes],
       ['Electronic signatures on reports and certificates', () => yes],
-      ['Comments on reports (team and client)', () => yes],
-      ['Weekly and monthly progress reports', (p) => has(p, 'progress_reports')],
+      ['Comments on reports (your team)', () => yes],
+      ['Weekly progress reports', (p) => has(p, 'weekly_reports')],
+      ['Monthly progress reports', (p) => has(p, 'progress_reports')],
       ['Project status (WIP) reports', (p) => has(p, 'progress_reports')],
       ['Milestone tracking reports', (p) => has(p, 'progress_reports')],
       ['No Proj4D branding on PDFs', (p) => has(p, 'white_label')],
-      ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : p.client_seats) : no)],
-      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => has(p, 'client_portal')],
+      ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : `${p.client_seats}${p.portal_view_only ? ', view only' : ''}`) : no)],
+      ['Client comments in the portal', (p) => (p.features.client_portal && !p.portal_view_only ? yes : no)],
+      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => (p.features.client_portal && !p.portal_view_only ? yes : no)],
     ]],
     ['Support', [
       ['Email and WhatsApp support', () => yes],
