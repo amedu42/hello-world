@@ -405,3 +405,40 @@ export async function suggestRisksWithAI({ context }) {
   });
   return out.risks || [];
 }
+
+// ---------------------------------------------------------------- rough meeting notes -> minutes and actions
+
+const MinutesSchema = z.object({
+  items: z.array(
+    z.object({
+      item_index: z.number().describe('index of the agenda item these minutes belong to'),
+      notes: z.string().describe('what was discussed, in clear past-tense sentences'),
+      decisions: z.string().describe('decisions or agreements reached on this item; empty string if none'),
+    })
+  ),
+  actions: z.array(
+    z.object({
+      item_index: z.number().describe('index of the agenda item the action came from'),
+      description: z.string().describe('the action, starting with a verb'),
+      owner_index: z.number().nullable().describe('index of the attendee who owns it, or null'),
+      owner: z.string().describe('the owner as written in the notes if not an attendee, else empty'),
+      due_date: z.string().describe('YYYY-MM-DD if a date or deadline was given, else empty'),
+    })
+  ),
+});
+
+const MINUTES_SYSTEM = `You are an experienced construction project manager writing the minutes of a site meeting from rough notes.
+Assign each point in the notes to the right agenda item. Write concise, factual minutes in past tense, in the notes' language. Record decisions separately.
+Pull out every action with its owner and due date only if the notes give them; resolve relative dates ("by Friday") from the meeting date.
+Never invent discussion, decisions, owners or dates that are not in the notes. Leave items with nothing in the notes out.`;
+
+/** Suggests minutes per agenda item and a list of actions from rough meeting notes. */
+export async function draftMinutesWithAI({ meeting, items, people, notes, today }) {
+  return structured({
+    system: MINUTES_SYSTEM,
+    content: [{ type: 'text', text: `Meeting: ${JSON.stringify(meeting)}\nToday: ${today}\nAgenda items: ${JSON.stringify(items)}\nAttendees: ${JSON.stringify(people)}\n\nRough notes:\n${notes}` }],
+    schema: MinutesSchema,
+    effort: 'medium',
+    maxTokens: 8000,
+  });
+}

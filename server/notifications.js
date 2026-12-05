@@ -65,7 +65,7 @@ export const TYPES = {
   cost_alert: 'Cost alerts (over budget, cost ahead of work)',
   risk_alert: 'Risk reminders (reviews due, overdue actions, weekly summary)',
   quality_alert: 'Quality (hold point decisions, snags to verify, overdue snags)',
-  rfi_alert: 'RFIs (answers received, overdue RFIs)',
+  rfi_alert: 'RFIs and meetings (answers received, overdue RFIs, your meeting actions)',
 };
 
 function defaultPrefs(role) {
@@ -255,6 +255,18 @@ export function notifyComms({ project, userId = null, key, title, body, url }) {
         if (!admins.has(u.id) && u.id !== userId) continue;
         if (!once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/communication`, tag: key }, { companyId: project.company_id });
+      }
+    })()
+  );
+}
+
+/** A notice to one team member (e.g. a meeting action they own). Each key once. */
+export function notifyMember({ project, userId, key, title, body, url }) {
+  fire(
+    (async () => {
+      for (const u of recipients(project.company_id, 'rfi_alert', null)) {
+        if (u.id !== userId || !once(`${key}:${u.id}`)) continue;
+        await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/communication?tab=actions`, tag: key }, { companyId: project.company_id });
       }
     })()
   );

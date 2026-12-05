@@ -66,7 +66,7 @@ export default function ProjectDashboard() {
                 </button>
               )}
               <button onClick={() => navigate(`/projects/${p.id}/communication`)}>
-                Communication: RFIs and documents{!me.company.billing?.features.comms && <span className="premium-tag">Pro</span>}
+                Communication: RFIs, documents, meetings{!me.company.billing?.features.comms && <span className="premium-tag">Pro</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/quality`)}>
                 Quality: inspections and snags{!me.company.billing?.features.quality && <span className="premium-tag">Business</span>}
@@ -474,25 +474,33 @@ function RiskCard({ projectId }) {
   );
 }
 
-/** RFIs at a glance (Professional and Business). */
+/** RFIs, meetings and actions at a glance (Professional and Business). */
 function CommsCard({ projectId }) {
   const [s, setS] = useState(null);
+  const [mt, setMt] = useState(null);
   useEffect(() => {
-    api.get(`/api/projects/${projectId}/comms/summary`).then(setS).catch(() => setS(null));
+    api.get(`/api/projects/${projectId}/comms/summary`).then((x) => {
+      setS(x);
+      if (x?.available) api.get(`/api/projects/${projectId}/meetings/summary`).then(setMt).catch(() => setMt(null));
+    }).catch(() => setS(null));
   }, [projectId]);
-  if (!s?.available || (!s.rfis_open && !s.rfis_answered && !s.rfis_draft && !s.documents)) return null;
+  if (!s?.available) return null;
+  const hasMeetings = mt && (mt.next || mt.actions_open || mt.meetings);
+  if (!s.rfis_open && !s.rfis_answered && !s.rfis_draft && !s.documents && !hasMeetings) return null;
   return (
     <section className="card risk-card">
       <div className="row between wrap gap">
-        <h2 className="no-margin">RFIs and documents</h2>
+        <h2 className="no-margin">RFIs, meetings and actions</h2>
         <Link className="btn ghost sm" to={`/projects/${projectId}/communication`}>Communication</Link>
       </div>
       <div className="risk-card-stats small">
+        {mt?.next && <span>Next meeting <Link to={`/projects/${projectId}/meetings/${mt.next.id}`}><b>{mt.next.code}</b></Link> {fmtDate(mt.next.date, { weekday: 'short', day: 'numeric', month: 'short' })}{mt.next.time ? ` ${mt.next.time}` : ''}</span>}
+        {mt && (mt.actions_open > 0 || mt.meetings > 0) && <span><b>{mt.actions_open}</b> open action{mt.actions_open === 1 ? '' : 's'}</span>}
+        {mt?.actions_overdue > 0 && <span className="bad-text"><b>{mt.actions_overdue}</b> overdue</span>}
         <span><b>{s.rfis_open}</b> RFI{s.rfis_open === 1 ? '' : 's'} awaiting answer</span>
         {s.rfis_overdue > 0 && <span className="bad-text"><b>{s.rfis_overdue}</b> overdue</span>}
-        {s.rfis_answered > 0 && <span>{s.rfis_answered} answered, to close</span>}
         {s.avg_response_days != null && <span>Average response <b>{s.avg_response_days} days</b></span>}
-        <span>{s.documents} document{s.documents === 1 ? '' : 's'} in the register</span>
+        {s.documents > 0 && <span>{s.documents} document{s.documents === 1 ? '' : 's'} in the register</span>}
       </div>
     </section>
   );

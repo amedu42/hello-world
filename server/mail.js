@@ -21,12 +21,12 @@ function getTransport() {
 }
 
 /** Returns true if the message was handed to the mail server, false if it was only logged. */
-export async function sendMail({ to, subject, text, html }) {
+export async function sendMail({ to, subject, text, html, icalEvent, attachments }) {
   if (!mailEnabled()) {
     console.log(`[mail not configured] To: ${to}\nSubject: ${subject}\n${text}\n`);
     return false;
   }
-  await getTransport().sendMail({ from: MAIL_FROM, to, subject, text, html });
+  await getTransport().sendMail({ from: MAIL_FROM, to, subject, text, html, ...(icalEvent ? { icalEvent } : {}), ...(attachments ? { attachments } : {}) });
   return true;
 }
 
@@ -381,4 +381,43 @@ Open and download them here (no login needed, the link is for you only and works
   <p style="margin:22px 0">${button(link, 'Open the documents')}</p>
   <p style="color:#687384;font-size:13px">No login needed. The link is for you only and works for ${days} days.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
   return { subject: `${code} ${subject} – ${project}`, text, html };
+}
+
+export const mailFrom = () => (MAIL_FROM || '').replace(/^.*<([^>]+)>.*$/, '$1');
+
+/** Meeting invitation (with a calendar file), an update when the time or place changes, or a cancellation. */
+export function meetingInviteEmail({ name, company, project, code, title, when, where, link, joinLink, agenda, update, cancelled, sender }) {
+  const head = cancelled ? 'Cancelled' : update ? 'Updated' : 'Invitation';
+  const lines = agenda.map((a, i) => `${i + 1}. ${a}`);
+  const text = `Hi ${name},
+
+${cancelled ? `${company} has cancelled this meeting` : update ? `${company} has changed this meeting` : `${sender} at ${company} invites you to a meeting`} on ${project}:
+
+${code} ${title}
+When: ${when}
+${where ? `Where: ${where}\n` : ''}${joinLink ? `Join online: ${joinLink}\n` : ''}${cancelled ? '' : `\nAgenda:\n${lines.join('\n')}\n\nThe agenda and its latest figures: ${link}\n`}
+${cancelled ? '' : 'The calendar invitation is attached: add it to Google Calendar, Outlook or your phone.\n'}
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${cancelled ? `<b>${esc(company)}</b> has <b>cancelled</b> this meeting` : update ? `<b>${esc(company)}</b> has <b>changed</b> this meeting` : `<b>${esc(sender)}</b> at <b>${esc(company)}</b> invites you to a meeting`} on <b>${esc(project)}</b>.</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(code)} ${esc(title)}</b><br>${esc(when)}${where ? `<br>${esc(where)}` : ''}${joinLink ? `<br><a href="${esc(joinLink)}">Join online</a>` : ''}
+  ${cancelled ? '' : `<ol style="margin:10px 0 0;padding-left:20px">${agenda.map((a) => `<li>${esc(a)}</li>`).join('')}</ol>`}</div>
+  ${cancelled ? '' : `<p style="margin:22px 0">${button(link, 'See the agenda')}</p><p style="color:#687384;font-size:13px">The calendar invitation is attached. No login needed for the link.</p>`}`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${head}: ${code} ${title} – ${project}`, text, html };
+}
+
+export function minutesEmail({ name, company, project, code, title, date, link, actions }) {
+  const text = `Hi ${name},
+
+${company} has issued the minutes of ${code} ${title} (${date}) on ${project}.
+${actions.length ? `\nYour actions:\n${actions.map((a) => `- ${a.code} ${a.description}${a.due ? ` (by ${a.due})` : ''}`).join('\n')}\n` : ''}
+Read the minutes and download the PDF (no login needed): ${link}
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(company)}</b> has issued the minutes of <b>${esc(code)} ${esc(title)}</b> (${esc(date)}) on <b>${esc(project)}</b>.</p>
+  ${actions.length ? `<div style="background:#fff4e5;border-radius:10px;padding:12px 14px;margin:16px 0"><b>Your actions</b><ul style="margin:8px 0 0;padding-left:18px">${actions.map((a) => `<li>${esc(a.code)} ${esc(a.description)}${a.due ? ` <span style="color:#687384">(by ${esc(a.due)})</span>` : ''}</li>`).join('')}</ul></div>` : ''}
+  <p style="margin:22px 0">${button(link, 'Read the minutes')}</p>
+  <p style="color:#687384;font-size:13px">No login needed. The link is for you only.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `Minutes: ${code} ${title} – ${project}`, text, html };
 }
