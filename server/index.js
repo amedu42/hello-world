@@ -26,7 +26,7 @@ import { billingRouter, paystackEnabled } from './billing.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
-import { RETENTION_DAYS, purgeDate } from './retention.js';
+import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
@@ -239,7 +239,9 @@ app.delete('/api/projects/:id', async (req, res) => {
   // Hidden at once and restorable for RETENTION_DAYS; then retention.js removes everything about it for good.
   db.prepare("UPDATE projects SET deleted_at = datetime('now'), deleted_by = ?, removal_warned_at = NULL WHERE id = ?").run(req.user.name, owned.id);
   const emailed = await notifyPortalProjectStatus(req, owned.id, { restored: false });
-  res.json({ ok: true, emailed, purge_on: purgeDate(db.prepare('SELECT deleted_at, removal_warned_at FROM projects WHERE id = ?').get(owned.id)), retention_days: RETENTION_DAYS });
+  const row = db.prepare('SELECT id, name, code, company_id, deleted_at, deleted_by, removal_warned_at FROM projects WHERE id = ?').get(owned.id);
+  const admins_emailed = await emailAdmins(row, 'deleted', { portalEmailed: emailed });
+  res.json({ ok: true, emailed, admins_emailed, purge_on: purgeDate(row), retention_days: RETENTION_DAYS });
 });
 
 // Recently deleted projects (admins): restorable until they are removed for good.

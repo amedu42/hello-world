@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { projectRemovalWarningEmail, projectRemovedEmail, sendMail } from './mail.js';
+import { projectDeletedEmail, projectRemovalWarningEmail, projectRemovedEmail, sendMail } from './mail.js';
 
 export const RETENTION_DAYS = 90;
 export const WARNING_DAYS = 7; // admins are warned this long before removal, and removal waits until they have been
@@ -124,8 +124,11 @@ function removeOrphanFiles() {
 const niceDate = (sqlDate) =>
   new Date(String(sqlDate).replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** Email the company's admins (`removed`: the project has gone; otherwise the 7-day warning). Returns how many were emailed. */
-async function emailAdmins(p, { removed }) {
+/**
+ * Email the company's admins about a deleted project: `kind` is 'deleted' (just now), 'warning' (7 days before removal)
+ * or 'removed' (gone for good). Returns how many were emailed.
+ */
+export async function emailAdmins(p, kind, { portalEmailed = 0 } = {}) {
   const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id);
   if (!company) return 0;
   const admins = db
@@ -137,13 +140,15 @@ async function emailAdmins(p, { removed }) {
     try {
       await sendMail({
         to: a.email,
-        ...(removed
+        ...(kind === 'removed'
           ? projectRemovedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, days: RETENTION_DAYS, link: base ? `${base}/` : null })
-          : projectRemovalWarningEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), link: base ? `${base}/#recently-deleted` : null })),
+          : kind === 'deleted'
+            ? projectDeletedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), days: WARNING_DAYS, portalEmailed, link: base ? `${base}/#recently-deleted` : null })
+            : projectRemovalWarningEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, removeOn: niceDate(purgeDate(p)), link: base ? `${base}/#recently-deleted` : null })),
       });
       sent++;
     } catch (e) {
-      console.error(removed ? 'Project removed email failed:' : 'Project removal warning email failed:', e.message);
+      console.error(`Project ${kind} email to admins failed:`, e.message);
     }
   }
   return sent;
@@ -163,7 +168,7 @@ export async function runRetention() {
   let warned = 0;
   for (const p of toWarn) {
     db.prepare("UPDATE projects SET removal_warned_at = datetime('now') WHERE id = ?").run(p.id);
-    warned += await emailAdmins(db.prepare(`SELECT ${cols} FROM projects WHERE id = ?`).get(p.id), { removed: false });
+    warned += await emailAdmins(db.prepare(`SELECT ${cols} FROM projects WHERE id = ?`).get(p.id), 'warning');
   }
   const due = db
     .prepare(
@@ -181,7 +186,7 @@ export async function runRetention() {
       console.error(`Could not remove deleted project #${p.id}:`, e);
       continue;
     }
-    emailed += await emailAdmins(p, { removed: true });
+    emailed += await emailAdmins(p, 'removed');
   }
   const sigs = dropOrphanSignatures();
   const files = removeOrphanFiles();

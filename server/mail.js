@@ -199,6 +199,29 @@ Read it in the client portal: ${link}
   return { subject: `New ${typeName} for ${project}`, text, html };
 }
 
+/** To a company's admins: a project was just deleted and can be restored until `removeOn`. */
+export function projectDeletedEmail({ name, company, project, code, deletedBy, removeOn, days, portalEmailed, link }) {
+  const label = code ? `${project} (${code})` : project;
+  const portal = portalEmailed ? `Its ${portalEmailed === 1 ? 'client portal user was' : `${portalEmailed} client portal users were`} told it's no longer in their portal.` : '';
+  const text = `Hi ${name},
+
+${deletedBy || 'An admin'} deleted ${label} from ${company}'s Proj4D account. It's now hidden from your team${portalEmailed ? ' and client portal users' : ''}. ${portal}
+
+Any admin can restore it until ${removeOn} from Recently deleted on the Projects page. After that, it and everything in it are permanently removed. We'll email you again ${days} days before.${link ? `
+
+${link}` : ''}
+
+If this was intended, you don't need to do anything.
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(deletedBy || 'An admin')}</b> deleted <b>${esc(label)}</b> from ${esc(company)}'s Proj4D account. It's now hidden from your team${portalEmailed ? ' and client portal users' : ''}.${portal ? ` ${esc(portal)}` : ''}</p>
+  <p>Any admin can <b>restore it until ${esc(removeOn)}</b> from Recently deleted on the Projects page. After that, it and everything in it are permanently removed. We'll email you again ${days} days before.</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'Review deleted projects')}</p>` : ''}
+  <p style="color:#687384;font-size:13px">If this was intended, you don't need to do anything.</p>`, `Sent to the admins of ${esc(company)}`);
+  return { subject: `${project} was deleted`, text, html };
+}
+
 /** To a company's admins: a deleted project will be removed for good in a week unless it is restored. */
 export function projectRemovalWarningEmail({ name, company, project, code, deletedOn, deletedBy, removeOn, link }) {
   const label = code ? `${project} (${code})` : project;
