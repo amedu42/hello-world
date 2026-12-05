@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS report_comments (
 CREATE INDEX IF NOT EXISTS idx_comments_doc ON report_comments(doc_type, doc_id);
 CREATE INDEX IF NOT EXISTS idx_comments_project ON report_comments(project_id);
 `);
+// Deleting a comment erases its text; the row stays so replies keep their place in the thread. Comments deleted before
+// this rule were only hidden, so clear their text too.
+db.prepare('UPDATE report_comments SET body = NULL WHERE deleted_at IS NOT NULL AND body IS NOT NULL').run();
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -157,7 +160,7 @@ export function deleteComment(cid, who, { admin = false } = {}) {
   if (!c || c.deleted_at) throw new HttpError(404, 'Comment not found');
   const own = c.author_kind === who.kind && c.author_id === who.id;
   if (!own && !(admin && c.author_kind === 'user')) throw new HttpError(403, 'You can only delete your own comments.');
-  db.prepare("UPDATE report_comments SET deleted_at = datetime('now') WHERE id = ?").run(c.id);
+  db.prepare("UPDATE report_comments SET body = NULL, deleted_at = datetime('now') WHERE id = ?").run(c.id);
   return c;
 }
 export const commentById = (cid) => db.prepare('SELECT * FROM report_comments WHERE id = ?').get(cid);

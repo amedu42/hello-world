@@ -261,7 +261,7 @@ export function PrivacyPage() {
             </li>
             <li>
               <b>Comments:</b> comments and replies on reports, with the author's name, role, organisation and the time. Everyone on the project who can see the
-              report sees its comments. When you delete a comment it is hidden from everyone on the project; its text stays in the project's records until the project or the company's account is deleted.
+              report sees its comments. When you delete a comment, its text is erased; the thread shows that a comment was deleted, so replies to it still make sense.
             </li>
             <li>
               <b>Electronic signatures:</b> the signature image you save, your position, and for each document you sign a copy of the signature with your name, the
