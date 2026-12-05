@@ -292,6 +292,12 @@ export function PrivacyPage() {
               are kept with the document (marked void if the document is reopened or changed). You can replace or delete your saved signature at any time;
               that doesn't change documents you have already signed.
             </li>
+            <li>
+              <b>Purchases and add-ons:</b> for AI programme credits, a record of each purchase (amount, currency, date and payment reference), each credit used
+              (with the programme generation it paid for), each credit returned after a failed generation, and any credits we add or remove, with the reason. For a
+              set-up package, the project, the name, email address and phone number of the person who requested it, the notes they give us, our team's progress
+              notes, and the payment details above.
+            </li>
             <li><b>Notifications:</b> if you turn notifications on, we store your device's push address and your notification settings (types, reminder times, working days and time zone). You can turn them off at any time on the Notifications page or in your device settings.</li>
           </ul>
 
@@ -305,12 +311,14 @@ export function PrivacyPage() {
               minutes, transmittals, RFIs and instructions. These are sent on that company's behalf;
             </li>
             <li>to keep a reliable record of who signed, certified, approved or instructed what, and when;</li>
+            <li>to count your plan's monthly AI allowance, keep your credit balance, and provide the add-ons you buy, such as calling you to arrange a set-up package;</li>
             <li>to support you when you ask for help.</li>
           </ul>
           <p>We do not sell personal data or use it for advertising.</p>
           <p>
             If your company adds our remote project management team to a project, the members of our team can view and work on that project's data (and only that
-            project) for as long as the service runs. Their access ends automatically when it stops.
+            project) for as long as the service runs. Their access ends automatically when it stops. The same applies while we carry out a set-up package: our team
+            can open that project until the set-up is marked complete.
           </p>
 
           <h2>3. Cookies</h2>
@@ -323,8 +331,8 @@ export function PrivacyPage() {
           <ul>
             <li><b>Render</b> (hosting): stores the application database and photos.</li>
             <li>
-              <b>Paystack</b> (payments): when an admin subscribes, Paystack receives their email address and collects the card, bank or USSD payment details on its own
-              secure pages. We never see or store full card numbers; we keep the plan, amounts, dates and payment references.
+              <b>Paystack</b> (payments): when an admin subscribes or buys AI programme credits or a set-up package, Paystack receives their email address and collects the card, bank or USSD payment details on its own
+              secure pages. We never see or store full card numbers; we keep what was bought (the plan, credits or set-up package), amounts, dates and payment references.
             </li>
             <li><b>Email delivery provider</b>: sends account emails and the project emails described above.</li>
             <li><b>Browser push services</b> (Google, Apple or Mozilla, depending on your device): deliver the notifications you turn on. They receive the notification in encrypted form.</li>
@@ -347,7 +355,8 @@ export function PrivacyPage() {
           </p>
           <p>
             When a person is removed from a company or a client portal, the records they created there (reports, comments, approvals, certifications and
-            signatures) stay with the project, because they form part of the company's project history. Links emailed to people outside the company (for
+            signatures) stay with the project, because they form part of the company's project history. Records of payments and credits are kept for as long as
+            the law requires us to keep financial records, even after an account is closed. Links emailed to people outside the company (for
             example meeting minutes and transmittals) stop working after a set period (currently 120 and 90 days).
           </p>
 
