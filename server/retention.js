@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR } from './db.js';
+import { projectRemovedEmail, sendMail } from './mail.js';
 
 export const RETENTION_DAYS = 90;
 const ORPHAN_MIN_AGE_DAYS = 7;
@@ -115,36 +116,57 @@ function removeOrphanFiles() {
   );
 }
 
-/** Daily: remove projects deleted more than RETENTION_DAYS ago, then tidy up signatures and files left behind. */
-export function runRetention() {
-  const due = db.prepare(`SELECT id, name FROM projects WHERE deleted_at IS NOT NULL AND deleted_at <= datetime('now', '-${RETENTION_DAYS} days')`).all();
-  for (const p of due) {
+const niceDate = (sqlDate) =>
+  new Date(String(sqlDate).replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** Tell the company's admins that a project has been removed for good. Returns how many were emailed. */
+async function emailAdmins(p) {
+  const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id);
+  if (!company) return 0;
+  const admins = db
+    .prepare("SELECT u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id")
+    .all(p.company_id);
+  const base = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  let sent = 0;
+  for (const a of admins) {
     try {
-      const files = purgeProject(p.id);
+      await sendMail({
+        to: a.email,
+        ...projectRemovedEmail({ name: a.name, company: company.name, project: p.name, code: p.code, deletedOn: niceDate(p.deleted_at), deletedBy: p.deleted_by, days: RETENTION_DAYS, link: base ? `${base}/` : null }),
+      });
+      sent++;
+    } catch (e) {
+      console.error('Project removed email failed:', e.message);
+    }
+  }
+  return sent;
+}
+
+/** Daily: remove projects deleted more than RETENTION_DAYS ago (and tell their admins), then tidy up signatures and files left behind. */
+export async function runRetention() {
+  const due = db
+    .prepare(`SELECT id, name, code, company_id, deleted_at, deleted_by FROM projects WHERE deleted_at IS NOT NULL AND deleted_at <= datetime('now', '-${RETENTION_DAYS} days')`)
+    .all();
+  let emailed = 0;
+  for (const p of due) {
+    let files;
+    try {
+      files = purgeProject(p.id);
       console.log(`Removed deleted project #${p.id} "${p.name}" for good (${files} file${files === 1 ? '' : 's'}).`);
     } catch (e) {
       console.error(`Could not remove deleted project #${p.id}:`, e);
+      continue;
     }
+    emailed += await emailAdmins(p);
   }
   const sigs = dropOrphanSignatures();
   const files = removeOrphanFiles();
   if (sigs || files) console.log(`Tidied up ${sigs} signature record${sigs === 1 ? '' : 's'} and ${files} unused file${files === 1 ? '' : 's'}.`);
-  return { projects: due.length, signatures: sigs, files };
+  return { projects: due.length, emailed, signatures: sigs, files };
 }
 
 if (process.env.PROJ4D_RETENTION !== 'off') {
-  setTimeout(() => {
-    try {
-      runRetention();
-    } catch (e) {
-      console.error('Retention run failed:', e);
-    }
-  }, 60000).unref();
-  setInterval(() => {
-    try {
-      runRetention();
-    } catch (e) {
-      console.error('Retention run failed:', e);
-    }
-  }, 24 * 3600000).unref();
+  const run = () => runRetention().catch((e) => console.error('Retention run failed:', e));
+  setTimeout(run, 60000).unref();
+  setInterval(run, 24 * 3600000).unref();
 }
