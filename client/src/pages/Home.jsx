@@ -129,7 +129,7 @@ function RecentlyDeleted({ onRestored }) {
         <>
           <p className="muted small">
             Deleted projects can be restored for {data.retention_days} days. After that, the project and everything in it (reports, photos, documents,
-            costs, signatures and other files) is removed for good. Your company's admins are emailed a week before, and again when it's removed.
+            costs, signatures and other files) is removed for good. Your company's admins are emailed when a project is deleted, a week before it's removed, and when it's removed.
           </p>
           <ErrorNote error={error} onClose={() => setError(null)} />
           <ul className="deleted-list">
