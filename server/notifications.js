@@ -66,6 +66,7 @@ export const TYPES = {
   risk_alert: 'Risk reminders (reviews due, overdue actions, weekly summary)',
   quality_alert: 'Quality (hold point decisions, snags to verify, overdue snags)',
   rfi_alert: 'RFIs and meetings (answers received, overdue RFIs, your meeting actions)',
+  portal_change: 'Client portal sharing changes (admins only)',
 };
 
 function defaultPrefs(role) {
@@ -83,6 +84,7 @@ function defaultPrefs(role) {
       risk_alert: true,
       quality_alert: true,
       rfi_alert: true,
+      portal_change: admin,
     },
     register_time: '08:00',
     report_time: '17:00',
@@ -286,6 +288,42 @@ export function notifyRisk({ project, userId = null, key, title, body, url }) {
       }
     })()
   );
+}
+
+/**
+ * What a project shares in the client portal changed. Admins only (not the person who changed it). Each checkbox saves
+ * on its own, so one person's changes to a project are gathered and sent as one notification a minute after their last
+ * change, listing the net result (switching something off and on again cancels out).
+ */
+export const PORTAL_PUSH_DELAY_MS = 60000;
+const portalPending = new Map();
+export function notifyPortalSettingsChanged({ project, byUser, before, after, labels }) {
+  const key = `${project.id}:${byUser.id}`;
+  const cur = portalPending.get(key);
+  if (cur) clearTimeout(cur.timer);
+  const entry = { before: cur ? cur.before : before, after, project, byUser, labels };
+  entry.timer = setTimeout(() => {
+    portalPending.delete(key);
+    const on = Object.keys(entry.after).filter((k) => entry.after[k] && !entry.before[k]).map((k) => entry.labels[k] || k);
+    const off = Object.keys(entry.after).filter((k) => !entry.after[k] && entry.before[k]).map((k) => entry.labels[k] || k);
+    if (!on.length && !off.length) return;
+    const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0]).toLowerCase();
+    const parts = [on.length ? `now shares ${list(on)}` : '', off.length ? `stopped sharing ${list(off)}` : ''].filter(Boolean);
+    const body = `${byUser.name} ${parts.join('; ')}.`;
+    fire(
+      (async () => {
+        const admins = new Set(
+          db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        );
+        for (const u of recipients(project.company_id, 'portal_change', byUser.id)) {
+          if (!admins.has(u.id)) continue;
+          await sendToUser(u.id, { title: `Client portal: ${projectLabel(project)}`, body, url: `/projects/${project.id}/clients`, tag: `portal-settings:${project.id}:${byUser.id}` }, { companyId: project.company_id });
+        }
+      })()
+    );
+  }, PORTAL_PUSH_DELAY_MS);
+  entry.timer.unref?.();
+  portalPending.set(key, entry);
 }
 
 /** Cost alerts go to the company's admins only (members don't see costs). Each `key` is sent once per person. */
