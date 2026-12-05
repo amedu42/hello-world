@@ -644,7 +644,7 @@ qualityRouter.get('/projects/:id/snags.pdf', (req, res) => {
 setInterval(() => {
   try {
     const t = today();
-    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN snags s ON s.project_id = p.id WHERE s.status = 'open' AND s.due_date < ?").all(t)) {
+    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN snags s ON s.project_id = p.id WHERE p.deleted_at IS NULL AND s.status = 'open' AND s.due_date < ?").all(t)) {
       if (!p.company_id || !planOf(p.company_id).features.quality) continue;
       const n = db.prepare("SELECT COUNT(*) n FROM snags WHERE project_id = ? AND status = 'open' AND due_date < ?").get(p.id, t).n;
       notifyQuality({ project: p, key: `snags-overdue:${p.id}:${t}`, title: `${n} overdue snag${n === 1 ? '' : 's'} – ${p.name}`, body: 'Open the snag list to chase the trades responsible.' });

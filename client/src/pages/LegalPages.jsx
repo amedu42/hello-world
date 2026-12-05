@@ -184,6 +184,10 @@ export function TermsPage() {
             <li>You may stop using Proj4D at any time and ask us to close your account by emailing <Mail d={d} />.</li>
             <li>We may suspend or close an account that breaches these terms or puts the service or other customers at risk, with notice where reasonable.</li>
             <li>After closure you have 30 days to ask for an export of your data; after that we delete it, as described in the Privacy Policy.</li>
+            <li>
+              A deleted project can be restored by your company's admins for 90 days. After that, it and everything in it are permanently deleted
+              and can't be recovered. Download any PDFs you need to keep before deleting a project.
+            </li>
           </ul>
 
           <h2>11. Disclaimers</h2>
@@ -316,7 +320,9 @@ export function PrivacyPage() {
 
           <h2>5. How long we keep it</h2>
           <p>
-            We keep account and project data while your company's account is active. When an account is closed, we delete its data within 30 days (backups are
+            We keep account and project data while your company's account is active. When a company deletes a project, it is hidden
+            straight away and the company's admins can restore it for 90 days. After that, the project and everything in it (reports,
+            photos, documents, costs, comments, signatures and every other file) are permanently deleted. When an account is closed, we delete its data within 30 days (backups are
             overwritten on their normal cycle). A company admin can remove a user from their company at any time. If that person belongs to no other company and has
             no open invitations, their account is deleted; otherwise it stays for their other companies.
           </p>

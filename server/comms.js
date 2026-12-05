@@ -584,7 +584,10 @@ commsRouter.get('/projects/:id/rfis/register.pdf', (req, res) => {
 export const sharedRouter = express.Router();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function recipientFor(token) {
-  const r = db.prepare('SELECT * FROM transmittal_recipients WHERE token_hash = ?').get(sha256(String(token || '')));
+  // Links to a deleted project's documents stop working at once.
+  const r = db
+    .prepare('SELECT tr.* FROM transmittal_recipients tr JOIN transmittals t ON t.id = tr.transmittal_id JOIN projects p ON p.id = t.project_id WHERE tr.token_hash = ? AND p.deleted_at IS NULL')
+    .get(sha256(String(token || '')));
   if (!r || (r.expires_at && r.expires_at < new Date().toISOString())) return null;
   return r;
 }
@@ -621,7 +624,7 @@ sharedRouter.get('/t/:token/file/:rid', (req, res) => {
 setInterval(() => {
   try {
     const t = today();
-    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN rfis r ON r.project_id = p.id WHERE r.status = 'sent' AND r.needed_by < ?").all(t)) {
+    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN rfis r ON r.project_id = p.id WHERE p.deleted_at IS NULL AND r.status = 'sent' AND r.needed_by < ?").all(t)) {
       if (!p.company_id || !planOf(p.company_id).features.comms) continue;
       const n = db.prepare("SELECT COUNT(*) n FROM rfis WHERE project_id = ? AND status = 'sent' AND needed_by < ?").get(p.id, t).n;
       notifyComms({ project: p, key: `rfi-overdue:${p.id}:${t}`, title: `${n} overdue RFI${n === 1 ? '' : 's'} – ${p.name}`, body: 'Chase the consultants for answers.', url: `/projects/${p.id}/communication` });

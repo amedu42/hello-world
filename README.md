@@ -1,140 +1,289 @@
-# Proj4D – construction project tracking & daily site reports
+# Proj4D – construction project management
 
-An AI-enabled web app for construction professionals to track project progress and file daily site reports.
+Proj4D is a web app for construction contractors to plan, track and report on their projects. It covers work programmes, daily site
+reports, attendance and materials, cost control and payments, RFIs, site instructions and meetings, quality and safety, and client
+reports, with a client portal for clients, consultants and certifiers. AI features (Claude) are optional.
+
+- [Features](#features)
+- [Plans and billing](#plans-and-billing)
+- [Running it locally](#running-it-locally)
+- [Configuration](#configuration)
+- [Deploying to Render](#deploying-to-render)
+- [Data, uploads and backups](#data-uploads-and-backups)
+- [Code structure](#code-structure)
 
 ## Features
 
-- **Projects home page**: every project as a card with its overall progress, activity count and latest report.
-- **Project dashboard**
-  - Overall progress % in large type, compared with the planned % for today from the programme (ahead/behind).
-  - Progress curve (actual vs planned) across all report dates.
-  - Every task with its progress bar, planned-today marker and status (complete, on track, slipping, behind), grouped by programme section, with search and filters.
-  - List of daily reports, each viewable on screen and downloadable as a PDF.
-- **Work programme upload**: Excel (.xlsx), CSV or MS Project XML. Column headings such as *ID, Task Name, Duration, Start, Finish* are found automatically; summary rows become sections. Preview, edit and import. With AI on, PDF programmes and unusual layouts are read by AI.
-- **Daily report form** (end of each day)
-  - Activities picked from a drop-down built from the programme, or typed in manually (these are added to the project's task list).
-  - Cumulative % progress per activity (number box + slider), showing the previous % and the planned %.
-  - Weather, labour, plant & equipment, material deliveries, visitors, site issues (category / severity / action), site photos with captions and notes.
-  - Drafts are saved in the browser until you submit.
-- **Daily attendance register** (each morning)
-  - A workforce list per project (name, trade, employer/subcontractor, phone). Add people one at a time or paste a list (one per line, `Name, Trade, Employer, Phone`, or rows copied from Excel). People who leave are marked as left and keep their history.
-  - The supervisor marks each worker **Present**, **Late** (with arrival time) or **Absent** (reason: sick, on leave, no-show, suspended, training/off site, other, plus a note). "Mark everyone present" fills in the rest. Earlier days can be opened and corrected.
-  - **PDF downloads** (in the company's colours and logo): a day's register (everyone by trade with status, arrival time, reason and note, absentees, notes, sign-off), and a period register for up to 31 days (landscape sheet: names × dates with P / L / A, each person's totals and attendance %, daily on-site counts, and every absence with its reason).
-  - The dashboard's Attendance panel shows today's present/late/absent counts, the absentees with their reasons, and a 14-day chart. The evening daily report's *Labour on site* is pre-filled from that morning's register.
-- **Daily materials register**
-  - A materials list per project (name, unit, stock on site when you start, optional reorder level). Add one at a time or paste a list (`Name, Unit, Stock, Reorder level`).
-  - Each day record **deliveries** (quantity, supplier, delivery note no., condition notes), **usage** (quantity, programme activity, location) and **wastage / damage**. "Save & add another" for quick entry.
-  - The register shows each material's opening, received, used, wasted and closing stock for any date, plus stock on hand. Low stock is flagged, and recording usage beyond the recorded stock gives a warning (usually a missing delivery).
-  - The dashboard's Materials panel shows today's movements and low-stock items.
-  - **PDF download** for one day up to 92 days (landscape, company colour and logo): stock summary (stock at start, received, used, wasted, stock at end, reorder level, status), deliveries log (supplier, delivery note, recorded by), usage and wastage log (activity, location), and totals used per programme activity, with sign-off lines.
-- **Daily report PDF** also includes the day's **attendance** (present / late / absent / on site, by trade, absentees with reasons) and **materials** (opening / received / used / wasted / closing, delivery details, usage by activity, low stock). The AI or template summary mentions both.
-- **Auto-calculated progress**: after each report, every task's progress is set from the most recent report that mentions it. Overall progress is the duration-weighted average (or weighted by a Weight/Value column, or a weight you set per task).
-- **All PDFs** carry the Proj4D logo and "Made with Proj4D" in the footer of every page (a link to the app when `APP_URL` or Render's address is known).
-- **PDF daily reports**: branded A4 report with a summary, progress table, all site details, a photo grid and sign-off lines.
-- **AI features** (Claude, optional)
-  - *Quick fill from notes*: type the day in your own words; AI matches the work to programme activities and fills in the form for you to check.
-  - *Report summary*: a short summary at the top of each report and PDF (a standard template summary is used when AI is off).
-  - *Project insights*: risks and recommended actions based on the programme and the last 14 reports.
-  - *Programme reading*: PDF programmes and spreadsheets with unusual layouts.
+Features marked **Pro** need the Professional or Business plan, and those marked **Business** need the Business plan. Everything
+else is on every plan, including Free. During the 7-day trial every feature is on.
 
-## Public homepage
+### Programmes and progress
+- **Programme upload:** Excel (.xlsx), CSV or MS Project XML. Column headings such as *ID, Task Name, Duration, Start, Finish* are found
+  automatically, and summary rows become sections. You can preview, edit and then import. With AI on, PDF programmes and unusual layouts
+  are read by AI.
+- **AI programme generator:** describe the project and upload drawings or a BOQ, and AI drafts a full work programme. You can edit it,
+  then download it as a PDF or MS Project XML. Each plan has a daily limit: 5 on Starter, 20 on Professional and 50 on Business.
+- **Auto-calculated progress:** after each daily report, every task's progress comes from the latest report that mentions it.
+  Overall progress is the duration-weighted average, or weighted by a Weight/Value column or a weight you set per task.
+- **Project dashboard:** overall progress against the plan for today, an S-curve (actual vs planned), tasks by section with status
+  (complete, on track, slipping, behind), the forecast completion date, and panels for attendance, materials, costs, risks and safety,
+  and open client comments.
+- **Forecast completion:** comes from the programme dates and how far ahead or behind the work is (earned schedule), and includes any
+  extensions of time granted.
 
-Visitors who aren't logged in see the homepage at `/` (logged-in users go straight to their projects; the homepage is always at `/home`). It is plain server-rendered HTML (`server/landing.js`) with real screenshots in `client/public/home/`, so it loads fast and search engines can read it. It includes features, how it works, installing as an app, FAQ, and a **Book a demo** form.
+### Site reporting
+- **Daily site report:** activities from the programme with cumulative %, weather, labour, plant, deliveries, visitors, site issues
+  (category, severity, action), photos with captions, and notes. Drafts are saved in the browser until you submit. With AI on you can
+  **fill the report from site notes** (Pro) and get an **AI summary** on Starter and above (other plans get a template summary).
+- **Attendance register** (each morning): a workforce list per project. Each worker is marked present, late (with arrival time) or
+  absent (with a reason). There's a day or period register as a PDF, and the evening report's labour is pre-filled from it.
+- **Materials register:** stock on site, deliveries, usage by activity, wastage and low-stock warnings. You can download a
+  register PDF covering 1 to 92 days.
+- **Progress reports** (Pro): weekly, monthly, project status (WIP) and milestone reports. AI drafts the narrative from the
+  project's figures, notes and photos, and you edit it and publish it to the client portal.
 
-- Demo requests are saved and listed on the platform owner's **Platform admin** page (status: new / contacted / closed); the owner gets a push notification and, when SMTP is set up, an email. Spam protection: hidden honeypot field, 5 requests per hour per address, same-site check.
-- Settings: `CONTACT_WHATSAPP` (shows a WhatsApp button), `CONTACT_EMAIL`, `HOMEPAGE_URL` (canonical URL, link previews, sitemap), and `APP_ORIGIN` if the app later moves to its own domain (e.g. homepage on `proj4d.com`, app on `app.proj4d.com`): every homepage link into the app is then prefixed with it.
-- `robots.txt` and `sitemap.xml` are served; the installed app starts at `/login`.
-- **Custom domain:** when `APP_URL` (or `HOMEPAGE_URL`) is a custom domain such as `https://proj4d.com`, requests to the default `…onrender.com` address are redirected there (301 for pages, 308 for other requests, path and query kept). `/healthz` is never redirected. Disable with `CANONICAL_REDIRECT=off`.
+### Costs, contracts and payments (Pro)
+- **Budget** from a BOQ (Excel or CSV, or a PDF read with AI) or from programme sections.
+- **Costs** recorded from site, with receipt photos. Material deliveries can be priced.
+- **Value of work done, cost to date and forecast final cost**, with alerts when costs run ahead of work.
+- **Variations and extensions of time:** drafted and submitted by the contractor, then approved or rejected by the certifier in the
+  portal (or the decision is recorded in the app), with PDFs.
+- **Payment applications, valuations and certificates:** the contractor applies, and a certifier certifies in the portal.
+  Retention and amounts due are calculated, and PDFs are signed.
 
-## Install as an app
+### Communication (Pro)
+- **RFIs:** raise, send and track RFIs, answered by a consultant or certifier in the portal, with overdue reminders.
+- **Site instructions:** issued in the portal, or recorded by the contractor when given verbally or in writing. Each is
+  acknowledged, actioned and closed.
+- **Drawing and document register:** revisions, sharing with the portal, and **transmittals** emailed with secure links (valid 90 days).
+- **Meetings:** agendas, attendance, AI-drafted minutes from notes, action tracking, and minutes emailed with secure links
+  (valid 120 days).
 
-Proj4D is an installable web app (PWA). In Chrome on Android, open the site and choose **Install app** (menu ⋮ → *Install app* or *Add to home screen*); on iPhone, Safari → Share → *Add to Home Screen*; on a computer, the install icon in Chrome/Edge's address bar. It then opens full screen from its own icon.
+### Quality and safety (Business)
+- **Inspections** with checklists and **hold points**. A consultant releases or rejects hold points in the portal, and an inspection
+  becomes read-only once signed off.
+- **Snag lists**, **non-conformance reports (NCRs)** and **test records**.
+- **Risk register** with ratings, owners, actions, review dates and AI-suggested risks.
+- **Safety incidents** (near miss up to lost time), with days since the last lost-time injury.
 
-- `client/public/manifest.webmanifest`: name, colours, start page, icons (`client/public/icons/`, including maskable icons for Android).
-- `client/public/sw.js`: service worker. It caches only the app's code, icons and an offline page, never API data, photos or PDFs, so everything shown is live; with no connection it shows `offline.html`.
-- The server sends `sw.js`, `index.html` and the manifest with `Cache-Control: no-cache` so installed apps pick up new releases immediately; hashed files in `/assets` are cached for a year.
+### Client portal (Pro)
+- Invite clients, consultants and certifiers to a project. They have their own login, separate from company users. Professional
+  includes 5 per project and Business is unlimited. Portal users don't count as team members.
+- You choose what each project shares: progress against the programme, daily reports, site issues, attendance, materials, quality,
+  risks and safety, and variations. Published progress reports are always shared.
+- **What portal users can do:**
+  - Everyone can comment on reports and issue site instructions.
+  - *Consultants* and *certifiers* also answer RFIs.
+  - *Consultants* release hold points.
+  - *Certifiers* certify payment applications and approve variations.
 
-## Push notifications
+### Sign-off and collaboration (all plans)
+- **Electronic signatures:** each person saves a signature once (drawn or uploaded) and signs reports, certificates, variations,
+  inspections, NCRs, minutes and instructions. Each signature records the signer, their capacity, the time, IP address and device.
+  It is voided if the document is reopened or changed.
+- **Comments on reports:** threads on daily and progress reports between the team and portal users, with email notifications. The
+  team marks client comments *Accepted* or *Noted*. Deleting a comment erases its text.
+- **PDFs** carry the company's logo and colours. On Free and Starter they also show "Made with Proj4D"; Pro removes it.
 
-Each person turns notifications on per device (user menu → **Notifications**, or the prompt on the projects page) and chooses what to receive:
+### Push notifications
+Each person turns notifications on per device (user menu → **Notifications**) and chooses which types to receive: attendance
+and daily report reminders, register and report submitted, high-severity issues, low stock, behind schedule, cost alerts,
+risk reminders, quality (hold points and snags), and RFIs and meetings. Reminders use each person's time zone and working days.
 
-| Notification | When | Default |
-|---|---|---|
-| Attendance register reminder | At the person's reminder time (08:00) if today's register hasn't been taken (projects with a workforce) | everyone |
-| Daily report reminder | At the reminder time (17:00) if today's report hasn't been filed | everyone |
-| Attendance register submitted | When a day's register is first saved | admins |
-| Daily report submitted | When a new report is filed | admins |
-| High-severity site issue | When a report records a new High issue | everyone |
-| Low stock | When a material drops to its reorder level or below zero (once a day per material) | everyone |
-| Behind schedule | When a project is at least N points behind plan (default 10; once a week per project) | admins |
+- Push uses standard Web Push. The VAPID keys are generated on first start and kept in `DATA_DIR/vapid.json` (or set
+  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`). Keep the data disk so existing subscriptions stay valid.
+- On iPhone and iPad, push works from iOS 16.4 once Proj4D has been added to the home screen.
 
-Reminders use each person's time zone and working days (default Mon–Sat), and are sent up to 4 hours late if the server was briefly down. Nobody is notified about their own action. Tapping a notification opens the related page.
+### Accounts and companies
+- **Companies sign up themselves** at `/signup`, and the person who signs up becomes the company admin. Each company sees only its own data.
+- **Team:** admins invite people by email, change roles and remove users. *Admins* also manage billing and can delete projects;
+  *members* do everything else. One person can belong to several companies with one login and switch between them.
+- **Email confirmation:** new users confirm their email address before using the app. If email isn't set up, they're confirmed
+  automatically.
+- **Forgot password:** a one-time link that expires after 60 minutes and logs out the user's other sessions.
+- **Security:** passwords are hashed with scrypt, sessions are HTTP-only cookies valid for 30 days, and repeated login attempts are
+  rate-limited.
+- **Platform admin** (the account whose email is `PLATFORM_ADMIN_EMAIL`):
+  - lists every company with its usage;
+  - suspends or reactivates companies;
+  - sets plan prices and gives complimentary plans;
+  - handles demo requests and remote PM team requests.
 
-- Uses standard Web Push (`web-push`). The VAPID keys are generated on first start and kept in `DATA_DIR/vapid.json` (or set `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`). Keep the data disk so existing subscriptions stay valid.
-- iPhone/iPad: works from iOS 16.4 once Proj4D is added to the home screen.
-- `PROJ4D_REMINDERS=off` disables the reminder clock (e.g. for a second server instance). The older `SITEPULSE_*` setting names are still accepted.
+### Public site
+- `/` shows the homepage to visitors and sends logged-in users straight to their projects. The homepage is also at `/home`, and
+  `/pricing` shows plans and current prices. Both are server-rendered HTML (`server/landing.js`), with screenshots in
+  `client/public/home/`.
+- **Book a demo** form: requests appear on the Platform admin page, and the owner is alerted by push and email. Spam protection
+  is a honeypot field, 5 requests per hour per address and a same-site check.
+- **Legal pages:** `/terms` and `/privacy`, filled in from the `LEGAL_*` settings. New companies accept them at sign-up. The text is a
+  starting template, not legal advice: have it reviewed for the countries you sell in.
+- `robots.txt` and `sitemap.xml` are served.
+- **Installable app (PWA):** add to the home screen on a phone or install from Chrome or Edge. The service worker (`client/public/sw.js`)
+  caches only the app's code and an offline page, never API data, photos or PDFs.
 
-## Accounts
+## Plans and billing
 
-- **Companies sign up themselves** at `/signup` and become that company's admin. Each company sees only its own projects, tasks, reports, photos and PDFs.
-- **Team**: company admins add people (with a temporary password they must change on first login), change roles, reset passwords and remove users. *Admins* manage the team and can delete projects; *members* do everything else.
-- **Platform admin**: the user whose email matches `PLATFORM_ADMIN_EMAIL` gets a *Platform admin* page listing every company with usage, and can suspend or reactivate a company (suspended users are logged out and can't log in; data is kept).
-- Projects created before accounts existed are assigned to the platform admin's company when that email signs up (or at server start if it already has).
-- Passwords are hashed with scrypt; sessions are HTTP-only cookies valid for 30 days; repeated login attempts are rate-limited.
-- **Forgot password**: users request a link at `/forgot-password`; it is emailed, works once, expires after 60 minutes, and resetting logs out all their other sessions. Email is sent over SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`); without it, links are written to the server log. Company admins can also reset passwords from the Team page, and the platform admin can create a reset link for any company's admin.
-- **Terms of Service** (`/terms`) and **Privacy Policy** (`/privacy`) pages; new companies must accept them at sign-up. Business name, contact email, governing law and effective date come from `LEGAL_BUSINESS_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_GOVERNING_LAW`, `LEGAL_EFFECTIVE_DATE`. The text is a starting template, not legal advice.
+| | Free | Starter | Professional | Business |
+|---|---|---|---|---|
+| Team members | 3 | 10 | 30 | Unlimited |
+| Projects | 2 | 10 | Unlimited | Unlimited |
+| AI summaries, programme generator, PDF programmes | – | ✓ (5 a day) | ✓ (20 a day) | ✓ (50 a day) |
+| AI from site notes, insights, progress reports | – | – | ✓ | ✓ |
+| Costs, variations, payments; RFIs, instructions, documents, meetings | – | – | ✓ | ✓ |
+| Client portal (users per project) | – | – | 5 | Unlimited |
+| No Proj4D branding on PDFs | – | – | ✓ | ✓ |
+| Quality, risks and safety | – | – | – | ✓ |
 
-## Running it
+- Plans are defined in `server/plans.js`. Prices are stored in the database and edited by the platform admin; the defaults are
+  ₦25,000 / $19, ₦60,000 / $45 and ₦150,000 / $110 a month. Yearly billing costs 10 × the monthly price.
+- **Trial:** every new company gets 7 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
+- **Payments** go through **Paystack**, by card, bank transfer or USSD, in NGN or USD. Subscriptions renew automatically. A cancelled plan
+  runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
+- **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are
+  kept until the company upgrades again.
+- **Remote PM team** (Business add-on): our project managers work on one project for a monthly fee per project. The company requests it
+  from the project page, and it is managed on the Platform admin page.
 
-Requires Node.js 22.13 or later.
+## Running it locally
+
+Requires **Node.js 22.13 or later** (Proj4D uses the built-in `node:sqlite`).
 
 ```bash
 npm install
-cp .env.example .env        # optional: add ANTHROPIC_API_KEY to turn on AI features
-npm run seed                # optional: demo company + project (log in as demo@example.com / demo-password)
-npm run dev                 # web on http://localhost:5173, API on :3001
+cp .env.example .env        # optional: see Configuration
+npm run seed                # optional: a demo company and project (log in as demo@example.com / demo-password)
+npm run dev                 # web on http://localhost:5173, API on http://localhost:3001
 ```
 
-Production:
+Production build:
 
 ```bash
-npm run build
-npm start                   # serves app + API on http://localhost:3001
+npm run build               # builds the React app into dist/
+npm start                   # serves the app, homepage and API on http://localhost:3001
 ```
 
-Data (SQLite database and uploaded photos) is stored in `./data` (change with `DATA_DIR`).
-A sample programme is in `samples/sample-programme.csv`.
+Things to know:
+- **Without email (SMTP):** emails are printed to the server log, which includes password reset links, invitations and
+  minutes. New sign-ups are confirmed automatically.
+- **Without an Anthropic API key:** AI features are hidden and daily reports get a template summary.
+- **Without a Paystack key:** the Plan & billing page shows the plans but asks people to contact you to subscribe.
+- A sample programme to upload is in `samples/sample-programme.csv`.
+- The homepage images in `client/public/home/` are served from `dist/`, so run `npm run build` after changing them.
+
+## Configuration
+
+Settings are environment variables. Locally they go in `.env` (see `.env.example`); on Render they go in the service's
+**Environment** tab. Never commit keys or passwords.
+
+| Setting | What it does |
+|---|---|
+| `PLATFORM_ADMIN_EMAIL` | Your email as the platform owner. This account gets the Platform admin page and new-signup alerts. |
+| `DATA_DIR` | Where the SQLite database and uploads are stored. Default `./data`; `/var/data` on Render. |
+| `PORT` | Port to listen on. Default `3001`. |
+| `APP_URL` | Public address of the app, used in email links. On Render it's detected automatically; set it for a custom domain. |
+| **AI** | |
+| `ANTHROPIC_API_KEY` | Turns on the AI features. |
+| `CLAUDE_MODEL` | Claude model to use. Default `claude-opus-5-5`. |
+| `PROJ4D_AI` | `off` turns AI off even when a key is set. |
+| `PROGRAMME_DAILY_LIMIT` | Overrides each plan's daily allowance for AI programme generation. |
+| **Email** | |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Any SMTP provider (e.g. Resend, Brevo, Mailgun). Port 587 is usual. |
+| `MAIL_FROM` | Sender, e.g. `Proj4D <no-reply@yourdomain.com>`. Use a domain you have verified with your email provider. |
+| `SIGNUP_ALERT_EMAILS` | Extra addresses (comma-separated) for new-signup alerts. `SIGNUP_ALERTS=off` turns the alerts off. |
+| `ALERT_TIMEZONE` | Time zone used for times in signup alerts. Default `Africa/Lagos`. |
+| **Payments** | |
+| `PAYSTACK_SECRET_KEY` | Paystack secret key (`sk_live_…`, or `sk_test_…` for testing). Turns on subscriptions. |
+| **Public site and legal** | |
+| `HOMEPAGE_URL` | Canonical address for search engines, link previews and the sitemap. |
+| `APP_ORIGIN` | Only if the app is on a different domain from the homepage (e.g. `https://app.proj4d.com`). |
+| `CANONICAL_REDIRECT` | `off` stops redirecting the `…onrender.com` address to your custom domain. |
+| `CONTACT_WHATSAPP` | Shows a "Chat on WhatsApp" button, e.g. `+234 803 000 0000`. |
+| `CONTACT_EMAIL` | Shown under the demo form. Defaults to `LEGAL_CONTACT_EMAIL`. |
+| `LEGAL_BUSINESS_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_GOVERNING_LAW`, `LEGAL_EFFECTIVE_DATE` | Shown on the Terms and Privacy pages. |
+| **Push and reminders** | |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push keys. Generated automatically if not set. |
+| `PROJ4D_REMINDERS` | `off` turns off the reminder clock, e.g. on a second server. |
+| `PROJ4D_RETENTION` | `off` turns off the daily removal of projects deleted more than 90 days ago (and of unused files). |
+
+The older `SITEPULSE_*` names (`SITEPULSE_AI`, `SITEPULSE_REMINDERS`) are still accepted.
 
 ## Deploying to Render
 
-The repo includes `render.yaml` (a Render Blueprint): a Node web service on the Starter plan with a 1 GB persistent disk at `/var/data` for the database and photos.
+The repo includes `render.yaml`, a Render Blueprint. It sets up a Node web service on the Starter plan with a 1 GB persistent disk at
+`/var/data` for the database and uploads. A paid plan is needed for the disk.
 
-1. Merge this code into the branch Render will deploy (the repository's default branch).
-2. In the Render dashboard: **New + → Blueprint**, connect GitHub and pick this repository.
-3. When asked, enter:
-   - `PLATFORM_ADMIN_EMAIL`: your email. Then sign up at your site with that email to get the platform admin page.
-   - `ANTHROPIC_API_KEY`: optional, turns on the AI features.
-4. Click **Apply**. The first build takes a few minutes; the app is then at `https://sitepulse-xxxx.onrender.com`.
+1. In the Render dashboard choose **New + → Blueprint**, connect GitHub and pick this repository. Render deploys the default
+   branch (`master`).
+2. Fill in the settings it asks for. Only `PLATFORM_ADMIN_EMAIL` is needed to start; the rest can be added later.
+3. Click **Apply**. The first build takes a few minutes, and the app is then at `https://<service>.onrender.com`.
+4. Sign up on the site with your `PLATFORM_ADMIN_EMAIL` to get the Platform admin page.
 
-Every push to that branch redeploys automatically; data on the disk is kept. Environment variables can be changed later under the service's **Environment** tab.
+Every push to `master` redeploys, and the disk keeps its data. Health check: `/healthz`.
 
-## Structure
+### After the first deploy
+- **Email:** set the `SMTP_*` settings and `MAIL_FROM`, then send yourself a password reset to check it works.
+- **AI:** set `ANTHROPIC_API_KEY`.
+- **Payments:**
+  1. Set `PAYSTACK_SECRET_KEY`.
+  2. In the Paystack dashboard (Settings → API Keys & Webhooks), set the webhook URL to
+     `https://<your-domain>/api/billing/paystack/webhook`. Renewals, failed payments and cancellations arrive there.
+  3. Check the prices on the Platform admin page. Paystack plans are created automatically the first time someone subscribes
+     at each price.
+- **Custom domain:** add it under the service's **Settings → Custom Domains**, then set `APP_URL` (and `HOMEPAGE_URL`) to it.
+  Requests to the `…onrender.com` address are then redirected there.
+- **Legal pages:** set the four `LEGAL_*` settings, and have the Terms and Privacy text reviewed.
+
+## Data, uploads and backups
+
+- Everything lives in `DATA_DIR`:
+  - `sitepulse.db`: the SQLite database, which is created and migrated automatically on start;
+  - `uploads/`: photos, receipts, documents, signatures and logos;
+  - `vapid.json`: the push keys.
+- **Upload limits:**
+  - Photos must be JPEG or PNG (up to 15 MB each) so they can go into PDFs.
+  - Logos can be up to 2 MB.
+  - Programmes can be up to 25 MB. `.mpp` and `.xls` files must first be exported to `.xlsx`, `.csv` or MS Project XML.
+  - Documents can be up to 40 MB.
+- **Backups:** Render takes daily snapshots of the disk, and you can restore them from the service's **Disks** tab. For your own copy,
+  open the service's **Shell** and copy `DATA_DIR` somewhere safe. With the server stopped, a copy of `sitepulse.db` (plus its `-wal`
+  file if present) is a complete database backup.
+- **Deleted projects** are hidden straight away: from the team, the client portal, emailed links and reminders. They also stop
+  counting toward the plan's project limit. Admins can restore them from **Recently deleted** on the Projects page for
+  90 days (a project can't be deleted while our remote PM team is working on it). After 90 days a daily job (`server/retention.js`)
+  removes the project for good: every record, the signatures on its documents and every uploaded file it referred to.
+  The same job also removes uploaded files that nothing refers to any more, once they are a week old. `PROJ4D_RETENTION=off`
+  turns the job off.
+- A closed company's data is deleted within 30 days, as the Privacy Policy says.
+
+## Code structure
 
 ```
 server/
-  index.js      REST API (projects, activities, reports, PDF, AI endpoints)
-  db.js         SQLite schema + progress calculations
-  programme.js  programme file parsing (xlsx / csv / MS Project XML / AI fallback)
-  ai.js         Claude API calls with structured outputs, plus non-AI fallbacks
-  pdf.js        daily report PDF (pdfkit)
-  seed.js       demo data
-client/src/
-  pages/        Home, ProjectDashboard, ReportForm, ReportView
-  components/   chart, modals, shared UI
+  index.js          Express app: projects, activities, daily reports, uploads and route wiring
+  db.js             SQLite schema, migrations and progress calculations
+  auth.js           users, companies, sessions, invitations, password reset, email confirmation
+  plans.js          plans, limits and feature checks
+  billing.js        Paystack subscriptions, webhook, prices, complimentary plans
+  portal.js         client portal (its own login), sharing settings, portal views and actions
+  programme.js      programme parsing (xlsx / csv / MS Project XML / AI)
+  programmeGen.js   AI programme generator (+ programmePdf.js)
+  progressReports.js  weekly / monthly / status / milestone reports and forecasting (+ progressReportPdf.js)
+  attendance.js, materials.js           registers (+ attendancePdf.js, materialsPdf.js)
+  costs.js, variations.js               budget, costs, valuations, applications, certificates, variations (+ valuationPdf.js, variationPdf.js)
+  comms.js, meetings.js, instructions.js  RFIs, documents, transmittals, meetings, site instructions (+ commsPdf.js, meetingPdf.js, instructionsPdf.js)
+  quality.js, risks.js                  inspections, snags, NCRs, tests; risks and incidents (+ qualityPdf.js, riskPdf.js)
+  retention.js      deleted projects: 90-day restore, then permanent removal of records and files
+  comments.js, signatures.js            report comments and electronic signatures
+  notifications.js  Web Push and reminders
+  mail.js           email (SMTP) and email templates
+  ai.js             Claude API calls, with non-AI fallbacks
+  pdf.js            daily report PDF and shared PDF helpers
+  landing.js        homepage and pricing page (server-rendered HTML)
+  demo.js, signupAlerts.js, pmService.js  demo requests, signup alerts, remote PM team
+  seed.js           demo data (npm run seed)
+client/
+  src/pages/        app screens (dashboard, reports, costs, comms, quality, risks, portal, billing, settings…)
+  src/components/   shared UI, charts, comments, signatures
+  public/           manifest, service worker, icons, homepage images
+render.yaml         Render Blueprint
 ```
-
-## Notes
-
-- One report per project per day. Opening an existing date lets you edit it, and editing or deleting a report recalculates progress.
-- Photos must be JPEG or PNG so they can be embedded in the PDF.
-- `.mpp` and `.xls` files must be exported to `.xlsx`, `.csv` or MS Project XML first.

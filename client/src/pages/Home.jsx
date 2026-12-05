@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
 import ProjectFormModal from '../components/ProjectFormModal.jsx';
@@ -13,9 +13,16 @@ export default function Home() {
   const [q, setQ] = useState('');
   const navigate = useNavigate();
   const { me } = useAuth();
+  const isAdmin = me.user.role === 'admin';
+  const location = useLocation();
+  const [notice, setNotice] = useState(() => {
+    const d = location.state?.deleted;
+    return d ? `“${d.name}” was moved to Recently deleted. An admin can restore it until ${fmtDate(d.purge_on)}; after that it is removed for good.` : null;
+  });
 
+  const load = () => api.get('/api/projects').then(setProjects).catch((e) => setError(e.message));
   useEffect(() => {
-    api.get('/api/projects').then(setProjects).catch((e) => setError(e.message));
+    load();
   }, []);
 
   const shown = useMemo(() => {
@@ -33,6 +40,7 @@ export default function Home() {
         <button className="btn primary" onClick={() => setCreating(true)}>+ New project</button>
       </div>
 
+      {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       <ErrorNote error={error} />
       {projects && projects.length > 0 && <NotificationPrompt />}
       {!projects && !error && <Spinner label="Loading projects…" />}
@@ -70,7 +78,74 @@ export default function Home() {
         ))}
       </div>
 
+      {isAdmin && (
+        <RecentlyDeleted
+          onRestored={(p) => {
+            setNotice(`“${p.name}” has been restored.`);
+            load();
+          }}
+        />
+      )}
+
       {creating && <ProjectFormModal onClose={() => setCreating(false)} onSaved={(p) => navigate(`/projects/${p.id}`)} />}
     </>
+  );
+}
+
+/** Projects deleted in the last 90 days, which an admin can restore. */
+function RecentlyDeleted({ onRestored }) {
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const load = () => api.get('/api/deleted-projects').then(setData).catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!data?.projects.length) return error ? <ErrorNote error={error} /> : null;
+  const restore = async (p) => {
+    setBusy(p.id);
+    setError(null);
+    try {
+      const restored = await api.post(`/api/deleted-projects/${p.id}/restore`);
+      await load();
+      onRestored(restored);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="card deleted-projects">
+      <button className="link-btn deleted-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? '▾' : '▸'} Recently deleted ({data.projects.length})
+      </button>
+      {open && (
+        <>
+          <p className="muted small">
+            Deleted projects can be restored for {data.retention_days} days. After that, the project and everything in it (reports, photos, documents,
+            costs, signatures and other files) is removed for good.
+          </p>
+          <ErrorNote error={error} onClose={() => setError(null)} />
+          <ul className="deleted-list">
+            {data.projects.map((p) => (
+              <li key={p.id}>
+                <div>
+                  <b>{p.name}</b>
+                  {p.code && <span className="muted small"> · {p.code}</span>}
+                  <div className="muted small">
+                    Deleted {fmtDate(p.deleted_at.slice(0, 10))}{p.deleted_by ? ` by ${p.deleted_by}` : ''} · removed for good on {fmtDate(p.purge_on)}
+                  </div>
+                </div>
+                <button className="btn ghost sm" disabled={busy === p.id} onClick={() => restore(p)}>
+                  {busy === p.id ? 'Restoring…' : 'Restore'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

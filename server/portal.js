@@ -340,7 +340,7 @@ function clientProject(req, projectId) {
     .prepare(
       `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, pc.role AS pc_role, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
        FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
-       WHERE pc.client_user_id = ? AND p.id = ?`
+       WHERE pc.client_user_id = ? AND p.id = ? AND p.deleted_at IS NULL`
     )
     .get(req.portalClient.id, projectId);
   if (!row) throw new HttpError(404, 'Project not found');
@@ -380,7 +380,7 @@ async function sendInvite(req, client, project, company) {
 // Tell a project's clients when a progress report is published.
 appEvents.on('progress-report:published', ({ reportId, projectId }) => {
   const project = db.prepare('SELECT p.*, c.name AS company_name, c.status AS company_status FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(projectId);
-  if (!project || project.company_status !== 'active' || !seatsFor(project.company_id)) return;
+  if (!project || project.deleted_at || project.company_status !== 'active' || !seatsFor(project.company_id)) return;
   const r = reportView(loadById(reportId));
   const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const period = r.period_from ? `${fmt(r.period_from)} – ${fmt(r.period_to)}` : `As of ${fmt(r.period_to)}`;
@@ -469,7 +469,7 @@ portalRouter.get('/me', requireClient, (req, res) => {
     .prepare(
       `SELECT p.*, pc.id AS pc_id, pc.created_at AS pc_created, pc.role AS pc_role, c.name AS company_name, c.status AS company_status, c.logo_filename, c.primary_color
        FROM project_clients pc JOIN projects p ON p.id = pc.project_id JOIN companies c ON c.id = p.company_id
-       WHERE pc.client_user_id = ? ORDER BY lower(c.name), lower(p.name)`
+       WHERE pc.client_user_id = ? AND p.deleted_at IS NULL ORDER BY lower(c.name), lower(p.name)`
     )
     .all(req.portalClient.id);
   res.json({

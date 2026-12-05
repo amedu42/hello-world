@@ -1227,3 +1227,9 @@ label.sig-here input { margin-top: 3px; }
 .portal-report .pr-links .pr-open { margin-top: 0; }
 .comments-btn { white-space: nowrap; }
 @media (max-width: 640px) { .comment-replies { margin-left: 4px; padding-left: 8px; } }
+/* Projects page: recently deleted */
+.deleted-projects { margin-top: 20px; }
+.deleted-toggle { font-weight: 700; font-size: 15px; }
+.deleted-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.deleted-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.deleted-list li > div { min-width: 0; overflow-wrap: anywhere; }

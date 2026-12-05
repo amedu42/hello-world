@@ -181,7 +181,7 @@ export function allowedUserIds(companyId) {
 export function usage(companyId) {
   return {
     members: db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND status = 'active'").get(companyId).n,
-    projects: db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ?').get(companyId).n,
+    projects: db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(companyId).n,
   };
 }
 

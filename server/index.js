@@ -21,11 +21,12 @@ import { requireSaved, signDoc, signatureRoutes, signaturesFor, signaturesPublic
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
 import { renderLanding, renderPricing } from './landing.js';
-import { generatorFiles, programmeGenRouter } from './programmeGen.js';
+import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
-import { progressReportFiles, progressReportsRouter } from './progressReports.js';
+import { progressReportsRouter } from './progressReports.js';
 import { portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
-import { pmAdminRouter, pmRouter } from './pmService.js';
+import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
+import { RETENTION_DAYS, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, PLANS, TRIAL_DAYS, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
@@ -169,7 +170,7 @@ app.get('/api/projects', (req, res) => {
         (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report,
         c.name AS owner_company
        FROM projects p JOIN companies c ON c.id = p.company_id
-       WHERE p.company_id = ? OR p.id IN (SELECT value FROM json_each(?))
+       WHERE (p.company_id = ? OR p.id IN (SELECT value FROM json_each(?))) AND p.deleted_at IS NULL
        ORDER BY (p.company_id = ?) ASC, p.created_at DESC, p.id DESC`
     )
     .all(req.company.id, JSON.stringify(req.managedProjectIds || []), req.company.id);
@@ -183,7 +184,7 @@ app.post('/api/projects', (req, res) => {
   const b = req.body || {};
   if (!b.name?.trim()) throw new HttpError(400, 'Project name is required');
   const plan = planOf(req.company.id);
-  const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ?').get(req.company.id).n;
+  const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
   if (plan.projects != null && count >= plan.projects) {
     throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan to add more, or delete a finished project.`);
   }
@@ -234,14 +235,32 @@ app.delete('/api/projects/:id', (req, res) => {
   const owned = getProject(req, req.params.id);
   requireCompanyAdmin(req);
   if (owned.company_id !== req.company.id) throw new HttpError(403, "Only the company that owns this project can delete it.");
-  const files = db
-    .prepare('SELECT ph.filename FROM photos ph JOIN reports r ON r.id = ph.report_id WHERE r.project_id = ?')
-    .all(req.params.id)
-    .map((f) => f.filename);
-  files.push(...generatorFiles(req.params.id), ...progressReportFiles(req.params.id));
-  db.prepare('DELETE FROM projects WHERE id = ?').run(req.params.id);
-  for (const f of files) fs.rm(path.join(UPLOAD_DIR, f), { force: true }, () => {});
-  res.json({ ok: true });
+  if (currentService(owned.id)) throw new HttpError(409, 'Our remote PM team is working on this project. Stop the service on the project’s PM team page before deleting it.');
+  // Hidden at once and restorable for RETENTION_DAYS; then retention.js removes everything about it for good.
+  db.prepare("UPDATE projects SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ?").run(req.user.name, owned.id);
+  res.json({ ok: true, purge_on: purgeDate(db.prepare('SELECT deleted_at FROM projects WHERE id = ?').get(owned.id).deleted_at), retention_days: RETENTION_DAYS });
+});
+
+// Recently deleted projects (admins): restorable until they are removed for good.
+app.get('/api/deleted-projects', (req, res) => {
+  requireCompanyAdmin(req);
+  const rows = db
+    .prepare('SELECT id, name, code, client, deleted_at, deleted_by FROM projects WHERE company_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC')
+    .all(req.company.id);
+  res.json({ retention_days: RETENTION_DAYS, projects: rows.map((p) => ({ ...p, purge_on: purgeDate(p.deleted_at) })) });
+});
+
+app.post('/api/deleted-projects/:id/restore', (req, res) => {
+  requireCompanyAdmin(req);
+  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND company_id = ? AND deleted_at IS NOT NULL').get(req.params.id, req.company.id);
+  if (!p) throw new HttpError(404, 'That project is no longer in Recently deleted.');
+  const plan = planOf(req.company.id);
+  const count = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id = ? AND deleted_at IS NULL').get(req.company.id).n;
+  if (plan.projects != null && count >= plan.projects) {
+    throw new HttpError(402, `Your ${plan.name} plan allows up to ${plan.projects} projects. Upgrade your plan, or delete another project, to restore this one.`);
+  }
+  db.prepare('UPDATE projects SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(p.id);
+  res.json(getProject(req, p.id));
 });
 
 // ------------------------------------------------------------------ Programme & activities

@@ -468,7 +468,7 @@ risksRouter.post('/risk-suggestions/:sid/dismiss', (req, res) => {
 // admins get a summary of new and worsening risks from the past week.
 export function runRiskReminders(now = new Date()) {
   const t = now.toISOString().slice(0, 10);
-  const projects = db.prepare("SELECT DISTINCT p.* FROM projects p JOIN risks r ON r.project_id = p.id WHERE r.status != 'closed' AND p.company_id IS NOT NULL").all();
+  const projects = db.prepare("SELECT DISTINCT p.* FROM projects p JOIN risks r ON r.project_id = p.id WHERE r.status != 'closed' AND p.company_id IS NOT NULL AND p.deleted_at IS NULL").all();
   for (const p of projects) {
     if (!planOf(p.company_id).features.risks) continue;
     for (const r of db.prepare("SELECT * FROM risks WHERE project_id = ? AND status = 'open' AND review_date IS NOT NULL AND review_date <= ?").all(p.id, t)) {

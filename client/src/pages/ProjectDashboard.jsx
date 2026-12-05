@@ -30,9 +30,13 @@ export default function ProjectDashboard() {
   const todaysReport = p.reports.find((r) => r.report_date === todayISO());
 
   const deleteProject = async () => {
-    if (!confirm(`Delete "${p.name}" with all its activities, reports and photos? This cannot be undone.`)) return;
-    await api.del(`/api/projects/${p.id}`);
-    navigate('/');
+    if (!confirm(`Delete "${p.name}"?\n\nIt disappears for your team and its client portal users straight away. An admin can restore it from Recently deleted on the Projects page for 90 days. After that, the project and everything in it are removed for good.`)) return;
+    try {
+      const r = await api.del(`/api/projects/${p.id}`);
+      navigate('/', { state: { deleted: { name: p.name, purge_on: r.purge_on } } });
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
   return (

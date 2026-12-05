@@ -35,7 +35,7 @@ export const PM_SCOPE = [
 const prices = () => priceList().pm_service || { NGN: { monthly: 450000 }, USD: { monthly: 750 } };
 
 /** The current (latest not-finished) service for a project, if any. */
-function currentService(projectId) {
+export function currentService(projectId) {
   return db.prepare(`SELECT * FROM pm_services WHERE project_id = ? AND status IN (${OPEN.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(projectId, ...OPEN) || null;
 }
 const lastService = (projectId) => db.prepare('SELECT * FROM pm_services WHERE project_id = ? ORDER BY id DESC LIMIT 1').get(projectId) || null;

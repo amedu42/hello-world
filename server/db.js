@@ -109,6 +109,13 @@ CREATE INDEX IF NOT EXISTS idx_rep_project ON reports(project_id, report_date);
 CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);
 `);
 
+// Deleted projects stay restorable for 90 days (see retention.js), then everything about them is removed.
+{
+  const cols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
+  if (!cols.includes('deleted_at')) db.exec('ALTER TABLE projects ADD COLUMN deleted_at TEXT');
+  if (!cols.includes('deleted_by')) db.exec('ALTER TABLE projects ADD COLUMN deleted_by TEXT');
+}
+
 export const JSON_FIELDS = ['weather', 'labour', 'equipment', 'materials', 'visitors', 'issues'];
 
 export function tx(fn) {

@@ -332,7 +332,7 @@ export function activeManagedProjectIds() {
  */
 export function projectScope(req, alias = 'p') {
   return {
-    sql: `(${alias}.company_id = ? OR ${alias}.id IN (SELECT value FROM json_each(?)))`,
+    sql: `(${alias}.company_id = ? OR ${alias}.id IN (SELECT value FROM json_each(?))) AND ${alias}.deleted_at IS NULL`,
     params: [req.company.id, JSON.stringify(req.managedProjectIds || [])],
   };
 }
@@ -907,7 +907,7 @@ authRouter.get('/admin/companies', requireUser, requirePlatformAdmin, (_req, res
     .prepare(
       `SELECT c.*,
         (SELECT COUNT(*) FROM company_members m WHERE m.company_id = c.id AND m.status = 'active') AS user_count,
-        (SELECT COUNT(*) FROM projects p WHERE p.company_id = c.id) AS project_count,
+        (SELECT COUNT(*) FROM projects p WHERE p.company_id = c.id AND p.deleted_at IS NULL) AS project_count,
         (SELECT COUNT(*) FROM reports r JOIN projects p ON p.id = r.project_id WHERE p.company_id = c.id) AS report_count,
         (SELECT MAX(u.last_login) FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.status = 'active') AS last_login,
         (SELECT u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'admin' AND m.status = 'active' ORDER BY m.id LIMIT 1) AS admin_email,

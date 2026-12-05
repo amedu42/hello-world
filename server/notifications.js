@@ -340,7 +340,7 @@ const REMINDER_WINDOW = 4 * 60; // still send up to 4 hours late (e.g. after a s
 function activeProjects(companyId, date) {
   return db
     .prepare(
-      `SELECT * FROM projects WHERE company_id = ?
+      `SELECT * FROM projects WHERE company_id = ? AND deleted_at IS NULL
          AND (start_date IS NULL OR start_date <= ?)
          AND (end_date IS NULL OR end_date >= date(?, '-14 days'))
        ORDER BY name`
