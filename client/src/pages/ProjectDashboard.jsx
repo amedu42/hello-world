@@ -66,7 +66,7 @@ export default function ProjectDashboard() {
               <button onClick={() => setModal('programme')}>Upload work programme</button>
               {p.company_id === me.company.id && (
                 <button onClick={() => navigate(`/projects/${p.id}/pm-service`)}>
-                  Remote PM team{me.company.billing?.plan !== 'business' && <span className="premium-tag">Business</span>}
+                  Remote PM team{!['professional', 'business'].includes(me.company.billing?.plan) && <span className="premium-tag">Professional</span>}
                 </button>
               )}
               <button onClick={() => navigate(`/projects/${p.id}/communication`)}>

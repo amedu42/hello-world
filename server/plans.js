@@ -40,7 +40,16 @@ export const CURRENCIES = ['NGN', 'USD'];
 export const INTERVALS = ['monthly', 'annually'];
 
 // Monthly prices in major units; annual = 10 × monthly (2 months free).
-const DEFAULT_MONTHLY = { starter: { NGN: 25000, USD: 19 }, professional: { NGN: 75000, USD: 45 }, business: { NGN: 195000, USD: 110 } };
+const DEFAULT_MONTHLY = { starter: { NGN: 25000, USD: 29 }, professional: { NGN: 75000, USD: 69 }, business: { NGN: 195000, USD: 179 } };
+// Earlier US dollar list prices: prices still at these move to the new list (see initPlans).
+const OLD_USD_MONTHLY = { starter: 19, professional: 45, business: 110 };
+
+/**
+ * Remote PM team add-on, per project per month: its price key in plan_prices for each plan that can add it. Professional
+ * pays more than Business. Each currency has its own price (like the plans), not an exchange-rate conversion.
+ */
+export const PM_PRICE_KEYS = { professional: 'pm_service_professional', business: 'pm_service' };
+export const PM_DEFAULT_PRICES = { pm_service: { NGN: 450000, USD: 750 }, pm_service_professional: { NGN: 550000, USD: 900 } };
 
 /**
  * Founding offer: the first FOUNDING_COMPANIES companies to pay for Professional or Business pay the founding price for
@@ -175,8 +184,20 @@ export function migrateBilling() {
   // The platform owner's own company always has every feature, free of charge.
   const owner = (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
   if (owner) db.prepare("UPDATE companies SET plan_override = 'business' WHERE plan_override IS NULL AND id IN (SELECT m.company_id FROM company_members m JOIN users u ON u.id = m.user_id WHERE u.email = ?)").run(owner);
-  // Remote PM team add-on (Business plan), per project per month.
-  db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES ('pm_service', 'NGN', 'monthly', 450000), ('pm_service', 'USD', 'monthly', 750)").run();
+  // Remote PM team add-on (Professional and Business), per project per month.
+  const insPm = db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?, ?, 'monthly', ?)");
+  for (const [key, byCur] of Object.entries(PM_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insPm.run(key, cur, amount);
+  // New US dollar list (once): prices still at the earlier defaults move up; prices the platform admin changed stay.
+  // Existing subscribers keep the Paystack plan, and so the price, they subscribed at.
+  db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime(\'now\')))');
+  if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'usd_list_2026_12'").get()) {
+    const up = db.prepare("UPDATE plan_prices SET amount = ?, paystack_plan_code = NULL WHERE plan = ? AND currency = 'USD' AND interval = ? AND amount = ?");
+    for (const [plan, old] of Object.entries(OLD_USD_MONTHLY)) {
+      up.run(DEFAULT_MONTHLY[plan].USD, plan, 'monthly', old);
+      up.run(DEFAULT_MONTHLY[plan].USD * 10, plan, 'annually', old * 10);
+    }
+    db.prepare("INSERT INTO migrations (name) VALUES ('usd_list_2026_12')").run();
+  }
   const ins = db.prepare('INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount, founding_amount) VALUES (?,?,?,?,?)');
   for (const [plan, byCur] of Object.entries(DEFAULT_MONTHLY)) {
     for (const [cur, monthly] of Object.entries(byCur)) {

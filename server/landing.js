@@ -1,7 +1,7 @@
 // Public homepage (marketing site). Plain server-rendered HTML so it loads fast and search engines
 // can read it. Links into the app use APP_ORIGIN when the homepage and app are on different domains
 // (e.g. proj4d.com and app.proj4d.com); otherwise they are relative.
-import { FOUNDING_MONTHS, PLANS, TRIAL_DAYS, TRIAL_PROGRAMMES, foundingLimit } from './plans.js';
+import { FOUNDING_MONTHS, PLANS, PM_PRICE_KEYS, TRIAL_DAYS, TRIAL_PROGRAMMES, foundingLimit } from './plans.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -82,7 +82,7 @@ const FEATURE_GROUPS = [
   ]],
   ['team', 'Your team and platform', 'Every plan', [
     ['Teams across companies', 'One login for consultants and subcontractors who work with several companies.'],
-    ['Remote PM team', 'On the Business plan, our project managers run a project with your site team.'],
+    ['Remote PM team', 'On Professional and Business, our project managers run a project with your site team.'],
     ['Reminders and alerts', 'Push notifications for reports, serious issues, low stock, budget overruns and slippage.'],
     ['Any device, private and secure', 'Install it on Android, iPhone or desktop. Each company’s data stays private.'],
   ]],
@@ -109,7 +109,7 @@ const FAQ = [
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
   ['Can our clients follow the project?', 'Yes. On Starter you can invite one client per project to the client portal. On Professional (up to 10 per project) and Business (unlimited) you can also invite certifiers and consultants. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
-  ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
+  ['Can Proj4D run a project for us?', 'Yes. On the Professional and Business plans you can add our remote project management team to any project for a monthly fee per project (lower on Business). Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
@@ -789,12 +789,12 @@ ${navHtml(app)}
 <section class="pm-band" id="pm-team">
   <div class="wrap pm-grid">
     <div>
-      <span class="eyebrow">${icon('pm')} Remote PM team · Business plan</span>
+      <span class="eyebrow">${icon('pm')} Remote PM team · Professional and Business</span>
       <h2>Short on project managers? We’ll run it with you</h2>
-      <p class="lead">Add our experienced remote project managers to any project on the Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
+      <p class="lead">Add our experienced remote project managers to any project on the Professional or Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="#demo">Talk to us</a>
-        <a class="btn btn-ghost" href="/pricing">See the Business plan</a>
+        <a class="btn btn-ghost" href="/pricing">See the plans</a>
       </div>
     </div>
     <ul class="pm-list">
@@ -940,7 +940,7 @@ const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur ==
 const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'Client portal (1 client per project)'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with certifiers and consultants (up to 10 per project)', 'Reports without Proj4D branding (your logo only)'],
+  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with certifiers and consultants (up to 10 per project)', 'Reports without Proj4D branding (your logo only)', 'Optional remote PM team (per project)'],
   business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
 };
 
@@ -960,7 +960,7 @@ const PRICING_FAQ = [
     'How many AI programmes can we generate?',
     `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional. Business is fair use, up to ${PLANS.business.programmes_per_month} a month. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
   ],
-  ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
+  ['What is the remote PM team?', 'An optional add-on for Professional and Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month, with a lower price on Business (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
 ];
 
@@ -971,8 +971,10 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
-  const pm = prices.pm_service || {};
-  const pmPrice = pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+  const pmPrice = (plan) => {
+    const pm = prices[PM_PRICE_KEYS[plan]] || {};
+    return pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+  };
   const priceAttrs = (key) =>
     ['NGN', 'USD']
       .flatMap((c) =>
@@ -1096,7 +1098,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['Support', [
       ['Email and WhatsApp support', () => yes],
       ['Priority support', (p) => (p.key === 'business' ? yes : no)],
-      ['Remote project management team (optional add-on)', (p) => (p.key === 'business' ? `${pmPrice} / project / month` : no)],
+      ['Remote project management team (optional add-on)', (p) => (PM_PRICE_KEYS[p.key] ? `${pmPrice(p.key)} / project / month` : no)],
     ]],
   ];
   const table = `<table class="compare">

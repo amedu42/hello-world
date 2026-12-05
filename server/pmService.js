@@ -1,4 +1,4 @@
-// Remote project management team (Business add-on, per project per month).
+// Remote project management team (Professional and Business add-on, per project per month; Professional pays more).
 // Flow: the customer requests it for a project -> the platform admin approves (or declines) after agreeing the
 // scope -> the customer pays monthly by Paystack -> while paid, the platform company's team can work on that
 // project (see projectScope in auth.js). Each service gets its own Paystack plan so renewals map to one project.
@@ -6,7 +6,7 @@ import express from 'express';
 import { db } from './db.js';
 import { companyProject, isPlatformAdmin } from './auth.js';
 import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail } from './mail.js';
-import { planOf, priceList } from './plans.js';
+import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, planOf, priceList } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -32,7 +32,18 @@ export const PM_SCOPE = [
   'A weekly progress call with your team',
 ];
 
-const prices = () => priceList().pm_service || { NGN: { monthly: 450000 }, USD: { monthly: 750 } };
+/** The add-on's monthly price for a price key: { NGN: { monthly }, USD: { monthly } }. */
+const pricesFor = (key) => {
+  const set = priceList()[key];
+  if (set) return set;
+  const d = PM_DEFAULT_PRICES[key];
+  return { NGN: { monthly: d.NGN }, USD: { monthly: d.USD } };
+};
+/** The price key for a company's plan, or null when its plan can't add the PM team. */
+const pmKey = (companyId) => PM_PRICE_KEYS[planOf(companyId).key] || null;
+/** The cheapest plan that can add the PM team (for upgrade messages and the price shown before upgrading). */
+const pmPlan = () => Object.values(PLANS).sort((a, b) => a.rank - b.rank).find((x) => PM_PRICE_KEYS[x.key]);
+const allPrices = () => Object.fromEntries(Object.entries(PM_PRICE_KEYS).map(([plan, key]) => [plan, pricesFor(key)]));
 
 /** The current (latest not-finished) service for a project, if any. */
 export function currentService(projectId) {
@@ -149,7 +160,6 @@ onPaystackEvent(async (event, data) => {
 
 export const pmRouter = express.Router();
 
-const isBusiness = (companyId) => planOf(companyId).key === 'business';
 const ownProject = (req) => {
   const p = companyProject(req, req.params.id);
   if (p.company_id !== req.company.id) throw new HttpError(403, 'Only the company that owns this project can manage its PM team service.');
@@ -160,10 +170,12 @@ function customerView(req, p) {
   const s = currentService(p.id) || lastService(p.id);
   return {
     project: { id: p.id, name: p.name },
-    eligible: isBusiness(p.company_id),
+    eligible: Boolean(pmKey(p.company_id)),
     is_admin: req.user.role === 'admin',
     payments_enabled: paystackEnabled(),
-    prices: prices(),
+    prices: pricesFor(pmKey(p.company_id) || PM_PRICE_KEYS[pmPlan().key]), // this company's price (or the entry plan's, before upgrading)
+    plan_prices: allPrices(), // { professional: {...}, business: {...} }
+    min_plan: pmPlan().name,
     scope: PM_SCOPE,
     service: serviceView(s),
   };
@@ -178,7 +190,7 @@ pmRouter.post(
   wrap(async (req, res) => {
     const p = ownProject(req);
     if (req.user.role !== 'admin') throw new HttpError(403, 'Ask a company admin to request the PM team.');
-    if (!isBusiness(p.company_id)) throw new HttpError(402, 'The remote PM team is available on the Business plan. Upgrade on the Plan & billing page.');
+    if (!pmKey(p.company_id)) throw new HttpError(402, `The remote PM team is available on the ${pmPlan().name} and Business plans. Upgrade on the Plan & billing page.`);
     const cur = currentService(p.id);
     if (cur && (cur.status !== 'cancelled' || running(cur))) throw new HttpError(409, 'There is already a PM team request or service for this project.');
     const notes = String(req.body?.notes || '').trim().slice(0, 3000);
@@ -208,19 +220,20 @@ pmRouter.post(
   wrap(async (req, res) => {
     const p = ownProject(req);
     if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can pay for the PM team.');
-    if (!isBusiness(p.company_id)) throw new HttpError(402, 'The remote PM team is available on the Business plan.');
+    if (!pmKey(p.company_id)) throw new HttpError(402, `The remote PM team is available on the ${pmPlan().name} and Business plans.`);
     if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to start the service.');
     const s = currentService(p.id);
     if (!s || s.status !== 'approved') throw new HttpError(400, 'The request needs to be approved before payment.');
     const currency = req.body?.currency === 'USD' ? 'USD' : 'NGN';
-    const amount = prices()[currency]?.monthly;
+    const amount = pricesFor(pmKey(p.company_id))[currency]?.monthly;
     if (!(amount > 0)) throw new HttpError(400, 'That currency is not available.');
-    // One Paystack plan per service (and currency), so every renewal maps to this project.
-    let code = s.currency === currency ? s.paystack_plan_code : null;
+    // One Paystack plan per service (currency and price), so every renewal maps to this project. A new one is made if the
+    // price changed since (a new price, or the company changed plan before paying).
+    let code = s.currency === currency && Number(s.amount) === amount ? s.paystack_plan_code : null;
     if (!code) {
       const plan = await paystack('POST', '/plan', { name: `Proj4D PM team – ${p.name} (#${s.id})`.slice(0, 100), interval: 'monthly', amount: toMinor(amount), currency, send_invoices: true, send_sms: false });
       code = plan.plan_code;
-      db.prepare('UPDATE pm_services SET paystack_plan_code = ?, currency = ? WHERE id = ?').run(code, currency, s.id);
+      db.prepare('UPDATE pm_services SET paystack_plan_code = ?, currency = ?, amount = ? WHERE id = ?').run(code, currency, amount, s.id);
     }
     const reference = `p4dpm_${s.id}_${Date.now()}`;
     const t = await paystack('POST', '/transaction/initialize', {
@@ -293,7 +306,7 @@ pmAdminRouter.get('/', (_req, res) => {
        ORDER BY CASE s.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 WHEN 'active' THEN 2 WHEN 'cancelled' THEN 3 ELSE 4 END, s.id DESC LIMIT 200`
     )
     .all();
-  res.json({ services: rows.map((r) => ({ ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email })), prices: prices() });
+  res.json({ services: rows.map((r) => ({ ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email })), prices: allPrices() });
 });
 
 pmAdminRouter.put(
@@ -309,7 +322,7 @@ pmAdminRouter.put(
       if (s.status !== 'requested') throw new HttpError(400, 'Only new requests can be approved or declined.');
       const approved = action === 'approve';
       db.prepare("UPDATE pm_services SET status = ?, admin_message = ?, decided_at = datetime('now') WHERE id = ?").run(approved ? 'approved' : 'declined', message || null, s.id);
-      const pr = prices();
+      const pr = pricesFor(pmKey(s.company_id) || 'pm_service');
       if (s.requested_by_email) {
         sendMail({
           to: s.requested_by_email,

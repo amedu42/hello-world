@@ -780,15 +780,17 @@ function PriceEditor() {
                 )))}
               </tr>
             ))}
-            <tr>
-              <td><b>Remote PM team</b><div className="muted small">per project</div></td>
-              {['NGN', 'USD'].map((c) => (
-                <td key={c} className="num" colSpan={2}>
-                  <input className="price-input" type="number" min="1" value={val('pm_service', c, 'monthly')} aria-label={`PM team ${c} monthly`}
-                    onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key('pm_service', c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
-                </td>
-              ))}
-            </tr>
+            {[['pm_service_professional', 'Professional'], ['pm_service', 'Business']].map(([k, label]) => (
+              <tr key={k}>
+                <td><b>Remote PM team</b><div className="muted small">per project · {label}</div></td>
+                {['NGN', 'USD'].map((c) => (
+                  <td key={c} className="num" colSpan={2}>
+                    <input className="price-input" type="number" min="1" value={val(k, c, 'monthly')} aria-label={`PM team ${label} ${c} monthly`}
+                      onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key(k, c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -831,7 +833,7 @@ function PmRequests() {
       <h2 className="no-margin">Remote PM team {fresh > 0 && <span className="status-tag behind">{fresh} new</span>}</h2>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {rows.length === 0 ? (
-        <p className="muted">No requests yet. Business customers request the PM team from a project's More menu.</p>
+        <p className="muted">No requests yet. Professional and Business customers request the PM team from a project's More menu.</p>
       ) : (
         <div className="table-scroll">
           <table className="table stack-mobile">

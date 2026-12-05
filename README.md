@@ -141,7 +141,7 @@ project shares in the portal, sent as one notification a minute after someone's 
 | Quality, risks and safety | – | – | – | ✓ |
 
 - Plans are defined in `server/plans.js`. Prices are stored in the database and edited by the platform admin; the defaults are
-  ₦25,000 / $19, ₦75,000 / $45 and ₦195,000 / $110 a month. Yearly billing costs 10 × the monthly price.
+  ₦25,000 / $29, ₦75,000 / $69 and ₦195,000 / $179 a month. Yearly billing costs 10 × the monthly price.
 - **Founding offer:** the first 100 companies (`FOUNDING_COMPANIES`) to pay for Professional or Business pay the founding price
   (₦60,000 / ₦150,000 a month; yearly, the list price less 3 months' saving: ₦705,000 / ₦1,815,000) for their first 3 months.
   The lock starts with the first founding payment and also covers switching between the two plans. Before the first renewal
@@ -161,7 +161,8 @@ project shares in the portal, sent as one notification a minute after someone's 
   runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
 - **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are
   kept until the company upgrades again.
-- **Remote PM team** (Business add-on): our project managers work on one project for a monthly fee per project. The company requests it
+- **Remote PM team** (Professional and Business add-on): our project managers work on one project for a monthly fee per project
+  (defaults ₦550,000 / $900 on Professional and ₦450,000 / $750 on Business, set by the platform admin). The company requests it
   from the project page, and it is managed on the Platform admin page.
 
 ## Running it locally

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db } from './db.js';
 import { isPlatformAdmin, requireCompany, requireUser } from './auth.js';
 import { appUrl, foundingEndingEmail, foundingMoveFailedEmail, sendMail } from './mail.js';
-import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, TRIAL_DAYS, billingSummary, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
+import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, TRIAL_DAYS, billingSummary, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
 
 const SECRET = () => process.env.PAYSTACK_SECRET_KEY || '';
 const BASE = (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/+$/, '');
@@ -364,7 +364,7 @@ billingRouter.put('/admin/prices', requirePlatformAdmin, (req, res) => {
       continue;
     }
     const amount = Math.round(Number(r.amount) * 100) / 100;
-    const ok = PAID.includes(r.plan) || (r.plan === 'pm_service' && r.interval === 'monthly');
+    const ok = PAID.includes(r.plan) || (Object.values(PM_PRICE_KEYS).includes(r.plan) && r.interval === 'monthly');
     if (!ok || !CURRENCIES.includes(r.currency) || !INTERVALS.includes(r.interval) || !(amount > 0)) throw new HttpError(400, 'Every price must be more than 0.');
     upd.run(amount, r.plan, r.currency, r.interval, amount); // a new Paystack plan is created at the next checkout; existing subscribers keep their price
   }
