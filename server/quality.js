@@ -12,6 +12,7 @@ import { planOf, planWith } from './plans.js';
 import { notifyQuality } from './notifications.js';
 import { appUrl, sendMail, holdPointEmail } from './mail.js';
 import { renderInspectionPdf, renderNcrPdf, renderSnagListPdf } from './qualityPdf.js';
+import { maybeSign, requireSaved, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS qa_templates (
@@ -160,7 +161,7 @@ export function loadInspection(id) {
   const act = i.activity_id ? db.prepare('SELECT id, name, section FROM activities WHERE id = ?').get(i.activity_id) : null;
   const counts = { pass: 0, fail: 0, na: 0, todo: 0 };
   for (const x of items) counts[x.result || 'todo']++;
-  return { ...i, code: icode(i), items, photos, activity: act ? { ...act } : null, counts, has_hold: items.some((x) => x.hold) };
+  return { ...i, code: icode(i), items, photos, activity: act ? { ...act } : null, counts, has_hold: items.some((x) => x.hold), signatures: signaturesPublic('inspection', i.id) };
 }
 export function loadSnag(id) {
   const s = db.prepare('SELECT * FROM snags WHERE id = ?').get(id);
@@ -408,11 +409,14 @@ qualityRouter.post(
     const failed = i.counts.fail > 0;
     const hold = !failed && i.items.some((x) => x.hold && x.result === 'pass');
     const status = failed ? 'failed' : hold ? 'awaiting_approval' : 'passed';
+    const signer = userSigner(req, null);
+    if (wantsSign(req)) requireSaved(signer);
     let snags = [];
     tx(() => {
       db.prepare("UPDATE inspections SET status = ?, inspected_by = ?, inspected_at = datetime('now') WHERE id = ?").run(status, req.user.name, i.id);
       if (failed) snags = snagsFromFailures(i, req.user.name, req.user.id);
     });
+    maybeSign(req, { type: 'inspection', id: i.id, slot: 'inspected', signer });
     let emailed = 0;
     if (hold) {
       const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
@@ -707,7 +711,7 @@ export function loadNcr(id, { admin = true } = {}) {
   const photos = db.prepare('SELECT id FROM qa_photos WHERE ncr_id = ? ORDER BY id').all(n.id).map((x) => ({ ...x }));
   const act = n.activity_id ? db.prepare('SELECT id, name FROM activities WHERE id = ?').get(n.activity_id) : null;
   const test = n.test_id ? db.prepare('SELECT id, number FROM qa_tests WHERE id = ?').get(n.test_id) : null;
-  const out = { ...n, code: ncode(n), photos, activity: act ? { ...act } : null, test: test ? { id: test.id, code: tcode(test) } : null };
+  const out = { ...n, code: ncode(n), photos, activity: act ? { ...act } : null, test: test ? { id: test.id, code: tcode(test) } : null, signatures: signaturesPublic('ncr', n.id) };
   if (!admin) {
     delete out.cost_to_fix;
     delete out.cost_id;
@@ -797,6 +801,7 @@ qualityRouter.put('/ncrs/:nid', (req, res) => {
   if (!admin && n.user_id !== req.user.id) throw new HttpError(403, 'Only whoever raised it or an admin can change this NCR.');
   const b = req.body || {};
   const f = n.raised_via === 'site' ? readNcr(b, n) : { ...n }; // NCRs from the consultant or a test keep their wording
+  if (n.status === 'awaiting_closeout') voidSignatures('ncr', n.id, 'NCR changed after it was signed', ['closed']);
   db.prepare('UPDATE ncrs SET title=?, found=?, requirement=?, location=?, category=?, severity=? WHERE id=?').run(f.title, f.found, f.requirement, f.location, f.category, f.severity, n.id);
   if (admin) {
     const disposition = b.disposition === undefined ? n.disposition : DISPOSITIONS[b.disposition] ? b.disposition : null;
@@ -856,12 +861,17 @@ export function closeNcr(n, { by, org, note, side }) {
 qualityRouter.post('/ncrs/:nid/close', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
   if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close NCRs.');
-  res.json(closeNcr(loadNcr(n.id), { by: req.user.name, note: req.body?.note, side: 'site' }));
+  const signer = userSigner(req, 'For the contractor');
+  if (wantsSign(req)) requireSaved(signer);
+  const out = closeNcr(loadNcr(n.id), { by: req.user.name, note: req.body?.note, side: 'site' });
+  if (maybeSign(req, { type: 'ncr', id: n.id, slot: 'closed', signer })) return res.json(loadNcr(n.id));
+  res.json(out);
 });
 qualityRouter.post('/ncrs/:nid/reopen', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
   if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen NCRs.');
   db.prepare("UPDATE ncrs SET status = 'open', closed_by = NULL, closed_org = NULL, closed_at = NULL WHERE id = ?").run(n.id);
+  voidSignatures('ncr', n.id, 'NCR reopened');
   res.json(loadNcr(n.id));
 });
 qualityRouter.delete('/ncrs/:nid', (req, res) => {

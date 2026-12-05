@@ -2,6 +2,7 @@
 // The standard PDF fonts have no naira sign, so amounts are written "NGN 1,234,567" (or "USD").
 import { drawBrandHeader, drawFooters, fmtDate, reportPalette } from './pdf.js';
 import { makeDoc, sectionTitle, signOff, summaryBoxes, table } from './attendancePdf.js';
+import { signatureBlock, signaturesFor } from './signatures.js';
 
 const amt = (n, cur) => (n == null ? '–' : `${n < 0 ? '-' : ''}${cur} ${Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const short = (n) => {
@@ -14,6 +15,7 @@ const qty = (n) => (n == null ? '' : (Math.round(n * 1000) / 1000).toLocaleStrin
 const code = (v) => `V-${String(v.number).padStart(3, '0')}`;
 
 export function renderVariationPdf({ project, v, currency = 'NGN', branding = {}, reasons = {}, initiators = {} }, stream) {
+  const sigs = signaturesFor('variation', v.id);
   const C = reportPalette(branding.color);
   const cur = currency;
   const approved = v.status === 'approved';
@@ -85,11 +87,15 @@ export function renderVariationPdf({ project, v, currency = 'NGN', branding = {}
     }[v.decision_method];
     doc.moveDown(0.5);
     doc.font('Helvetica-Oblique').fontSize(9).fillColor(C.muted).text(basis || '', L, doc.y, { width: W });
-    doc.moveDown(1);
-    signOff(doc, C, `${approved ? 'Approved' : 'Decided'} by: ${who}`, 'Signature and date');
+    signatureBlock(doc, C, [
+      { label: 'Submitted by (for the contractor)', sig: sigs.submitted },
+      { label: `${approved ? 'Approved' : 'Rejected'} by`, sig: sigs.decided, fallback: v.decision_method === 'recorded' ? `${who}: signed on the variation order` : `${who}: signature and date` },
+    ]);
   } else {
-    doc.moveDown(1);
-    signOff(doc, C, 'Submitted by (for the contractor)', 'Approved by (certifier), amount and date');
+    signatureBlock(doc, C, [
+      { label: 'Submitted by (for the contractor)', sig: sigs.submitted },
+      { label: 'Approved by (certifier)', fallback: 'Name, amount, signature and date' },
+    ]);
   }
   drawFooters(doc, C, [branding.name, project.name, `Variation ${code(v)}`], branding);
   doc.end();

@@ -7,6 +7,7 @@ import { Sparkle, useAuth } from '../App.jsx';
 import { prepareImage } from '../images.js';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { StatusTag } from './ProgressReportsPage.jsx';
+import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
 
 const LAYOUT = {
   weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'quality', 'risk_register', 'variations', 'payments', 'photos'],
@@ -57,6 +58,7 @@ export default function ProgressReportEditor() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(null);
+  const confirmSign = useSignConfirm();
   const timer = useRef(null);
   const latest = useRef(null);
   const base = `/api/progress-reports/${rid}`;
@@ -175,7 +177,7 @@ export default function ProgressReportEditor() {
           {r.status === 'published' ? (
             r.access && <button className="btn ghost" disabled={!!busy} onClick={() => action('unpublish', async () => apply(await api.post(`${base}/unpublish`)))}>Unpublish to edit</button>
           ) : (
-            <button className="btn primary" disabled={!!busy || generating || !r.access} onClick={() => confirm('Publish this report? It will be locked from further edits (you can unpublish later).') && action('publish', async () => { apply(await api.post(`${base}/publish`)); setNotice('Published. Download the PDF to share it.'); })}>
+            <button className="btn primary" disabled={!!busy || generating || !r.access} onClick={async () => { const ok = await confirmSign({ title: 'Publish this report?', text: 'It will be locked from further edits (you can unpublish later; that removes any signatures).', action: 'Publish', as: 'Prepared by' }); if (ok) action('publish', async () => { apply(await api.post(`${base}/publish`, { sign: ok.sign })); setNotice('Published. Download the PDF to share it.'); }); }}>
               Publish
             </button>
           )}
@@ -196,6 +198,18 @@ export default function ProgressReportEditor() {
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       {r.error && r.status !== 'generating' && <div className="note warn">{r.error}</div>}
       {r.status === 'published' && <div className="note info">Published {d(r.published_at?.slice(0, 10))}{r.published_by ? ` by ${r.published_by}` : ''}. Unpublish to make changes.</div>}
+      {r.status === 'published' && (
+        <section className="card sig-card">
+          <div className="row between wrap gap">
+            <h2>Signatures</h2>
+            <div className="row gap wrap">
+              {!r.signatures?.prepared && r.access && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Sign this report', text: 'Sign as the person who prepared it.', action: 'Sign', as: 'Prepared by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'prepared' }))); }}>Sign as prepared by</button>}
+              {!r.signatures?.approved && me?.user?.role === 'admin' && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Approve this report', text: 'Sign as having reviewed and approved it.', action: 'Sign', as: 'Reviewed / approved by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'approved' }))); }}>Sign as approved</button>}
+            </div>
+          </div>
+          {Object.keys(r.signatures || {}).length ? <SignedBy signatures={r.signatures} labels={{ prepared: 'Prepared by', approved: 'Reviewed / approved by' }} /> : <p className="muted small">Not signed yet.</p>}
+        </section>
+      )}
       {!r.access && <div className="note info">Editing reports needs the Professional plan. You can still download this report.</div>}
       {generating && <div className="note info"><Spinner label="AI is writing the report from your project data. This usually takes under a minute…" /></div>}
       {!D.has_programme && <div className="note warn">This project has no programme activities yet, so progress figures are empty. Upload a programme for meaningful reports.</div>}

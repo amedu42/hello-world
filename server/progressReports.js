@@ -18,6 +18,7 @@ import { paymentPosition } from './costs.js';
 import { completionDates, reportVariations } from './variations.js';
 import { riskReport } from './risks.js';
 import { qualityReport } from './quality.js';
+import { requireSaved, signDoc, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -550,6 +551,7 @@ export function view(r) {
     data: r.data,
     content: r.content,
     sections: SECTIONS[r.type].map(([key, title]) => ({ key, title })),
+    signatures: signaturesPublic('progress_report', r.id),
   };
 }
 
@@ -784,7 +786,10 @@ progressReportsRouter.post('/progress-reports/:rid/rewrite', (req, res) => {
 progressReportsRouter.post('/progress-reports/:rid/publish', (req, res) => {
   const r = load(req, req.params.rid);
   editable(req, r);
+  const signer = userSigner(req, null);
+  if (wantsSign(req)) requireSaved(signer);
   save(r.id, { status: 'published', published_at: new Date().toISOString(), published_by: req.user.name, error: null });
+  if (wantsSign(req)) signDoc(req, { type: 'progress_report', id: r.id, slot: 'prepared', signer });
   appEvents.emit('progress-report:published', { reportId: r.id, projectId: r.project_id, byUser: req.user.name });
   res.json(full(req, load(req, r.id)));
 });
@@ -794,6 +799,20 @@ progressReportsRouter.post('/progress-reports/:rid/unpublish', (req, res) => {
   requireAccess(req);
   if (r.status !== 'published') throw new HttpError(400, 'This report is not published.');
   save(r.id, { status: 'draft', published_at: null, published_by: null });
+  voidSignatures('progress_report', r.id, 'Report unpublished for changes');
+  res.json(full(req, load(req, r.id)));
+});
+
+// Sign a published report: whoever prepared it, or a company admin as reviewed / approved.
+progressReportsRouter.post('/progress-reports/:rid/sign', (req, res) => {
+  const r = load(req, req.params.rid);
+  requireAccess(req);
+  if (r.status !== 'published') throw new HttpError(400, 'Publish the report before signing it.');
+  const slot = req.body?.slot === 'approved' ? 'approved' : 'prepared';
+  if (slot === 'approved' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can approve a report.');
+  const signer = userSigner(req, slot === 'approved' ? 'Project manager' : null);
+  requireSaved(signer);
+  signDoc(req, { type: 'progress_report', id: r.id, slot, signer });
   res.json(full(req, load(req, r.id)));
 });
 

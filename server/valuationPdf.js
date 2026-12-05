@@ -1,7 +1,8 @@
 // Payment application (the contractor's claim) and interim payment certificate (the certifier's) PDFs.
 // The standard PDF fonts have no naira sign, so amounts are written "NGN 1,234,567" (or "USD").
 import { drawBrandHeader, drawFooters, fmtDate, reportPalette } from './pdf.js';
-import { makeDoc, sectionTitle, signOff, summaryBoxes, table } from './attendancePdf.js';
+import { makeDoc, sectionTitle, summaryBoxes, table } from './attendancePdf.js';
+import { signatureBlock, signaturesFor } from './signatures.js';
 
 const amt = (n, cur) => (n == null ? '–' : `${n < 0 ? '-' : ''}${cur} ${Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const short = (n) => {
@@ -110,8 +111,12 @@ export function renderApplicationPdf({ project, application: a, currency = 'NGN'
       : 'This is the contractor’s application for payment. The amount payable is the amount certified by the certifier under the contract.',
     L, doc.y, { width: W }
   );
-  doc.moveDown(1);
-  signOff(doc, C, 'Submitted by (for the contractor)', 'Received by (certifier)');
+  const sigs = signaturesFor('application', a.id);
+  const cert = signaturesFor('certificate', a.id).certified;
+  signatureBlock(doc, C, [
+    { label: 'Submitted by (for the contractor)', sig: draft ? null : sigs.submitted },
+    { label: cert ? 'Certified by' : 'Received by (certifier)', sig: draft ? null : cert },
+  ]);
   drawFooters(doc, C, [branding.name, project.name, `Payment Application No. ${a.number}`], branding);
   doc.end();
 }
@@ -179,8 +184,7 @@ export function renderCertificatePdf({ project, application: a, currency = 'NGN'
     recorded: `Amounts as certified by ${who} on ${fmtDate(a.cert_date)}, recorded by the contractor from the certifier's certificate. The certifier's signed certificate is the governing document.`,
   }[a.cert_method];
   doc.font('Helvetica-Oblique').fontSize(9).fillColor(C.muted).text(basis || '', L, doc.y, { width: W });
-  doc.moveDown(1);
-  signOff(doc, C, `Certified by: ${who}`, 'Signature and date');
+  signatureBlock(doc, C, [{ label: 'Certified by', sig: signaturesFor('certificate', a.id).certified, fallback: a.cert_method === 'recorded' ? `${who}: signed on the certifier's own certificate` : `${who}: signature and date` }]);
   drawFooters(doc, C, [branding.name, project.name, `Interim Payment Certificate No. ${a.number}`], branding);
   doc.end();
 }

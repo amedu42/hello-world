@@ -4,6 +4,7 @@ import { api, todayISO } from '../api.js';
 import { Sparkle, useStatus } from '../App.jsx';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
 import { prepareImage } from '../images.js';
+import { SignHere } from '../components/Signature.jsx';
 
 const WEATHER = ['Sunny', 'Partly cloudy', 'Overcast', 'Light rain', 'Heavy rain', 'Storm', 'Windy', 'Hot', 'Cold', 'Fog'];
 const ISSUE_CATS = ['Safety', 'Quality', 'Design/RFI', 'Delay', 'Resources', 'Access', 'Utilities', 'Environmental', 'Other'];
@@ -93,6 +94,8 @@ export default function ReportForm() {
   const [saving, setSaving] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(0);
+  const [sign, setSign] = useState(false);
+  const [signedBefore, setSignedBefore] = useState(0);
   const [labourFrom, setLabourFrom] = useState(null);
   const [dragOver, setDragOver] = useState(false);
 
@@ -102,6 +105,7 @@ export default function ReportForm() {
       try {
         if (editing) {
           const r = await api.get(`/api/reports/${rid}`);
+          setSignedBefore(Object.keys(r.signatures || {}).length);
           const p = await api.get(`/api/projects/${r.report.project_id}`);
           setProject(p);
           const rep = r.report;
@@ -272,6 +276,7 @@ export default function ReportForm() {
         })),
       weather: Object.fromEntries(Object.entries(form.weather).map(([k, v]) => [k, ['temp_high', 'temp_low', 'hours_lost'].includes(k) ? (v === '' ? null : Number(v)) : v])),
       remove_photo_ids: removePhotoIds,
+      sign,
     };
     const fd = new FormData();
     fd.append('data', JSON.stringify(payload));
@@ -506,6 +511,12 @@ export default function ReportForm() {
       <section className="card form-section">
         <h2>Additional notes</h2>
         <textarea rows={4} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Instructions received, inspections, delays, anything else to record…" />
+      </section>
+
+      <section className="card form-section">
+        <h2>Sign</h2>
+        {signedBefore > 0 && <div className="note warn"><span>This report is signed. Saving changes removes the existing signature{signedBefore > 1 ? 's' : ''}; sign it again below.</span></div>}
+        <SignHere sign={sign} setSign={setSign} as="Prepared by" />
       </section>
 
       <div className="form-actions">

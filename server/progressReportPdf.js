@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { UPLOAD_DIR } from './db.js';
 import { drawBrandHeader, drawFooters, reportPalette } from './pdf.js';
-import { makeDoc, sectionTitle, signOff, summaryBoxes, table } from './attendancePdf.js';
+import { makeDoc, sectionTitle, summaryBoxes, table } from './attendancePdf.js';
+import { signatureBlock, signaturesFor } from './signatures.js';
 
 const fmt = (iso) => (iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
 const fmtShort = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
@@ -484,7 +485,11 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
 
   // Sign-off
   sectionTitle(doc, C, 'Approval');
-  signOff(doc, C, `Prepared by: ${report.content.prepared_by || ''}`, 'Reviewed / approved by (name, signature, date)');
+  const sigs = draft ? {} : signaturesFor('progress_report', report.id);
+  signatureBlock(doc, C, [
+    { label: 'Prepared by', sig: sigs.prepared, fallback: report.content.prepared_by ? `${report.content.prepared_by}: signature and date` : undefined },
+    { label: 'Reviewed / approved by', sig: sigs.approved },
+  ]);
 
   if (draft) watermark();
   drawFooters(doc, C, [branding.name, project.name, `${report.type_name} ${report.code}`], branding);

@@ -7,6 +7,7 @@ import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
 import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/PaymentApplication.jsx';
 import VariationsPanel from './VariationsPanel.jsx';
+import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
 
 const SYM = { NGN: '₦', USD: '$' };
 export const fmtMoney = (n, cur = 'NGN') => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
@@ -757,6 +758,8 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [pay, setPay] = useState(null);
   const [cert, setCert] = useState(null); // {method, by, org, date, notes, file} while certifying / recording
+  const [certSign, setCertSign] = useState(false);
+  const confirmSign = useSignConfirm();
   useEffect(() => {
     api.get(`/api/applications/${id}`).then(setA).catch((e) => setError(e.message));
   }, [id]);
@@ -800,6 +803,7 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
     fd.append('other_note', a.cert_other_note || '');
     fd.append('items', JSON.stringify(a.items.map((i) => ({ id: i.id, cert_pct: i.cert_pct }))));
     if (cert.file) fd.append('certificate', cert.file);
+    if (cert.method === 'self' && certSign) fd.append('sign', 'true');
     return run(async () => { const out = await api.post(`/api/applications/${a.id}/certify`, fd); setCert(null); return out; }, `Application No. ${a.number} certified.`);
   };
   const mode = st === 'draft' ? 'draft' : cert ? 'certify' : 'view';
@@ -813,7 +817,7 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
       <button className="btn ghost danger-text" disabled={busy} onClick={() => confirm('Delete this draft application?') && run(() => api.del(`/api/applications/${a.id}`), 'Draft application deleted.', true)}>Delete draft</button>
       <a className="btn ghost" href={`/api/applications/${a.id}/pdf?inline=1`} target="_blank" rel="noreferrer">Preview PDF</a>
       <button className="btn ghost" disabled={busy} onClick={() => run(save, 'Application saved.')}>Save draft</button>
-      <button className="btn primary" disabled={busy} onClick={() => confirm(`Submit Application No. ${a.number}? ${selfCertify ? '' : "The certifier will be asked to certify it. "}You can withdraw it until it is certified.`) && run(async () => { await save(); const out = await api.post(`/api/applications/${a.id}/submit`); return out; }, `Application No. ${a.number} submitted.`)}>Submit</button>
+      <button className="btn primary" disabled={busy} onClick={async () => { const ok = await confirmSign({ title: `Submit Application No. ${a.number}?`, text: `${selfCertify ? '' : 'The certifier will be asked to certify it. '}You can withdraw it until it is certified (that removes your signature).`, action: 'Submit', as: 'Submitted by (for the contractor)' }); if (ok) run(async () => { await save(); const out = await api.post(`/api/applications/${a.id}/submit`, { sign: ok.sign }); return out; }, `Application No. ${a.number} submitted.`); }}>Submit</button>
     </>
   ) : st === 'submitted' ? (
     <>
@@ -848,6 +852,7 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
             <Field label="Date certified"><input type="date" value={cert.date} max={todayISO()} onChange={(e) => setCert({ ...cert, date: e.target.value })} /></Field>
             {cert.method === 'recorded' && <Field label="Their certificate (PDF or photo)" hint="Recommended: the signed certificate is the governing document."><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setCert({ ...cert, file: e.target.files[0] || null })} /></Field>}
           </div>
+          {cert.method === 'self' && <SignHere sign={certSign} setSign={setCertSign} as="Certified by" />}
         </div>
       )}
       {st === 'draft' && (
@@ -859,6 +864,7 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
       {st === 'draft' && <Field label="Notes (optional)"><textarea rows={2} value={a.notes || ''} onChange={(e) => setA({ ...a, notes: e.target.value })} maxLength={2000} /></Field>}
       {cert && <Field label="Certifier's notes (optional)"><textarea rows={2} value={cert.notes} onChange={(e) => setCert({ ...cert, notes: e.target.value })} maxLength={2000} /></Field>}
       {!cert && a.cert_notes && <p className="small"><b>Certifier's notes:</b> {a.cert_notes}</p>}
+      {!cert && <SignedBy signatures={a.signatures} labels={{ submitted: 'Submitted by', cert_certified: 'Certified by' }} />}
       {st === 'paid' && <p className="good-text small">Paid {fmtMoney(a.paid_amount, cur)} on {fmtDate(a.paid_date)}{a.payment_ref ? ` · ref ${a.payment_ref}` : ''}</p>}
       {pay && (
         <form className="pay-form stack" onSubmit={(e) => { e.preventDefault(); run(() => api.post(`/api/applications/${a.id}/payment`, pay), `Payment recorded for Application No. ${a.number}.`).then((ok) => ok && setPay(null)); }}>

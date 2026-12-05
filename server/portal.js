@@ -23,6 +23,7 @@ import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR
 import { notifyQuality } from './notifications.js';
 import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUpload, sendFile, sendRfiFile } from './comms.js';
 import { notifyComms } from './notifications.js';
+import { clientSigner, maybeSign, requireSaved, signatureRoutes, signaturesPublic, voidSignatures, wantsSign } from './signatures.js';
 import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf } from './meetings.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
@@ -649,7 +650,10 @@ portalRouter.get('/inspections/:iid/pdf', requireClient, (req, res) => {
 portalRouter.post('/inspections/:iid/decide', requireClient, (req, res) => {
   const { i, p } = inspectorInspection(req, req.params.iid);
   const b = req.body || {};
+  const signer = clientSigner(req, 'Consultant', { name: String(b.by || '').trim(), org: b.org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = decideHold(i, b, { by: String(b.by || req.portalClient.name).trim(), org: b.org });
+  maybeSign(req, { type: 'inspection', id: i.id, slot: 'hold', signer });
   notifyHold(p, out);
   res.json(out);
 });
@@ -708,11 +712,15 @@ portalRouter.post('/ncrs/:nid/closeout', requireClient, (req, res) => {
   const b = req.body || {};
   if (b.decision === 'reject') {
     if (n.status !== 'awaiting_closeout') throw new HttpError(400, 'Nothing to reject.');
+    voidSignatures('ncr', n.id, 'Close-out not accepted');
     db.prepare("UPDATE ncrs SET status = 'open', closeout_note = ? WHERE id = ?").run(`Not accepted by ${req.portalClient.name}: ${String(b.note || '').slice(0, 900)}`, n.id);
     notifyQuality({ project: p, key: `ncr-reject:${n.id}:${Date.now()}`, title: `${n.code} close-out not accepted`, body: String(b.note || '').slice(0, 200) });
     return res.json(loadNcr(n.id, { admin: false }));
   }
+  const signer = clientSigner(req, 'Consultant', { name: String(b.by || '').trim(), org: b.org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = closeNcr(n, { by: String(b.by || req.portalClient.name).trim(), org: b.org, note: b.note, side: 'inspector' });
+  maybeSign(req, { type: 'ncr', id: n.id, slot: 'accepted', signer });
   notifyQuality({ project: p, key: `ncr-closed:${n.id}`, title: `${n.code} closed out`, body: `${req.portalClient.name} accepted the close-out of ${n.title}.` });
   res.json(out);
 });
@@ -740,7 +748,10 @@ portalRouter.get('/variations/:vid/files/:fid', requireClient, (req, res) => {
 portalRouter.post('/variations/:vid/decide', requireClient, (req, res) => {
   const { v, p } = certifierVariation(req, req.params.vid);
   const b = req.body || {};
+  const signer = clientSigner(req, 'Certifier', { name: String(b.decided_by || '').trim(), org: b.decided_org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = decideVariation(v, b, { method: 'portal', by: String(b.decided_by || req.portalClient.name).trim(), org: b.decided_org });
+  maybeSign(req, { type: 'variation', id: v.id, slot: 'decided', signer });
   notifyDecision(p, out);
   res.json(out);
 });
@@ -748,7 +759,10 @@ portalRouter.post('/variations/:vid/decide', requireClient, (req, res) => {
 portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   const { a, p } = clientApplication(req, req.params.aid, { certifierOnly: true });
   const b = req.body || {};
+  const signer = clientSigner(req, 'Certifier', { name: String(b.cert_by || '').trim(), org: b.cert_org });
+  if (wantsSign(req)) requireSaved(signer);
   const out = certifyApplication(a, b, { method: 'portal', by: String(b.cert_by || req.portalClient.name).trim(), org: b.cert_org });
+  maybeSign(req, { type: 'certificate', id: a.id, slot: 'certified', signer });
   const cur = p.cost_currency === 'USD' ? '$' : '₦';
   notifyCostAlert({
     project: p,
@@ -758,6 +772,9 @@ portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   });
   res.json(out);
 });
+
+// The client's own signature (used when certifying, approving and accepting in the portal).
+signatureRoutes(portalRouter, (req) => (req.portalClient ? { kind: 'client', id: req.portalClient.id } : null));
 
 portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 

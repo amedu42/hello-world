@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { DoneModal, MSTATUS } from './MeetingsPanels.jsx';
+import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
 
 const KIND = { team: 'Team', client: 'Client portal', external: 'Guest' };
 
@@ -17,6 +18,7 @@ export default function MeetingPage() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const confirmSign = useSignConfirm();
   const [issuing, setIssuing] = useState(false);
   const [ai, setAi] = useState(false);
   const [doing, setDoing] = useState(null);
@@ -104,7 +106,8 @@ export default function MeetingPage() {
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       {open && m.invite_outdated && !dirty && !held && <div className="note info"><span>You changed the date, time or place after the invitations went out. Send an update so everyone's calendar changes too.</span></div>}
-      {m.status === 'issued' && <div className="note info"><span>Minutes issued by {m.issued_by} on {fmtDate(m.issued_at?.slice(0, 10))}. Corrections go in the next meeting under "{meta.standing.last_minutes}".</span></div>}
+      {m.status === 'issued' && <div className="note info"><span>Minutes issued by {m.issued_by} on {fmtDate(m.issued_at?.slice(0, 10))}. Corrections go in the next meeting under "{meta.standing.last_minutes}".</span>{admin && !m.signatures?.issued && <button className="btn ghost sm" disabled={busy} onClick={async () => { const ok = await confirmSign({ title: `Sign the minutes of ${m.code}`, text: 'Your signature goes on the minutes PDF.', action: 'Sign', as: 'Minutes issued by' }); if (ok?.sign) run(async () => { const out = await api.post(`/api/meetings/${m.id}/sign`, {}); take(out); return out; }, 'Minutes signed.'); }}>Sign the minutes</button>}</div>}
+      {m.status === 'issued' && <SignedBy signatures={m.signatures} labels={{ issued: 'Minutes issued by' }} />}
 
       <section className="card">
         <h2 className="no-margin">Details</h2>
@@ -166,7 +169,7 @@ export default function MeetingPage() {
         </div>
       )}
 
-      {issuing && <IssueModal m={m} onClose={() => setIssuing(false)} onIssue={(share) => run(async () => { const out = await api.post(`/api/meetings/${m.id}/issue`, { shared_portal: share }); take(out); setIssuing(false); return out; }, (o) => `Minutes issued and emailed to ${o.emailed} ${o.emailed === 1 ? 'person' : 'people'}.`)} busy={busy} />}
+      {issuing && <IssueModal m={m} onClose={() => setIssuing(false)} onIssue={(share, sign) => run(async () => { const out = await api.post(`/api/meetings/${m.id}/issue`, { shared_portal: share, sign }); take(out); setIssuing(false); return out; }, (o) => `Minutes issued and emailed to ${o.emailed} ${o.emailed === 1 ? 'person' : 'people'}.`)} busy={busy} />}
       {ai && <AiMinutesModal m={m} d={d} onClose={() => setAi(false)} onApply={async (sel) => {
         setAi(false);
         await run(async () => {
@@ -336,14 +339,16 @@ function AddItem({ meta, items, change }) {
 
 function IssueModal({ m, onClose, onIssue, busy }) {
   const [share, setShare] = useState(m.shared_portal);
+  const [sign, setSign] = useState(false);
   const withEmail = m.attendees.filter((a) => a.email);
   return (
-    <Modal title={`Issue the minutes of ${m.code}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Not yet</button><button className="btn primary" disabled={busy} onClick={() => onIssue(share)}>Issue and email</button></>}>
+    <Modal title={`Issue the minutes of ${m.code}`} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Not yet</button><button className="btn primary" disabled={busy} onClick={() => onIssue(share, sign)}>{sign ? 'Sign, issue and email' : 'Issue and email'}</button></>}>
       <p>The figures are frozen and the minutes can't be changed after this. {withEmail.length} {withEmail.length === 1 ? 'person gets' : 'people get'} an email with a link to the minutes and the PDF (no login needed){m.actions.length ? ', with their own actions listed' : ''}:</p>
       <p className="small muted">{withEmail.map((a) => a.name).join(', ') || 'Nobody has an email address.'}</p>
       <p className="small">Add people who should get a copy but didn't attend with the attendance <b>Copy only</b>.</p>
       {m.attendees.some((a) => a.attendance === 'expected') && <p className="small warn-text">Still marked “Invited”: {m.attendees.filter((a) => a.attendance === 'expected').map((a) => a.name).join(', ')}. Close this and mark them present, apologies or absent so the minutes are accurate.</p>}
       <label className="check"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /><span>Also show the minutes in the client portal</span></label>
+      <SignHere sign={sign} setSign={setSign} as="Minutes issued by" />
     </Modal>
   );
 }

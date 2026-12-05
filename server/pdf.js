@@ -3,6 +3,7 @@ import PDFDocument from 'pdfkit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UPLOAD_DIR } from './db.js';
+import { signatureBlock, signaturesFor } from './signatures.js';
 
 // ------------------------------------------------------------------ colours
 
@@ -455,14 +456,11 @@ export function renderReportPdf({ project, report, items, photos, reportNo, regi
   }
 
   // ---------- Sign-off
-  ensure(70);
-  doc.moveDown(1);
-  const sy = doc.y + 20;
-  doc.moveTo(L, sy).lineTo(L + W * 0.42, sy).lineWidth(0.7).strokeColor(C.ink).stroke();
-  doc.moveTo(L + W * 0.58, sy).lineTo(L + W, sy).stroke();
-  doc.font('Helvetica').fontSize(8).fillColor(C.muted);
-  doc.text(`Prepared by: ${report.supervisor || ''}`, L, sy + 4, { width: W * 0.42 });
-  doc.text('Reviewed by (Project Manager)', L + W * 0.58, sy + 4, { width: W * 0.42 });
+  const sigs = signaturesFor('daily_report', report.id);
+  signatureBlock(doc, C, [
+    { label: 'Prepared by', sig: sigs.prepared, fallback: report.supervisor ? `${report.supervisor}: signature and date` : undefined },
+    { label: 'Checked by (site manager)', sig: sigs.checked },
+  ]);
 
   // ---------- Photos: one per page, each as large as an A5 frame (148 × 210 mm, turned to match the
   // photo) allows inside the page margins, never stretched or cropped. Portrait photos reach the full

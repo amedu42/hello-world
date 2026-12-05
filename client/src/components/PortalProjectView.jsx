@@ -5,6 +5,7 @@ import ProgressChart from './ProgressChart.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from './ui.jsx';
 import { ApplicationFigures, forCertifying } from './PaymentApplication.jsx';
 import { DoneModal } from '../pages/MeetingsPanels.jsx';
+import { PORTAL_SIG, SignedBy, SignHere } from './Signature.jsx';
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
@@ -594,6 +595,7 @@ function CertifyModal({ id, cur, onClose, onDone }) {
       })
       .catch((e) => setError(e.message));
   }, [id]);
+  const [sign, setSign] = useState(false);
   const certify = async () => {
     setBusy(true);
     setError(null);
@@ -602,6 +604,7 @@ function CertifyModal({ id, cur, onClose, onDone }) {
         cert_by: who.by, cert_org: who.org, cert_date: who.date, cert_notes: who.notes,
         retention_pct: a.cert_retention_pct, mos: a.cert_mos, advance: a.cert_advance, other_ded: a.cert_other_ded, other_note: a.cert_other_note,
         items: a.items.map((i) => ({ id: i.id, cert_pct: i.cert_pct })),
+        sign,
       });
       onDone(`Application No. ${out.number} certified for ${money(out.certified.due, cur)}. The contractor has been notified.`);
     } catch (e) {
@@ -629,6 +632,7 @@ function CertifyModal({ id, cur, onClose, onDone }) {
             <Field label="Date"><input type="date" value={who.date} max={todayISO()} onChange={(e) => setWho({ ...who, date: e.target.value })} /></Field>
           </div>
           <Field label="Notes to the contractor (optional)"><textarea rows={2} value={who.notes} onChange={(e) => setWho({ ...who, notes: e.target.value })} maxLength={2000} placeholder="e.g. Roofing reduced to 20%: sheets delivered but not fixed." /></Field>
+          <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as="Certified by" name={who.by} />
         </>
       )}
     </Modal>
@@ -651,11 +655,12 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
       .catch((e) => setError(e.message));
   }, [id]);
   const reject = f.decision === 'reject';
+  const [sign, setSign] = useState(false);
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const out = await api.post(`/api/portal/variations/${id}/decide`, { decision: f.decision, agreed_amount: f.amount, agreed_days: f.days, decided_by: f.by, decided_org: f.org, decided_date: f.date, notes: f.notes });
+      const out = await api.post(`/api/portal/variations/${id}/decide`, { decision: f.decision, agreed_amount: f.amount, agreed_days: f.days, decided_by: f.by, decided_org: f.org, decided_date: f.date, notes: f.notes, sign });
       onDone(out.status === 'approved' ? `${out.code} approved for ${money(out.agreed_amount, cur)}. The contractor has been notified.` : `${out.code} rejected. The contractor has been notified.`);
     } catch (e) {
       setError(e.message);
@@ -700,6 +705,8 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
             <Field label="Organisation / role"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} placeholder="e.g. Quantity Surveyor" /></Field>
           </div>
           <Field label={reject ? 'Reason (required)' : 'Notes to the contractor (optional)'}><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={2000} /></Field>
+          <SignedBy signatures={x.signatures} labels={{ submitted: 'Submitted by', decided: false }} />
+          <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as={reject ? 'Rejected by' : 'Approved by'} name={f.by} />
         </>
       )}
     </Modal>
@@ -722,13 +729,14 @@ function HoldModal({ id, onClose, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      const out = await api.post(`/api/portal/inspections/${id}/decide`, f);
+      const out = await api.post(`/api/portal/inspections/${id}/decide`, { ...f, sign });
       onDone(`${out.code} ${out.hold_decision === 'approved' ? 'approved' : 'not approved'}. The contractor has been notified.`);
     } catch (e) {
       setError(e.message);
       setBusy(false);
     }
   };
+  const [sign, setSign] = useState(false);
   const R = { pass: 'Pass', fail: 'Fail', na: 'N/A' };
   return (
     <Modal
@@ -757,6 +765,8 @@ function HoldModal({ id, onClose, onDone }) {
             <Field label="Organisation / role" className="span2"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} placeholder="e.g. Structural engineer, ABC Consultants" /></Field>
           </div>
           <Field label={reject ? 'What needs fixing? (required)' : 'Note (optional)'}><textarea rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} maxLength={1000} /></Field>
+          <SignedBy signatures={i.signatures} labels={{ inspected: 'Inspected by', hold: false }} />
+          <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as={reject ? 'Hold point not approved by' : 'Hold point approved by'} name={f.by} />
         </>
       )}
     </Modal>
@@ -837,6 +847,8 @@ function RaiseNcrModal({ projectId, labels, onClose, onDone }) {
 
 function NcrCloseout({ n, onDone }) {
   const [busy, setBusy] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [sign, setSign] = useState(false);
   const [error, setError] = useState(null);
   const act = async (body, msg) => {
     setBusy(true);
@@ -858,9 +870,18 @@ function NcrCloseout({ n, onDone }) {
       <ErrorNote error={error} />
       <div className="row gap wrap">
         <a className="btn ghost sm" href={`${n.pdf}?inline=1`} target="_blank" rel="noreferrer">PDF</a>
-        {n.status === 'awaiting_closeout' && <button className="btn primary sm" disabled={busy} onClick={() => act({}, `${n.code} closed out.`)}>Accept close-out</button>}
-        {n.status === 'awaiting_closeout' && <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reject', note }, `${n.code} returned to the contractor.`); }}>Not yet</button>}
+        {n.status === 'awaiting_closeout' && !accepting && <button className="btn primary sm" disabled={busy} onClick={() => setAccepting(true)}>Accept close-out</button>}
+        {n.status === 'awaiting_closeout' && !accepting && <button className="btn ghost sm" disabled={busy} onClick={() => { const note = prompt('What still needs doing?'); if (note) act({ decision: 'reject', note }, `${n.code} returned to the contractor.`); }}>Not yet</button>}
       </div>
+      {accepting && (
+        <div className="stack">
+          <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as="Close-out accepted by" />
+          <div className="row gap">
+            <button className="btn primary sm" disabled={busy} onClick={() => act({ sign }, `${n.code} closed out.`)}>{sign ? 'Sign and accept' : 'Accept close-out'}</button>
+            <button className="btn ghost sm" onClick={() => setAccepting(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
