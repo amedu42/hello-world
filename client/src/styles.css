@@ -1233,3 +1233,6 @@ label.sig-here input { margin-top: 3px; }
 .deleted-list { list-style: none; padding: 0; margin: 8px 0 0; }
 .deleted-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .deleted-list li > div { min-width: 0; overflow-wrap: anywhere; }
+
+/* Platform admin: partner links */
+.partner-form { margin: 12px 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }

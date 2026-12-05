@@ -61,10 +61,52 @@ export function LoginPage({ onDone }) {
   );
 }
 
+const PARTNER_KEY = 'proj4d-partner';
+const readStored = () => {
+  try {
+    return sessionStorage.getItem(PARTNER_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+
+/** Partner link (/signup?partner=acme): kept for this browser tab, so it survives a look at the terms or the login page. */
+function usePartner() {
+  const [params] = useSearchParams();
+  const code = (params.get('partner') || readStored()).trim().toLowerCase();
+  const [partner, setPartner] = useState(null);
+  const [invalid, setInvalid] = useState(false);
+  useEffect(() => {
+    if (!code) return;
+    let live = true;
+    api
+      .get(`/api/partners/${encodeURIComponent(code)}`)
+      .then((p) => {
+        if (!live) return;
+        setPartner(p);
+        try {
+          sessionStorage.setItem(PARTNER_KEY, p.code);
+        } catch {}
+      })
+      .catch(() => {
+        if (!live) return;
+        setInvalid(true);
+        try {
+          sessionStorage.removeItem(PARTNER_KEY);
+        } catch {}
+      });
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  return { partner, invalid };
+}
+
 export function SignupPage({ onDone }) {
   const [f, setF] = useState({ company: '', name: '', email: '', password: '', accept_terms: false });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const { partner, invalid } = usePartner();
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const submit = async (e) => {
@@ -72,7 +114,10 @@ export function SignupPage({ onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/auth/signup', f);
+      await api.post('/api/auth/signup', { ...f, partner: partner?.code || undefined });
+      try {
+        sessionStorage.removeItem(PARTNER_KEY);
+      } catch {}
       await onDone();
     } catch (err) {
       setError(err.message);
@@ -87,6 +132,17 @@ export function SignupPage({ onDone }) {
       footer={<>Already have an account? <Link to="/login">Log in</Link></>}
     >
       <form onSubmit={submit} className="stack">
+        {partner ? (
+          <div className="note success partner-offer">
+            <span>
+              <b>{partner.trial_days}-day free trial with {partner.name}.</b> Every feature, AI included. No card needed.
+            </span>
+          </div>
+        ) : invalid ? (
+          <div className="note info">
+            <span>That partner link is no longer valid. You can still sign up with the standard free trial.</span>
+          </div>
+        ) : null}
         <ErrorNote error={error} />
         <Field label="Company name"><input value={f.company} onChange={set('company')} required autoFocus autoComplete="organization" /></Field>
         <Field label="Your name"><input value={f.name} onChange={set('name')} required autoComplete="name" /></Field>

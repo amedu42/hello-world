@@ -15,7 +15,7 @@ reports, with a client portal for clients, consultants and certifiers. AI featur
 ## Features
 
 Features marked **Pro** need the Professional or Business plan, and those marked **Business** need the Business plan. Everything
-else is on every plan, including Free. During the 7-day trial every feature is on.
+else is on every plan, including Free. During the 14-day trial (30 days through a partner link) every feature is on.
 
 ### Programmes and progress
 - **Programme upload:** Excel (.xlsx), CSV or MS Project XML. Column headings such as *ID, Task Name, Duration, Start, Finish* are found
@@ -139,7 +139,9 @@ project shares in the portal, sent as one notification a minute after someone's 
 
 - Plans are defined in `server/plans.js`. Prices are stored in the database and edited by the platform admin; the defaults are
   ₦25,000 / $19, ₦60,000 / $45 and ₦150,000 / $110 a month. Yearly billing costs 10 × the monthly price.
-- **Trial:** every new company gets 7 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
+- **Trial:** every new company gets 14 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
+- **Partner links:** in Platform admin → Partner links, create a link such as `/signup?partner=acme`. Companies that sign up
+  through it get a longer trial (30 days by default, up to 90) and are counted against the partner (signups, on trial, paying).
 - **Payments** go through **Paystack**, by card, bank transfer or USSD, in NGN or USD. Subscriptions renew automatically. A cancelled plan
   runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
 - **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are

@@ -126,20 +126,21 @@ ${help ? `\nQuestions? Just reply to this email${help ? `, or ${help}` : ''}.\n`
   return { subject: `Welcome to Proj4D, ${name.split(' ')[0]}!`, text, html };
 }
 
-export function signupAlertEmail({ company, name, email, when, total, adminLink, verificationSent }) {
+export function signupAlertEmail({ company, name, email, when, total, adminLink, verificationSent, partner, trialDays }) {
   const text = `New Proj4D signup
 
 Company: ${company}
 Name: ${name}
 Email: ${email}
 When: ${when}
+${partner ? `Partner link: ${partner}\n` : ''}Free trial: ${trialDays} days
 Email verification: ${verificationSent ? 'sent' : 'not needed (email sending is off)'}
 
 That makes ${total} compan${total === 1 ? 'y' : 'ies'} in total.
 ${adminLink ? `Platform admin: ${adminLink}` : ''}`;
   const row = (k, v) => `<tr><td style="padding:4px 12px 4px 0;color:#687384">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`;
   const html = layout(`<p style="margin-top:0;font-size:18px;font-weight:800">New signup 🎉</p>
-  <table style="border-collapse:collapse;font-size:15px">${row('Company', company)}${row('Name', name)}${row('Email', email)}${row('When', when)}${row('Verification', verificationSent ? 'Email sent' : 'Not needed')}</table>
+  <table style="border-collapse:collapse;font-size:15px">${row('Company', company)}${row('Name', name)}${row('Email', email)}${row('When', when)}${partner ? row('Partner link', partner) : ''}${row('Free trial', `${trialDays} days`)}${row('Verification', verificationSent ? 'Email sent' : 'Not needed')}</table>
   <p>That makes <b>${total}</b> compan${total === 1 ? 'y' : 'ies'} in total.</p>
   ${adminLink ? `<p style="margin-bottom:0">${button(adminLink, 'Open platform admin')}</p>` : ''}`, 'You get this because you are the Proj4D platform admin.');
   return { subject: `New Proj4D signup: ${company}`, text, html };

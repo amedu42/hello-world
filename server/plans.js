@@ -1,7 +1,9 @@
 // Subscription plans, prices and what each company is entitled to.
 import { db } from './db.js';
 
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 14;
+export const PARTNER_TRIAL_DAYS = 30; // default trial for companies that sign up through a partner link
+export const PARTNER_CODE_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const GRACE_DAYS = 3; // keep a paid plan this long after a renewal is due, while Paystack retries the card
 
 /**
@@ -53,11 +55,32 @@ export function migrateBilling() {
   add('paystack_subscription_code', 'TEXT');
   add('paystack_email_token', 'TEXT');
   if (isNew) {
-    // Companies that existed before plans get a fresh 7-day trial, so nobody loses features overnight.
+    // Companies that existed before plans get a fresh trial, so nobody loses features overnight.
     db.prepare('UPDATE companies SET trial_ends_at = ?').run(new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString());
     // The old per-company premium switch becomes a complimentary Professional plan.
     if (cols.includes('premium_programmes')) db.exec("UPDATE companies SET plan_override = 'professional' WHERE premium_programmes = 1");
   }
+
+  // Partner links (see partners.js): the partner a company signed up through, and the trial length it was given.
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS partners (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,              -- in the link: /signup?partner=<code>
+    name TEXT NOT NULL,                     -- shown to people signing up
+    trial_days INTEGER NOT NULL DEFAULT ${PARTNER_TRIAL_DAYS},
+    active INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    created_at TEXT DEFAULT (datetime('now'))
+  );`);
+  add('partner_id', 'INTEGER REFERENCES partners(id) ON DELETE SET NULL');
+  if (!isNew && !cols.includes('trial_days')) {
+    // The trial went from 7 to 14 days: companies still on their first trial (never paid, no free plan) get the longer one.
+    const ends14 = "strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+14 days')";
+    db.exec(`UPDATE companies SET trial_ends_at = ${ends14}
+             WHERE trial_ends_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND trial_ends_at < ${ends14}
+               AND paystack_subscription_code IS NULL AND plan_override IS NULL`);
+  }
+  add('trial_days', 'INTEGER'); // length of the trial the company started with
 
   db.exec(`
   CREATE TABLE IF NOT EXISTS plan_prices (
@@ -102,6 +125,13 @@ export function migrateBilling() {
       ins.run(plan, cur, 'annually', monthly * 10);
     }
   }
+}
+
+/** The active partner for the code in a signup link, or null. */
+export function activePartner(code) {
+  const c = String(code || '').trim().toLowerCase();
+  if (!PARTNER_CODE_RE.test(c)) return null;
+  return db.prepare('SELECT * FROM partners WHERE code = ? AND active = 1').get(c) || null;
 }
 
 export function priceList() {
