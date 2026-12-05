@@ -114,6 +114,7 @@ CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);
   const cols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
   if (!cols.includes('deleted_at')) db.exec('ALTER TABLE projects ADD COLUMN deleted_at TEXT');
   if (!cols.includes('deleted_by')) db.exec('ALTER TABLE projects ADD COLUMN deleted_by TEXT');
+  if (!cols.includes('removal_warned_at')) db.exec('ALTER TABLE projects ADD COLUMN removal_warned_at TEXT'); // admins warned 7 days before removal
 }
 
 export const JSON_FIELDS = ['weather', 'labour', 'equipment', 'materials', 'visitors', 'issues'];

@@ -199,6 +199,29 @@ Read it in the client portal: ${link}
   return { subject: `New ${typeName} for ${project}`, text, html };
 }
 
+/** To a company's admins: a deleted project will be removed for good in a week unless it is restored. */
+export function projectRemovalWarningEmail({ name, company, project, code, deletedOn, deletedBy, removeOn, link }) {
+  const label = code ? `${project} (${code})` : project;
+  const text = `Hi ${name},
+
+${label} was deleted from ${company}'s Proj4D account on ${deletedOn}${deletedBy ? ` by ${deletedBy}` : ''}. It will be permanently removed on ${removeOn}, with everything in it (reports, photos, documents, costs, comments, signatures and other files).
+
+If you still need it, restore it before then: open Projects in Proj4D, then Recently deleted, then Restore.${link ? `
+
+${link}` : ''}
+
+If it can go, you don't need to do anything.
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(label)}</b> was deleted from ${esc(company)}'s Proj4D account on ${esc(deletedOn)}${deletedBy ? ` by ${esc(deletedBy)}` : ''}.</p>
+  <div style="background:#fff4e5;border:1px solid #f5c97a;border-radius:10px;padding:12px 14px;margin:16px 0">It will be <b>permanently removed on ${esc(removeOn)}</b>, with everything in it: reports, photos, documents, costs, comments, signatures and other files.</div>
+  <p>If you still need it, restore it before then from <b>Recently deleted</b> on your Projects page.</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'Review deleted projects')}</p>` : ''}
+  <p style="color:#687384;font-size:13px">If it can go, you don't need to do anything.</p>`, `Sent to the admins of ${esc(company)}`);
+  return { subject: `${project} will be permanently removed on ${removeOn}`, text, html };
+}
+
 /** To a company's admins: a project deleted 90 days ago has now been removed for good. */
 export function projectRemovedEmail({ name, company, project, code, deletedOn, deletedBy, days, link }) {
   const label = code ? `${project} (${code})` : project;
