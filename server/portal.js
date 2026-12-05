@@ -25,6 +25,7 @@ import { answerRfi, dropFiles, loadRfi, portalCommsView, portalRevision, rfiUplo
 import { notifyComms } from './notifications.js';
 import { clientSigner, maybeSign, requireSaved, signatureRoutes, signaturesPublic, voidSignatures, wantsSign } from './signatures.js';
 import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf } from './meetings.js';
+import { addComment, clientAuthor, commentById, commentCounts, commentTarget, deleteComment, editComment, STATUS as COMMENT_STATUS, threadsFor } from './comments.js';
 import { portalConfirm, portalInstruction, portalInstructionsView, portalIssue, portalWithdraw, sendInstructionFile, sendInstructionPdf, sendInstructionRegister } from './instructions.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 
@@ -498,6 +499,7 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
     ...portalCommsView(p, { clientUserId: req.portalClient.id, consultant: ['consultant', 'certifier'].includes(p.pc_role) }),
     ...portalMeetingsView(p, req.portalClient.id),
     ...portalInstructionsView(p, req.portalClient.id),
+    comment_counts: commentCounts(p.id),
     role: p.pc_role,
   });
 });
@@ -511,6 +513,40 @@ function consultantRfi(req, rid) {
   if (!isConsultant(p) || !planOf(p.company_id).features.comms) throw new HttpError(404, 'Not found');
   return { r, p };
 }
+// ---------- comments on reports: everyone on the project who can see the report
+function commentDoc(req, type, id) {
+  const t = commentTarget(type, id);
+  if (!t) throw new HttpError(404, 'Report not found');
+  const p = clientProject(req, t.project_id);
+  if ((t.type === 'daily_report' && !portalSettings(p).daily_reports) || (t.type === 'progress_report' && !t.published)) throw new HttpError(404, 'Report not found');
+  return { t, p, who: clientAuthor(req, p) };
+}
+const commentsOut = (t, who) => ({ doc: { type: t.type, id: t.id, title: t.title }, statuses: COMMENT_STATUS, threads: threadsFor(t, who) });
+portalRouter.get('/comments', requireClient, (req, res) => {
+  const { t, who } = commentDoc(req, req.query.type, req.query.id);
+  res.json(commentsOut(t, who));
+});
+portalRouter.post('/comments', requireClient, async (req, res) => {
+  const { t, who } = commentDoc(req, req.body?.type, req.body?.id);
+  const out = await addComment(req, t, who, req.body);
+  res.status(201).json({ ...commentsOut(t, who), emailed: out.emailed });
+});
+const portalComment = (req, cid) => {
+  const c = commentById(cid);
+  if (!c) throw new HttpError(404, 'Comment not found');
+  return commentDoc(req, c.doc_type, c.doc_id);
+};
+portalRouter.put('/comments/:cid', requireClient, (req, res) => {
+  const { t, who } = portalComment(req, req.params.cid);
+  editComment(req.params.cid, who, req.body);
+  res.json(commentsOut(t, who));
+});
+portalRouter.delete('/comments/:cid', requireClient, (req, res) => {
+  const { t, who } = portalComment(req, req.params.cid);
+  deleteComment(req.params.cid, who);
+  res.json(commentsOut(t, who));
+});
+
 // ---------- site instructions: anyone on the project issues them; verbal ones are confirmed here
 function instructionProject(req, sid) {
   const row = db.prepare('SELECT project_id FROM site_instructions WHERE id = ?').get(sid);

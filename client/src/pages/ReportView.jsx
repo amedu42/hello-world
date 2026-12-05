@@ -5,6 +5,7 @@ import { Sparkle, useAuth, useStatus } from '../App.jsx';
 import { ErrorNote, ProgressBar, Spinner } from '../components/ui.jsx';
 import { fmtQty } from './MaterialsPage.jsx';
 import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
+import { CommentsCard } from '../components/Comments.jsx';
 
 export default function ReportView() {
   const { rid } = useParams();
@@ -213,6 +214,8 @@ export default function ReportView() {
           </div>
         )}
       </section>
+
+      <CommentsCard type="daily_report" id={r.id} intro={data.portal_shared === false ? 'Daily reports aren’t shared in the client portal on this project, so only your team sees these comments.' : 'The client sees these comments in the portal next to this report.'} />
 
       {lightbox && (
         <div className="lightbox" onClick={() => setLightbox(null)} role="dialog" aria-label="Photo">

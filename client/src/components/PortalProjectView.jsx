@@ -6,6 +6,7 @@ import { ErrorNote, Field, Modal, ProgressBar, Spinner } from './ui.jsx';
 import { ApplicationFigures, forCertifying } from './PaymentApplication.jsx';
 import { DoneModal } from '../pages/MeetingsPanels.jsx';
 import { PORTAL_SIG, SignedBy, SignHere } from './Signature.jsx';
+import Comments from './Comments.jsx';
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
@@ -21,6 +22,17 @@ export default function PortalProjectView({ v, onReload }) {
   const [answering, setAnswering] = useState(null);
   const [doingAction, setDoingAction] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [commenting, setCommenting] = useState(null);
+  const [counts, setCounts] = useState({});
+  // Opened from an email link: /portal/projects/:id?c=daily:7
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('c');
+    const [type, id] = String(c || '').split(':');
+    if (!type || !id) return;
+    const r = type === 'progress_report' ? v.reports.find((x) => String(x.id) === id) : (v.daily_reports || []).find((x) => String(x.id) === id);
+    if (r) setCommenting(type === 'progress_report' ? { type, id: r.id, title: r.title.includes(r.type_name) ? r.title : `${r.type_name}: ${r.title}`, pdf: r.pdf } : { type, id: r.id, title: `Daily site report ${d(r.date)}`, pdf: r.pdf });
+  }, [v.project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vc = { ...v, comment_counts: { ...(v.comment_counts || {}), ...counts } };
   const variance = v.overall.variance;
   return (
     <div className="portal-view">
@@ -99,12 +111,15 @@ export default function PortalProjectView({ v, onReload }) {
         ) : (
           <div className="portal-reports">
             {v.reports.map((r) => (
-              <a key={r.id} className="portal-report" href={r.pdf} target="_blank" rel="noreferrer">
+              <div key={r.id} className="portal-report">
                 <span className="pr-type">{r.type_name}</span>
                 <b>{r.title}</b>
                 <span className="muted small">{r.period_from ? `${d(r.period_from)} – ${d(r.period_to)}` : `As of ${d(r.period_to)}`}</span>
-                <span className="pr-open">Open PDF ↗</span>
-              </a>
+                <span className="pr-links">
+                  <a className="pr-open" href={r.pdf} target="_blank" rel="noreferrer">Open PDF ↗</a>
+                  <CommentsButton v={vc} type="progress_report" id={r.id} onOpen={() => setCommenting({ type: 'progress_report', id: r.id, title: r.title.includes(r.type_name) ? r.title : `${r.type_name}: ${r.title}`, pdf: r.pdf })} />
+                </span>
+              </div>
             ))}
           </div>
         )}
@@ -201,6 +216,11 @@ export default function PortalProjectView({ v, onReload }) {
             </table>
           </div>
         </section>
+      )}
+      {commenting && (
+        <Modal title={commenting.title} wide onClose={() => setCommenting(null)} footer={<><a className="btn ghost" href={commenting.pdf} target="_blank" rel="noreferrer">Open PDF ↗</a><button className="btn primary" onClick={() => setCommenting(null)}>Done</button></>}>
+          <Comments base="/api/portal" type={commenting.type} id={commenting.id} onCount={(total) => setCounts((c) => ({ ...c, [`${commenting.type}:${commenting.id}`]: { ...(c[`${commenting.type}:${commenting.id}`] || {}), total } }))} />
+        </Modal>
       )}
       {doingAction && <DoneModal a={doingAction} url={`/api/portal/actions/${doingAction.id}/done`} onClose={() => setDoingAction(null)} onDone={(msg) => { setDoingAction(null); setNotice(msg); onReload?.(); }} />}
       {v.instructions && <PortalInstructions v={v} onReload={onReload} />}
@@ -498,7 +518,7 @@ export default function PortalProjectView({ v, onReload }) {
                       <td className="cell-title nowrap"><b>{d(r.date)}</b></td>
                       <td className="num" data-label="Overall">{pct(r.overall)}</td>
                       <td data-label="Summary" className="muted small">{r.summary || '–'}</td>
-                      <td className="right"><a className="btn ghost sm" href={r.pdf} target="_blank" rel="noreferrer">PDF</a></td>
+                      <td className="right nowrap"><CommentsButton v={vc} type="daily_report" id={r.id} sm onOpen={() => setCommenting({ type: 'daily_report', id: r.id, title: `Daily site report ${d(r.date)}`, pdf: r.pdf })} /> <a className="btn ghost sm" href={r.pdf} target="_blank" rel="noreferrer">PDF</a></td>
                     </tr>
                   ))}
                 </tbody>
@@ -1089,5 +1109,14 @@ function ConfirmInstructionModal({ x, onClose, onDone }) {
         <SignHere base={PORTAL_SIG} sign={sign} setSign={setSign} as="Confirmed by" name={f.by} />
       )}
     </Modal>
+  );
+}
+
+function CommentsButton({ v, type, id, sm, onOpen }) {
+  const n = v.comment_counts?.[`${type}:${id}`]?.total || 0;
+  return (
+    <button className={`btn ghost sm comments-btn${sm ? '' : ' pr-comments'}`} onClick={onOpen}>
+      💬 {n ? `Comments (${n})` : 'Comment'}
+    </button>
   );
 }

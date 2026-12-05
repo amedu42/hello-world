@@ -820,6 +820,9 @@ progressReportsRouter.delete('/progress-reports/:rid', (req, res) => {
   const r = load(req, req.params.rid);
   if (r.status === 'published' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can delete a published report.');
   db.prepare('DELETE FROM progress_reports WHERE id = ?').run(r.id);
+  try {
+    db.prepare("DELETE FROM report_comments WHERE doc_type = 'progress_report' AND doc_id = ?").run(r.id);
+  } catch {}
   for (const p of r.content.photos || []) if (p.source === 'upload') fs.rm(path.join(UPLOAD_DIR, p.filename), { force: true }, () => {});
   res.json({ ok: true });
 });

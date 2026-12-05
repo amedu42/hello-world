@@ -439,3 +439,22 @@ ${cta}: ${link}
   <p style="margin:22px 0">${button(link, cta)}</p>`, `Sent by Proj4D on behalf of ${esc(from)}`);
   return { subject: `${urgent ? 'URGENT: ' : ''}${code} ${title} – ${project}`, text, html };
 }
+
+/** Report comments: a new comment or reply, or the contractor marking a comment accepted / noted. */
+export function commentEmail({ name, from, project, doc, intro, author, body, link, cta }) {
+  const text = `Hi ${name},
+
+${intro}
+
+${doc}
+${author ? `${author}: ` : ''}${body || ''}
+
+${cta}: ${link}
+
+– Proj4D${from ? `, on behalf of ${from}` : ''}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(intro)}</p>
+  <div style="background:#f4f6f9;border-radius:10px;padding:12px 14px;margin:16px 0"><b>${esc(doc)}</b>${body ? `<div style="margin-top:8px;white-space:pre-wrap">${author ? `<b>${esc(author)}:</b> ` : ''}${esc(body)}</div>` : ''}</div>
+  <p style="margin:22px 0">${button(link, cta)}</p>`, from ? `Sent by Proj4D on behalf of ${esc(from)}` : '');
+  return { subject: `Comment on ${doc} – ${project}`, text, html };
+}

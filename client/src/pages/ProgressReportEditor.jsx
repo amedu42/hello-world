@@ -8,6 +8,7 @@ import { prepareImage } from '../images.js';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { StatusTag } from './ProgressReportsPage.jsx';
 import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
+import { CommentsCard } from '../components/Comments.jsx';
 
 const LAYOUT = {
   weekly: ['summary', 'curve', 'work_done', 'completed', 'progressed', 'schedule', 'sections', 'behind', 'look_ahead', 'upcoming', 'challenges', 'issues', 'resources', 'quality', 'risk_register', 'variations', 'payments', 'photos'],
@@ -274,6 +275,7 @@ export default function ProgressReportEditor() {
           </section>
         );
       })}
+      <CommentsCard type="progress_report" id={r.id} intro={r.status === 'published' ? 'The client sees these comments in the portal next to this report.' : 'Clients see comments once the report is published. Until then only your team sees them.'} />
     </div>
   );
 }
