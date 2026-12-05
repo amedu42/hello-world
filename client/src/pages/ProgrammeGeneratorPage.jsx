@@ -162,8 +162,11 @@ export default function ProgrammeGeneratorPage() {
             <li>AI plans the phases, tasks, durations and links, and the dates are calculated for you.</li>
             <li>Edit anything, then download a Gantt chart PDF or an MS Project XML file, or use it as this project's task list.</li>
           </ul>
-          <p>Included in the Starter plan and above.</p>
-          <Link className="btn primary" to="/billing">See plans</Link>
+          <p>Included in the Starter plan and above, or pay per programme with AI programme credits{data.credit_packs?.[0] ? ` (from ${creditPrice(data.credit_packs[0])} each)` : ''}.</p>
+          <div className="row gap wrap">
+            <Link className="btn primary" to="/billing">See plans</Link>
+            <Link className="btn ghost" to="/billing#credits">Buy credits</Link>
+          </div>
         </section>
       </>
     );
@@ -329,13 +332,14 @@ export default function ProgrammeGeneratorPage() {
           ) : (
             <p className="muted small">Check the dates and documents, then generate. You can edit the result before using it.</p>
           )}
-          {data.allowance && data.allowance.limit > 0 && (
-            <p className={`small ${data.allowance.left > 0 ? 'muted' : 'bad-text'}`}>
-              {allowanceText(data.allowance)}
+          {data.allowance && (data.allowance.limit > 0 || data.allowance.credits > 0) && (
+            <p className={`small ${data.allowance.left > 0 || data.allowance.credits > 0 || data.allowance.exempt ? 'muted' : 'bad-text'}`}>
+              {allowanceText(data.allowance)}{' '}
+              {data.allowance.left === 0 && !data.allowance.credits && !data.allowance.exempt && <Link to="/billing#credits">Buy AI programme credits</Link>}
             </p>
           )}
         </div>
-        <button className="btn primary" onClick={generate} disabled={locked || !data.ai || !inputs.start_date || (data.allowance?.left === 0 && !data.allowance.exempt)}>
+        <button className="btn primary" onClick={generate} disabled={locked || !data.ai || !inputs.start_date || (data.allowance?.left === 0 && !data.allowance.credits && !data.allowance.exempt)}>
           <Sparkle /> {generating ? 'Generating…' : d.plan ? 'Generate again' : 'Generate programme'}
         </button>
       </section>
@@ -638,9 +642,17 @@ function ImportModal({ data, onClose, onDone }) {
   );
 }
 
+const creditPrice = (pack) => {
+  const ngn = typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos';
+  return ngn ? `₦${Number(pack.prices.NGN).toLocaleString()}` : `$${pack.prices.USD}`;
+};
+
 function allowanceText(a) {
   const renews = a.resets_on ? new Date(a.resets_on + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'long', timeZone: 'UTC' }) : '';
-  if (a.trial) return `${a.used} of ${a.limit} AI programmes used in your free trial.${a.left > 0 ? '' : ' Choose a plan to generate more.'}`;
+  const credits = a.credits > 0 ? `${a.credits} AI programme ${a.credits === 1 ? 'credit' : 'credits'} left${a.limit > 0 ? ', used once your allowance runs out' : ''}.` : '';
+  if (!a.limit) return credits;
+  if (a.trial) return `${a.used} of ${a.limit} AI programmes used in your free trial.${a.left > 0 || a.credits > 0 ? '' : ' Choose a plan to generate more.'} ${credits}`.trim();
   const used = `${a.used} of ${a.limit} AI programmes used this month${a.fair_use ? ' (fair use)' : ''}.`;
-  return a.left > 0 ? `${used} Your allowance renews on ${renews}.` : `${used} You can generate again from ${renews}${a.fair_use ? '' : ', or upgrade for more'}.`;
+  if (a.left > 0) return `${used} Your allowance renews on ${renews}. ${credits}`.trim();
+  return a.credits > 0 ? `${used} ${credits}` : `${used} You can generate again from ${renews}${a.fair_use ? '' : ', or upgrade for more'}.`;
 }

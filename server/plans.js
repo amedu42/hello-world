@@ -49,6 +49,13 @@ const OLD_USD_MONTHLY = { starter: 19, professional: 45, business: 110 };
  * pays more than Business. Each currency has its own price (like the plans), not an exchange-rate conversion.
  */
 export const PM_PRICE_KEYS = { professional: 'pm_service_professional', business: 'pm_service' };
+/** One-off add-ons (addons.js): AI programme credit packs and the set-up package (per project). Interval 'once'. */
+export const ADDON_DEFAULT_PRICES = {
+  credits_1: { NGN: 15000, USD: 10 },
+  credits_5: { NGN: 60000, USD: 40 },
+  credits_10: { NGN: 100000, USD: 70 },
+  setup: { NGN: 100000, USD: 100 },
+};
 export const PM_DEFAULT_PRICES = { pm_service: { NGN: 450000, USD: 750 }, pm_service_professional: { NGN: 550000, USD: 900 } };
 
 /**
@@ -187,6 +194,8 @@ export function migrateBilling() {
   // Remote PM team add-on (Professional and Business), per project per month.
   const insPm = db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?, ?, 'monthly', ?)");
   for (const [key, byCur] of Object.entries(PM_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insPm.run(key, cur, amount);
+  const insOnce = db.prepare("INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount) VALUES (?, ?, 'once', ?)");
+  for (const [key, byCur] of Object.entries(ADDON_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insOnce.run(key, cur, amount);
   // New US dollar list (once): prices still at the earlier defaults move up; prices the platform admin changed stay.
   // Existing subscribers keep the Paystack plan, and so the price, they subscribed at.
   db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime(\'now\')))');
@@ -355,12 +364,20 @@ export function programmeAllowance(companyId) {
   let used = 0;
   try {
     // The trial's allowance covers the whole trial, not each calendar month of it.
-    used = db.prepare('SELECT COUNT(*) n FROM programme_generations WHERE company_id = ? AND created_at >= ?').get(companyId, trial ? '0' : sqlTime(start)).n;
+    used = db.prepare('SELECT COUNT(*) n FROM programme_generations WHERE company_id = ? AND created_at >= ? AND credit = 0').get(companyId, trial ? '0' : sqlTime(start)).n;
   } catch {
     // table not created yet (programmeGen.js creates it)
   }
   return { limit, used, left: Math.max(0, limit - used), fair_use: Boolean(plan.fair_use) && !trial, trial, resets_on: trial ? null : next.toISOString().slice(0, 10) };
 }
+
+const creditsOf = (companyId) => {
+  try {
+    return db.prepare('SELECT COALESCE(SUM(change), 0) n FROM programme_credits WHERE company_id = ?').get(companyId).n;
+  } catch {
+    return 0; // table not created yet (addons.js creates it)
+  }
+};
 
 /** Public summary for /me and the billing page. */
 export function billingSummary(companyId) {
@@ -376,6 +393,7 @@ export function billingSummary(companyId) {
     features: { ...plan.features },
     usage: usage(companyId),
     programmes: plan.features.programmes ? programmeAllowance(companyId) : null,
+    credits: creditsOf(companyId), // AI programme credits (addons.js)
     subscription: b.subscription,
     override: b.override,
     founding: foundingStatus(companyId),

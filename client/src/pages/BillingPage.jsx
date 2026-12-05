@@ -34,6 +34,16 @@ const money = (amount, currency) =>
   (currency === 'NGN' ? '₦' : '$') +
   Number(amount || 0).toLocaleString(undefined, currency === 'NGN' || Number.isInteger(amount) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+function paymentLabel(p, plans) {
+  if (p.plan?.startsWith('credits_')) {
+    const n = Number(p.plan.split('_')[1]);
+    return `${n} AI programme ${n === 1 ? 'credit' : 'credits'}`;
+  }
+  if (p.plan === 'setup') return 'Set-up package';
+  const name = p.plan?.startsWith('pm_service') ? 'Remote PM team' : plans.find((x) => x.key === p.plan)?.name || p.plan;
+  return `${name} (${p.interval === 'annually' ? 'yearly' : 'monthly'})`;
+}
+
 export default function BillingPage() {
   const { reload } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -47,8 +57,8 @@ export default function BillingPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get('/api/billing');
-      setData(d);
+      const [d, credits] = await Promise.all([api.get('/api/billing'), api.get('/api/credits')]);
+      setData({ ...d, credits });
       setCurrency((c) => c || d.billing.subscription?.currency || guessCurrency());
       if (d.billing.subscription?.interval) setPeriod((i) => (i === 'monthly' ? d.billing.subscription.interval : i));
     } catch (e) {
@@ -67,11 +77,18 @@ export default function BillingPage() {
     (async () => {
       setBusy('verify');
       try {
-        const r = await api.post('/api/billing/verify', { reference });
-        if (r.ok) {
-          setNotice(`Payment received. You're now on the ${r.billing.plan_name} plan. Thank you!`);
-          reload();
-        } else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. You have not been charged for the plan; please try again.`);
+        if (reference.startsWith('p4dcr_')) {
+          // AI programme credits
+          const r = await api.post('/api/credits/verify', { reference });
+          if (r.ok) setNotice(`Payment received: ${r.added} AI programme ${r.added === 1 ? 'credit' : 'credits'} added. You have ${r.balance}. Thank you!`);
+          else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. No credits were bought; please try again.`);
+        } else {
+          const r = await api.post('/api/billing/verify', { reference });
+          if (r.ok) {
+            setNotice(`Payment received. You're now on the ${r.billing.plan_name} plan. Thank you!`);
+            reload();
+          } else setError(`The payment was not completed${r.message ? ` (${r.message})` : ''}. You have not been charged for the plan; please try again.`);
+        }
       } catch (e) {
         setError(e.message);
       } finally {
@@ -81,6 +98,12 @@ export default function BillingPage() {
       }
     })();
   }, [reference, load, reload, setParams]);
+
+  // Links such as /billing#credits open at that section once the page has loaded.
+  const loaded = Boolean(data && currency);
+  useEffect(() => {
+    if (loaded && window.location.hash === '#credits') document.getElementById('credits')?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
 
   const run = async (key, fn) => {
     setBusy(key);
@@ -295,6 +318,39 @@ export default function BillingPage() {
         and records from features your plan doesn't include stay saved until you upgrade again. <a href="/pricing#compare">Compare everything each plan includes</a>.
       </p>
 
+      <section className="card credits-card" id="credits">
+        <div className="row between wrap gap">
+          <div>
+            <h2 className="no-margin">AI programme credits</h2>
+            <p className="muted small no-margin">
+              Pay per programme, on any plan. Credits are used once your plan's monthly allowance runs out, never expire, and a generation that fails gives its credit back.
+            </p>
+          </div>
+          <div className="credit-balance"><b>{data.credits.balance}</b> {data.credits.balance === 1 ? 'credit' : 'credits'} left</div>
+        </div>
+        <div className="credit-packs">
+          {data.credits.packs.map((pk) => {
+            const price = pk.prices[currency];
+            const each = price / pk.size;
+            return (
+              <div key={pk.size} className="credit-pack">
+                <div className="credit-size">{pk.size} {pk.size === 1 ? 'programme' : 'programmes'}</div>
+                <div className="credit-price">{money(price, currency)}</div>
+                <div className="muted small">{pk.size === 1 ? 'Single credit' : `${money(Math.round(each * 100) / 100, currency)} each`}</div>
+                <button
+                  className={`btn ${pk.size === 5 ? 'primary' : 'ghost'} sm`}
+                  disabled={!data.is_admin || !data.payments_enabled || !!busy}
+                  onClick={() => run(`credits:${pk.size}`, async () => { const { url } = await api.post('/api/credits/checkout', { pack: pk.size, currency }); window.location.assign(url); })}
+                >
+                  {busy === `credits:${pk.size}` ? 'Opening Paystack…' : 'Buy'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {!data.is_admin && <p className="muted small">Only your company admin can buy credits.</p>}
+      </section>
+
       {data.payments.length > 0 && (
         <section className="card">
           <h2 className="no-margin">Payments</h2>
@@ -305,7 +361,7 @@ export default function BillingPage() {
                 {data.payments.map((p) => (
                   <tr key={p.reference}>
                     <td className="nowrap">{fmtDate((p.paid_at || '').slice(0, 10))}</td>
-                    <td data-label="Plan">{p.plan === 'pm_service' ? 'Remote PM team' : data.plans.find((x) => x.key === p.plan)?.name || p.plan} ({p.interval === 'annually' ? 'yearly' : 'monthly'})</td>
+                    <td data-label="Plan">{paymentLabel(p, data.plans)}</td>
                     <td className="num" data-label="Amount">{money(p.amount, p.currency)}</td>
                     <td data-label="Method">{p.channel || '—'}</td>
                     <td className="muted small break" data-label="Reference">{p.reference}</td>

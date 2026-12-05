@@ -161,6 +161,14 @@ project shares in the portal, sent as one notification a minute after someone's 
   runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
 - **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are
   kept until the company upgrades again.
+- **AI programme credits** (`server/addons.js`): one AI work programme each, bought online (Paystack, one-off) one at a time
+  or in packs of 5 or 10 (defaults ₦15,000 / $10, ₦60,000 / $40 and ₦100,000 / $70). They work on any plan, including Free
+  (buying credits opens the generator), are used only once the monthly or trial allowance has run out, never expire, and a
+  failed generation gives its credit back. Generations paid with a credit don't count against the allowance. The platform
+  admin edits the prices and can give or take away credits from the companies table.
+- **Set-up package** (`server/addons.js`): one-off per project (default ₦100,000 / $100), bought from the project's More
+  menu. Once paid, the platform owner is alerted and the platform company's team can open that project until the package is
+  marked done on the Platform admin page (the customer is emailed at each step).
 - **Enterprise** (contact us): shown under the plans on the pricing page for large contractors and MDAs (invoice billing,
   contract, SLA, onboarding, account manager). "Contact us" opens the homepage demo form with *Interested in: Enterprise*;
   demo requests record what the visitor is interested in, shown on the Platform admin page. Enterprise companies are set up

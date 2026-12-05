@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
 import Papa from 'papaparse';
-import { db, UPLOAD_DIR } from './db.js';
+import { db, tx, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, isPlatformAdmin } from './auth.js';
 import { aiEnabled, describeAIError, generateProgrammePlan } from './ai.js';
 import { renderProgrammePdf } from './programmePdf.js';
 import { planOf, programmeAllowance } from './plans.js';
+import { creditBalance, creditPacks, hasCredits, refundCredit, useCredit } from './addons.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS programme_drafts (
@@ -30,9 +31,11 @@ CREATE TABLE IF NOT EXISTS programme_generations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   company_id INTEGER NOT NULL,
   project_id INTEGER,
+  credit INTEGER NOT NULL DEFAULT 0,   -- 1 when paid with an AI programme credit (not counted in the allowance)
   created_at TEXT DEFAULT (datetime('now'))
 );
 `);
+if (!db.prepare('PRAGMA table_info(programme_generations)').all().some((c) => c.name === 'credit')) db.exec('ALTER TABLE programme_generations ADD COLUMN credit INTEGER NOT NULL DEFAULT 0');
 
 // A restart interrupts any generation that was running.
 db.prepare("UPDATE programme_drafts SET status = 'failed', error = 'Generation was interrupted (the server restarted). Please try again.' WHERE status = 'generating'").run();
@@ -48,11 +51,11 @@ const MAX_TOTAL_BYTES = 22 * 1024 * 1024; // keeps the AI request under the API'
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Whether the user's company may use the generator (Starter plan and above, or the trial). */
+/** Whether the user's company may use the generator (Starter plan and above, the trial, or a company that bought credits). */
 export function hasProgrammeAccess(req) {
   if (process.env.PREMIUM_PROGRAMMES === 'all') return true;
   if (isPlatformAdmin(req.user)) return true;
-  return planOf(req.company.id).features.programmes;
+  return planOf(req.company.id).features.programmes || hasCredits(req.company.id);
 }
 
 
@@ -555,7 +558,8 @@ function view(req, project, d) {
   const out = {
     access: hasProgrammeAccess(req),
     ai: aiEnabled(),
-    allowance: { ...programmeAllowance(req.company.id), exempt: isPlatformAdmin(req.user) },
+    allowance: { ...programmeAllowance(req.company.id), exempt: isPlatformAdmin(req.user), credits: creditBalance(req.company.id) },
+    credit_packs: creditPacks(),
     max_total_mb: Math.round(MAX_TOTAL_BYTES / 1024 / 1024),
     project: { id: project.id, name: project.name, activity_count: db.prepare('SELECT COUNT(*) n FROM activities WHERE project_id = ?').get(project.id).n },
   };
@@ -593,7 +597,7 @@ const docUpload = multer({
 
 const base = '/projects/:id/programme-generator';
 const premium = (req) => {
-  if (!hasProgrammeAccess(req)) throw new HttpError(403, 'The AI work programme generator is included in the Starter plan and above. Upgrade on the Plan & billing page.');
+  if (!hasProgrammeAccess(req)) throw new HttpError(403, 'The AI work programme generator is included in the Starter plan and above. Upgrade, or buy AI programme credits, on the Plan & billing page.');
 };
 
 programmeGenRouter.get(base, (req, res) => {
@@ -672,18 +676,25 @@ programmeGenRouter.post(
       throw new HttpError(400, 'Upload the drawings and BOQ, or describe the work in the notes, so the AI has something to plan from.');
     }
     const a = programmeAllowance(req.company.id);
-    if (a.left <= 0 && !isPlatformAdmin(req.user)) {
+    // Once the allowance has run out, an AI programme credit pays for it.
+    const paidWithCredit = a.left <= 0 && !isPlatformAdmin(req.user) && creditBalance(req.company.id) > 0;
+    if (a.left <= 0 && !isPlatformAdmin(req.user) && !paidWithCredit) {
+      if (!a.limit) throw new HttpError(402, 'Your plan doesn’t include AI programmes. Buy AI programme credits on the Plan & billing page, or choose a plan.');
       const resets = new Date(a.resets_on + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
       throw new HttpError(
         429,
         a.trial
-          ? `Your free trial includes ${a.limit} AI programmes and your company has used them all. Choose a plan to generate more.`
-          : `Your company has used this month's ${a.limit} AI programmes${a.fair_use ? ' (the fair use limit)' : ''}. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}.`
+          ? `Your free trial includes ${a.limit} AI programmes and your company has used them all. Choose a plan, or buy AI programme credits, to generate more.`
+          : `Your company has used this month's ${a.limit} AI programmes${a.fair_use ? ' (the fair use limit)' : ''}. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}. You can also buy AI programme credits on the Plan & billing page.`
       );
     }
 
     // Counted now so two clicks can't both pass the check; given back if the AI fails.
-    const gen = db.prepare('INSERT INTO programme_generations (company_id, project_id) VALUES (?, ?)').run(req.company.id, p.id).lastInsertRowid;
+    const gen = tx(() => {
+      const id = db.prepare('INSERT INTO programme_generations (company_id, project_id, credit) VALUES (?, ?, ?)').run(req.company.id, p.id, paidWithCredit ? 1 : 0).lastInsertRowid;
+      if (paidWithCredit) useCredit(req.company.id, id);
+      return id;
+    });
     saveDraft(p.id, { status: 'generating', error: null });
     res.json(view(req, p, loadDraft(p.id)));
 
@@ -700,6 +711,7 @@ programmeGenRouter.post(
       } catch (e) {
         console.error('Programme generation failed:', e);
         db.prepare('DELETE FROM programme_generations WHERE id = ?').run(gen);
+        refundCredit(gen);
         saveDraft(p.id, { status: 'failed', error: describeAIError(e) });
       }
     })();

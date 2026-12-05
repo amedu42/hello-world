@@ -968,6 +968,8 @@ const PRICING_FAQ = [
     'How many AI programmes can we generate?',
     `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional. Business is fair use, up to ${PLANS.business.programmes_per_month} a month. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
   ],
+  ['Can we pay per programme instead of a monthly plan?', 'Yes. Buy AI programme credits on the Plan & billing page: one at a time or in packs of 5 or 10 (cheaper per programme). Each credit pays for one AI work programme, on any plan including Free, once your plan’s monthly allowance has run out. Credits never expire, and a generation that fails gives its credit back.'],
+  ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details.'],
   ['What is the remote PM team?', 'An optional add-on for Professional and Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month, with a lower price on Business (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
 ];
@@ -979,6 +981,13 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
+  const both = (key, interval) =>
+    ['NGN', 'USD']
+      .map((c) => {
+        const a = prices[key]?.[c]?.[interval];
+        return a == null ? '' : `<span data-only-currency="${c.toLowerCase()}"${c === 'USD' ? ' hidden' : ''}>${esc(money(a, c))}</span>`;
+      })
+      .join('');
   const pmPrice = (plan) => {
     const pm = prices[PM_PRICE_KEYS[plan]] || {};
     return pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
@@ -1167,6 +1176,18 @@ ${CSS}
 .enterprise-cta p { margin: 4px 0 14px; color: #c9d4e2; font-size: 14px; }
 .enterprise-cta .btn { width: 100%; justify-content: center; }
 @media (max-width: 760px) { .enterprise { grid-template-columns: 1fr; padding: 22px 18px; } .enterprise .ticks { grid-template-columns: 1fr; } }
+.addons { margin-top: 40px; }
+.addons h2 { text-align: center; margin: 0 0 18px; }
+.addon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.addon { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.addon h3 { margin: 0; font-size: 19px; }
+.addon p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.addon-prices { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 6px; }
+.addon-prices li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding-top: 6px; font-size: 15px; }
+.addon-prices b { white-space: nowrap; }
+.addon .btn { margin-top: auto; justify-content: center; }
+[data-only-currency][hidden] { display: none; }
+@media (max-width: 900px) { .addon-grid { grid-template-columns: 1fr; } }
 .trial-line { text-align: center; margin: 26px 0 0; color: var(--ink-2); }
 .trial-line b { color: var(--ink); }
 .pay-logos { display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; color: var(--muted); }
@@ -1237,6 +1258,29 @@ ${navHtml(app, false)}
         <a class="btn btn-primary" href="/?interest=enterprise#demo">Contact us</a>
       </div>
     </article>
+    <div class="addons" id="addons">
+      <h2>Add-ons</h2>
+      <div class="addon-grid">
+        <article class="addon">
+          <h3>AI programme credits</h3>
+          <p>Pay per AI work programme, on any plan including Free. Used once your plan’s monthly allowance runs out; they never expire.</p>
+          <ul class="addon-prices">${[1, 5, 10].map((n) => `<li><span>${n} ${n === 1 ? 'programme' : 'programmes'}</span><b>${both(`credits_${n}`, 'once')}</b></li>`).join('')}</ul>
+          <a class="btn btn-outline" href="${app('/billing#credits')}">Buy credits</a>
+        </article>
+        <article class="addon">
+          <h3>Set-up package</h3>
+          <p>We set a project up for you: programme, budget from your BOQ, client portal, and an online training session for your team.</p>
+          <ul class="addon-prices"><li><span>Per project, one-off</span><b>${both('setup', 'once')}</b></li></ul>
+          <a class="btn btn-outline" href="${app('/signup')}">Start, then buy from a project</a>
+        </article>
+        <article class="addon">
+          <h3>Remote PM team</h3>
+          <p>Our project managers run a project with your site team: programme updates, report review, client reports and a weekly call.</p>
+          <ul class="addon-prices">${['professional', 'business'].map((k) => `<li><span>${PLANS[k].name}, per project / month</span><b>${both(PM_PRICE_KEYS[k], 'monthly')}</b></li>`).join('')}</ul>
+          <a class="btn btn-outline" href="/?interest=pm_team#demo">Talk to us</a>
+        </article>
+      </div>
+    </div>
     <p class="trial-line"><b>Every new company starts with ${trialDays} days of every feature.</b> After the trial, keep going on the Free plan or choose the plan that fits.</p>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
   </div>

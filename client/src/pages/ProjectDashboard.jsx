@@ -43,7 +43,7 @@ export default function ProjectDashboard() {
     <>
       <nav className="crumbs"><Link to="/">Projects</Link> / <span>{p.name}</span></nav>
       {p.company_id !== me.company.id && (
-        <div className="note info managed-note"><span><b>Managed project.</b> You're working on this project for its owner as part of the remote PM team service. PDFs carry the owner's branding.</span></div>
+        <div className="note info managed-note"><span><b>Managed project.</b> You're working on this project for its owner as part of a Proj4D service (remote PM team or set-up package). PDFs carry the owner's branding.</span></div>
       )}
       <div className="page-head">
         <div>
@@ -64,6 +64,7 @@ export default function ProjectDashboard() {
             <div className="menu-list">
               <button onClick={() => setModal('edit')}>Edit project details</button>
               <button onClick={() => setModal('programme')}>Upload work programme</button>
+              {p.company_id === me.company.id && <button onClick={() => navigate(`/projects/${p.id}/setup`)}>Set-up package</button>}
               {p.company_id === me.company.id && (
                 <button onClick={() => navigate(`/projects/${p.id}/pm-service`)}>
                   Remote PM team{!['professional', 'business'].includes(me.company.billing?.plan) && <span className="premium-tag">Professional</span>}
@@ -85,7 +86,7 @@ export default function ProjectDashboard() {
                 Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Starter</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/programme-generator`)}>
-                Generate programme with AI{!me.company.billing?.features.programmes && <span className="premium-tag">Starter</span>}
+                Generate programme with AI{!me.company.billing?.features.programmes && !me.company.billing?.credits && <span className="premium-tag">Starter</span>}
               </button>
               {me.user.role === 'admin' && <button className="danger" onClick={deleteProject}>Delete project</button>}
             </div>

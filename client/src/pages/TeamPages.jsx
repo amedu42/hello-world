@@ -360,6 +360,16 @@ export function AdminPage() {
     }
   };
 
+  const giveCredits = async (c) => {
+    const n = prompt(`AI programme credits to give ${c.name} (a negative number takes them away). They have ${c.billing.credits || 0}.`, '1');
+    if (n === null || !Number(n)) return;
+    try {
+      await api.post(`/api/admin/addons/companies/${c.id}/credits`, { credits: Number(n), note: 'Given by Proj4D' });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
   const setBilling = async (c, body, question) => {
     if (question && !confirm(question)) return;
     try {
@@ -425,6 +435,7 @@ export function AdminPage() {
                             ))}
                           </select>
                           <button className="btn ghost sm" onClick={() => setBilling(c, { extend_trial_days: 7 }, `Add 7 trial days for ${c.name}?`)}>+7 trial days</button>
+                          <button className="btn ghost sm" onClick={() => giveCredits(c)} title="Give or take away AI programme credits">Credits{c.billing.credits ? ` (${c.billing.credits})` : ''}</button>
                         </div>
                       </td>
                       <td className="right nowrap">
@@ -448,6 +459,7 @@ export function AdminPage() {
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
           <PmRequests />
+          <SetupPackages />
           <Partners />
           <AIUsage />
           <PriceEditor />
@@ -781,6 +793,17 @@ function PriceEditor() {
                 )))}
               </tr>
             ))}
+            {[['credits_1', 'AI programme credit', '1 credit'], ['credits_5', 'AI programme credits', 'pack of 5'], ['credits_10', 'AI programme credits', 'pack of 10'], ['setup', 'Set-up package', 'per project']].map(([k, label, sub]) => (
+              <tr key={k}>
+                <td><b>{label}</b><div className="muted small">{sub} · one-off</div></td>
+                {['NGN', 'USD'].map((c) => (
+                  <td key={c} className="num" colSpan={2}>
+                    <input className="price-input" type="number" min="1" value={val(k, c, 'once')} aria-label={`${label} ${sub} ${c}`}
+                      onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key(k, c, 'once')]: e.target.value })); }} />
+                  </td>
+                ))}
+              </tr>
+            ))}
             {[['pm_service_professional', 'Professional'], ['pm_service', 'Business']].map(([k, label]) => (
               <tr key={k}>
                 <td><b>Remote PM team</b><div className="muted small">per project · {label}</div></td>
@@ -799,6 +822,63 @@ function PriceEditor() {
         {saved && <span className="muted small">Prices saved.</span>}
         <button className="btn primary sm" disabled={!Object.keys(draft).length} onClick={save}>Save prices</button>
       </div>
+    </section>
+  );
+}
+
+const SETUP_STATUS = { paid: ['risk', 'Paid, to start'], in_progress: ['active', 'In progress'], done: ['ahead', 'Done'], cancelled: ['', 'Cancelled'] };
+
+/** Paid set-up packages (platform admin): start them, then mark them done (which ends the team's access). */
+function SetupPackages() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api.get('/api/admin/addons/setup-packages').then((d) => setRows(d.packages)).catch((e) => setError(e.message)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const act = async (s, action, ask) => {
+    const note = prompt(ask, '');
+    if (note === null) return;
+    try {
+      await api.put(`/api/admin/addons/setup-packages/${s.id}`, { action, note });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  if (!rows) return error ? <ErrorNote error={error} /> : null;
+  const open = rows.filter((r) => r.status === 'paid').length;
+  return (
+    <section className="card">
+      <h2 className="no-margin">Set-up packages {open > 0 && <span className="status-tag behind">{open} to start</span>}</h2>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {rows.length === 0 ? (
+        <p className="muted">None yet. Customers buy the set-up package from a project's More menu.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table stack-mobile">
+            <thead><tr><th>Project</th><th>Bought by</th><th>Notes</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const [cls, label] = SETUP_STATUS[r.status] || ['', r.status];
+                return (
+                  <tr key={r.id}>
+                    <td className="cell-title"><b>{r.project_name}</b><div className="muted small">{r.company_name}</div></td>
+                    <td data-label="Bought by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">Paid {fmtDateTime(r.paid_at)}{r.amount ? ` · ${r.currency === 'USD' ? '$' : '₦'}${Number(r.amount).toLocaleString()}` : ''}</div></td>
+                    <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
+                    <td data-label="Status"><span className={`status-tag ${cls}`}>{label}</span>{r.done_at && <div className="muted small">{fmtDateTime(r.done_at).split(',')[0]}</div>}</td>
+                    <td className="right nowrap">
+                      {r.status === 'paid' && <button className="btn primary sm" onClick={() => act(r, 'start', 'Start: optional note for the customer (e.g. training date)')}>Start</button>}{' '}
+                      {['paid', 'in_progress'].includes(r.status) && <button className="btn ghost sm" onClick={() => act(r, 'done', 'Mark done: optional message emailed to the customer. Your team loses access to the project.')}>Mark done</button>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">While a package is paid and not done, your team can open the project from the Projects list.</p>
     </section>
   );
 }

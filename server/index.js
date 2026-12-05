@@ -28,6 +28,7 @@ import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
+import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
@@ -731,6 +732,8 @@ app.use('/api', progressReportsRouter);
 app.use('/api', portalAdminRouter);
 app.use('/api', pmRouter);
 app.use('/api/admin/pm-services', pmAdminRouter);
+app.use('/api', addonsRouter);
+app.use('/api/admin/addons', addonsAdminRouter);
 app.use('/api', attendanceRouter);
 app.use('/api', materialsRouter);
 app.use('/api', costsRouter);

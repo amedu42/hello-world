@@ -1239,6 +1239,15 @@ label.sig-here input { margin-top: 3px; }
 
 /* Founding price */
 .note.founding-offer { background: #fff7e0; border-color: #f2d27a; color: var(--ink, #1c2430); }
+.credits-card { display: grid; gap: 16px; }
+.credit-balance { font-size: 15px; color: var(--muted, #5b6675); white-space: nowrap; }
+.credit-balance b { font-size: 26px; color: var(--ink, #1c2430); margin-right: 2px; }
+.credit-packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.credit-pack { border: 1px solid var(--line, #e3e7ee); border-radius: 12px; padding: 14px; display: grid; gap: 4px; justify-items: start; }
+.credit-pack .btn { margin-top: 8px; }
+.credit-size { font-weight: 700; }
+.credit-price { font-size: 22px; font-weight: 800; }
+@media (max-width: 640px) { .credit-packs { grid-template-columns: 1fr; } }
 .plan-price .list-price { display: inline-block; font-size: 0.55em; font-weight: 500; color: var(--muted); }
 .founding-note { color: #8a5a00; font-weight: 600; margin-top: 2px; }
 
