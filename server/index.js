@@ -24,6 +24,7 @@ import { renderLanding, renderPricing } from './landing.js';
 import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { partnersRouter } from './partners.js';
+import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
@@ -69,6 +70,7 @@ app.use(
 );
 app.use(loadSession);
 app.use(sameOrigin);
+app.use(aiContext); // lets AI calls record which company they were for
 app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
 app.use('/api/public', publicRouter); // homepage forms (no login)
@@ -77,6 +79,7 @@ app.use('/shared', sharedRouter);
 app.use('/shared', meetingsSharedRouter); // meeting agendas and minutes: secure link, no login // documents issued by transmittal: secure link, no login
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use('/api', partnersRouter); // partner signup links (the lookup needs no login; the admin routes check it)
+app.use('/api', aiUsageRouter); // platform admin: AI cost per company
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
 app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireVerified(req, res, next)));

@@ -329,8 +329,13 @@ export default function ProgrammeGeneratorPage() {
           ) : (
             <p className="muted small">Check the dates and documents, then generate. You can edit the result before using it.</p>
           )}
+          {data.allowance && data.allowance.limit > 0 && (
+            <p className={`small ${data.allowance.left > 0 ? 'muted' : 'bad-text'}`}>
+              {allowanceText(data.allowance)}
+            </p>
+          )}
         </div>
-        <button className="btn primary" onClick={generate} disabled={locked || !data.ai || !inputs.start_date}>
+        <button className="btn primary" onClick={generate} disabled={locked || !data.ai || !inputs.start_date || (data.allowance?.left === 0 && !data.allowance.exempt)}>
           <Sparkle /> {generating ? 'Generating…' : d.plan ? 'Generate again' : 'Generate programme'}
         </button>
       </section>
@@ -631,4 +636,11 @@ function ImportModal({ data, onClose, onDone }) {
       )}
     </Modal>
   );
+}
+
+function allowanceText(a) {
+  const renews = a.resets_on ? new Date(a.resets_on + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'long', timeZone: 'UTC' }) : '';
+  if (a.trial) return `${a.used} of ${a.limit} AI programmes used in your free trial.${a.left > 0 ? '' : ' Choose a plan to generate more.'}`;
+  const used = `${a.used} of ${a.limit} AI programmes used this month${a.fair_use ? ' (fair use)' : ''}.`;
+  return a.left > 0 ? `${used} Your allowance renews on ${renews}.` : `${used} You can generate again from ${renews}${a.fair_use ? '' : ', or upgrade for more'}.`;
 }

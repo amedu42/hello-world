@@ -186,10 +186,14 @@ export default function BillingPage() {
         <div className="hero-stats">
           {usageRow('Members', b.usage.members, b.limits.members)}
           {usageRow('Projects', b.usage.projects, b.limits.projects)}
-          <div className="stat">
-            <div className="stat-label">Features</div>
-            <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'Core'}</div>
-          </div>
+          {b.programmes ? (
+            usageRow(b.programmes.trial ? 'AI programmes (trial)' : 'AI programmes this month', b.programmes.used, b.programmes.limit)
+          ) : (
+            <div className="stat">
+              <div className="stat-label">Features</div>
+              <div className="stat-value small-value">{Object.values(b.features).every(Boolean) ? 'All' : Object.values(b.features).some(Boolean) ? 'Some' : 'Core'}</div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -260,7 +264,7 @@ export default function BillingPage() {
               <ul className="plan-features">
                 <li><b>{limitText(p.members, 'members')}</b></li>
                 <li><b>{limitText(p.projects, 'projects')}</b></li>
-                {p.programmes_per_day > 0 && <li><b>Up to {p.programmes_per_day} AI programmes a day</b></li>}
+                {p.programmes_per_month > 0 && <li><b>{p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></li>}
                 {FEATURES[p.key].map((f) => (
                   <li key={f}>{f}</li>
                 ))}

@@ -11,7 +11,7 @@ import { db, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, isPlatformAdmin } from './auth.js';
 import { aiEnabled, describeAIError, generateProgrammePlan } from './ai.js';
 import { renderProgrammePdf } from './programmePdf.js';
-import { planOf } from './plans.js';
+import { planOf, programmeAllowance } from './plans.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS programme_drafts (
@@ -55,8 +55,6 @@ export function hasProgrammeAccess(req) {
   return planOf(req.company.id).features.programmes;
 }
 
-/** Generations per company per day: the plan's allowance, or PROGRAMME_DAILY_LIMIT if set. */
-const dailyLimit = (req) => Number(process.env.PROGRAMME_DAILY_LIMIT) || planOf(req.company.id).programmes_per_day || 10;
 
 // ------------------------------------------------------------------ dates & calendar
 
@@ -557,7 +555,7 @@ function view(req, project, d) {
   const out = {
     access: hasProgrammeAccess(req),
     ai: aiEnabled(),
-    daily_limit: dailyLimit(req),
+    allowance: { ...programmeAllowance(req.company.id), exempt: isPlatformAdmin(req.user) },
     max_total_mb: Math.round(MAX_TOTAL_BYTES / 1024 / 1024),
     project: { id: project.id, name: project.name, activity_count: db.prepare('SELECT COUNT(*) n FROM activities WHERE project_id = ?').get(project.id).n },
   };
@@ -673,11 +671,19 @@ programmeGenRouter.post(
     if (!d.files.length && d.inputs.notes.trim().length < 40) {
       throw new HttpError(400, 'Upload the drawings and BOQ, or describe the work in the notes, so the AI has something to plan from.');
     }
-    const used = db.prepare("SELECT COUNT(*) n FROM programme_generations WHERE company_id = ? AND created_at > datetime('now', '-1 day')").get(req.company.id).n;
-    const limit = dailyLimit(req);
-    if (used >= limit && !isPlatformAdmin(req.user)) throw new HttpError(429, `Your company has used today's ${limit} programme generations. Please try again tomorrow.`);
+    const a = programmeAllowance(req.company.id);
+    if (a.left <= 0 && !isPlatformAdmin(req.user)) {
+      const resets = new Date(a.resets_on + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+      throw new HttpError(
+        429,
+        a.trial
+          ? `Your free trial includes ${a.limit} AI programmes and your company has used them all. Choose a plan to generate more.`
+          : `Your company has used this month's ${a.limit} AI programmes${a.fair_use ? ' (the fair use limit)' : ''}. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}.`
+      );
+    }
 
-    db.prepare('INSERT INTO programme_generations (company_id, project_id) VALUES (?, ?)').run(req.company.id, p.id);
+    // Counted now so two clicks can't both pass the check; given back if the AI fails.
+    const gen = db.prepare('INSERT INTO programme_generations (company_id, project_id) VALUES (?, ?)').run(req.company.id, p.id).lastInsertRowid;
     saveDraft(p.id, { status: 'generating', error: null });
     res.json(view(req, p, loadDraft(p.id)));
 
@@ -693,6 +699,7 @@ programmeGenRouter.post(
         saveDraft(p.id, { status: 'ready', plan, error: null, generated_at: new Date().toISOString(), generated_by: who });
       } catch (e) {
         console.error('Programme generation failed:', e);
+        db.prepare('DELETE FROM programme_generations WHERE id = ?').run(gen);
         saveDraft(p.id, { status: 'failed', error: describeAIError(e) });
       }
     })();

@@ -130,7 +130,7 @@ project shares in the portal, sent as one notification a minute after someone's 
 |---|---|---|---|---|
 | Team members | 3 | 10 | 30 | Unlimited |
 | Projects | 2 | 10 | Unlimited | Unlimited |
-| AI summaries, programme generator, PDF programmes | – | ✓ (5 a day) | ✓ (20 a day) | ✓ (50 a day) |
+| AI summaries, programme generator, PDF programmes | – | ✓ (10 programmes a month) | ✓ (30 a month) | ✓ (fair use, up to 100 a month) |
 | AI from site notes, insights, progress reports | – | – | ✓ | ✓ |
 | Costs, variations, payments; RFIs, instructions, documents, meetings | – | – | ✓ | ✓ |
 | Client portal (users per project) | – | – | 5 | Unlimited |
@@ -148,6 +148,10 @@ project shares in the portal, sent as one notification a minute after someone's 
   at the list price. Admins are emailed 14 days before. If Paystack refuses, the platform admin is emailed and it is retried. Founding prices are edited with the other
   prices in Platform admin; an empty founding price means none. `PROJ4D_BILLING_JOBS=off` turns the job off.
 - **Trial:** every new company gets 14 days of every feature, with no card. Afterwards it moves to Free unless it subscribes.
+- **AI programmes:** the allowance is per calendar month (UTC) and renews on the 1st; the trial includes 10 for the whole trial
+  (`TRIAL_PROGRAMMES`). A generation that fails is given back. `PROGRAMME_MONTHLY_LIMIT` overrides every plan's allowance.
+- **AI cost per company:** every AI call is logged in `ai_usage` with its feature, model, tokens and an estimated cost in US
+  dollars at Anthropic's list prices (`server/aiUsage.js`). Platform admin shows the cost per company for each month.
 - **Partner links:** in Platform admin → Partner links, create a link such as `/signup?partner=acme`. Companies that sign up
   through it get a longer trial (30 days by default, up to 90) and are counted against the partner (signups, on trial, paying).
 - **Payments** go through **Paystack**, by card, bank transfer or USSD, in NGN or USD. Subscriptions renew automatically. A cancelled plan
@@ -198,7 +202,7 @@ Settings are environment variables. Locally they go in `.env` (see `.env.example
 | `ANTHROPIC_API_KEY` | Turns on the AI features. |
 | `CLAUDE_MODEL` | Claude model to use. Default `claude-opus-5-5`. |
 | `PROJ4D_AI` | `off` turns AI off even when a key is set. |
-| `PROGRAMME_DAILY_LIMIT` | Overrides each plan's daily allowance for AI programme generation. |
+| `PROGRAMME_MONTHLY_LIMIT` | Overrides each plan's monthly allowance of AI programmes (and the trial's). |
 | **Email** | |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Any SMTP provider (e.g. Resend, Brevo, Mailgun). Port 587 is usual. |
 | `MAIL_FROM` | Sender, e.g. `Proj4D <no-reply@yourdomain.com>`. Use a domain you have verified with your email provider. |

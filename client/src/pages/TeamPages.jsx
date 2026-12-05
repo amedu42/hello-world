@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
@@ -449,11 +449,78 @@ export function AdminPage() {
           </section>
           <PmRequests />
           <Partners />
+          <AIUsage />
           <PriceEditor />
           <DemoRequests />
         </>
       )}
     </>
+  );
+}
+
+/** AI cost per company for a month: calls, estimated cost at Anthropic's list prices, and which features used it. */
+function AIUsage() {
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    api.get(`/api/admin/ai-usage?month=${month}`).then(setData).catch((e) => setError(e.message));
+  }, [month]);
+  const months = [];
+  const first = data?.first_month && data.first_month < thisMonth ? data.first_month : thisMonth;
+  for (let d = new Date(thisMonth + '-01T00:00:00Z'); d.toISOString().slice(0, 7) >= first && months.length < 24; d.setUTCMonth(d.getUTCMonth() - 1)) months.push(d.toISOString().slice(0, 7));
+  const label = (m) => new Date(m + '-01T00:00:00Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const usd = (n) => `$${(n || 0).toFixed(n >= 100 ? 0 : 2)}`;
+  return (
+    <section className="card">
+      <div className="row between wrap gap">
+        <h2 className="no-margin">AI usage</h2>
+        <select className="auto-width" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          {months.map((m) => <option key={m} value={m}>{label(m)}</option>)}
+        </select>
+      </div>
+      <p className="muted small">AI calls per company and their estimated cost at Anthropic’s list prices, in US dollars. Months run 1st to 1st (UTC).</p>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {!data ? null : !data.companies.length ? (
+        <p className="muted small">No AI use in {label(month)}.</p>
+      ) : (
+        <>
+          <p className="small">
+            <b>{usd(data.total.cost_usd)}</b> in total · {data.total.calls} AI calls · {data.total.programmes} AI programmes
+          </p>
+          <div className="table-scroll">
+            <table className="table compact stack-mobile">
+              <thead><tr><th>Company</th><th>Plan</th><th className="num">AI programmes</th><th className="num">AI calls</th><th className="num">Est. cost</th><th /></tr></thead>
+              <tbody>
+                {data.companies.map((c) => (
+                  <Fragment key={c.company_id ?? 0}>
+                    <tr>
+                      <td className="cell-title"><b>{c.name}</b></td>
+                      <td data-label="Plan">{c.plan_name ? `${c.plan_name}${c.source === 'trial' ? ' (trial)' : c.source === 'complimentary' ? ' (free)' : ''}` : '–'}</td>
+                      <td className="num" data-label="AI programmes"><span className="nowrap">{c.programmes}{c.programme_limit ? <span className="muted"> / {c.programme_limit}</span> : null}</span></td>
+                      <td className="num" data-label="AI calls">{c.calls}</td>
+                      <td className="num" data-label="Est. cost"><b>{usd(c.cost_usd)}</b></td>
+                      <td className="right">{c.features.length > 0 && <button className="btn ghost sm" onClick={() => setOpen(open === c.company_id ? null : c.company_id)}>{open === c.company_id ? 'Hide' : 'By feature'}</button>}</td>
+                    </tr>
+                    {open === c.company_id && (
+                      <tr className="sub-row">
+                        <td colSpan={6}>
+                          <ul className="ai-features">
+                            {c.features.map((f) => <li key={f.feature}><span>{f.label}</span><span className="muted">{f.calls} {f.calls === 1 ? 'call' : 'calls'}</span><b>{usd(f.cost_usd)}</b></li>)}
+                          </ul>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

@@ -1,7 +1,7 @@
 // Public homepage (marketing site). Plain server-rendered HTML so it loads fast and search engines
 // can read it. Links into the app use APP_ORIGIN when the homepage and app are on different domains
 // (e.g. proj4d.com and app.proj4d.com); otherwise they are relative.
-import { FOUNDING_MONTHS, TRIAL_DAYS, foundingLimit } from './plans.js';
+import { FOUNDING_MONTHS, PLANS, TRIAL_DAYS, TRIAL_PROGRAMMES, foundingLimit } from './plans.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -956,7 +956,10 @@ const PRICING_FAQ = [
   ['Which plan do I need for cost control or quality?', 'Cost control, variations, payment applications and certificates, RFIs, site instructions, the drawing register and meetings come with Professional. Inspections and hold points, snags, NCRs, tests, the risk register and safety incidents come with Business. You can try them all during the free trial.'],
   ['Are electronic signatures included?', 'Yes, on every plan. Each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app or the client portal. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
   ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
-  ['What is the daily AI programme limit?', 'The number of work programmes your company can generate with AI each day: 5 on Starter, 20 on Professional and 50 on Business. Editing and downloading a programme doesn’t count.'],
+  [
+    'How many AI programmes can we generate?',
+    `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional. Business is fair use, up to ${PLANS.business.programmes_per_month} a month. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
+  ],
   ['What is the remote PM team?', 'An optional add-on for Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'For large contractors or several companies under one group, book a demo and we’ll talk about the right setup.'],
 ];
@@ -1023,7 +1026,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
         <ul class="ticks">
           <li>${icon('check')}<span><b>${esc(limit(p.members, 'members'))}</b></span></li>
           <li>${icon('check')}<span><b>${esc(limit(p.projects, 'projects'))}</b></span></li>
-          ${p.programmes_per_day ? `<li>${icon('check')}<span><b>Up to ${p.programmes_per_day} AI programmes a day</b></span></li>` : ''}
+          ${p.programmes_per_month ? `<li>${icon('check')}<span><b>${p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></span></li>` : ''}
           ${(PLAN_CARD_FEATURES[p.key] || []).map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
           ${free ? `<li class="no"><span>No AI features</span></li>` : ''}
         </ul>
@@ -1053,7 +1056,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ]],
     ['AI', [
       ['AI report summaries', (p) => has(p, 'summaries')],
-      ['AI work programme generator', (p) => (p.features.programmes ? `${p.programmes_per_day} a day` : no)],
+      ['AI work programme generator', (p) => (p.features.programmes ? (p.fair_use ? `Fair use (up to ${p.programmes_per_month} a month)` : `${p.programmes_per_month} a month`) : no)],
       ['Read PDF programmes with AI', (p) => has(p, 'programme_pdf')],
       ['Fill reports from site notes with AI', (p) => has(p, 'notes')],
       ['AI project insights', (p) => has(p, 'insights')],

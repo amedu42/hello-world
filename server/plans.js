@@ -24,10 +24,10 @@ export const AI_FEATURE_NAMES = {
 };
 // Business also has risks (the risk register).
 export const PLANS = {
-  free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_day: 0, client_seats: 0, blurb: 'For small teams getting started' },
-  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_day: 5, client_seats: 0, blurb: 'AI report summaries and work programmes' },
-  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_day: 20, client_seats: 5, blurb: 'Costs, payments, RFIs, meetings and client reports' },
-  business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: { ...ALL_AI, risks: true, quality: true },  programmes_per_day: 50, client_seats: null, blurb: 'Adds quality and safety, for larger contractors' },
+  free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_month: 0, client_seats: 0, blurb: 'For small teams getting started' },
+  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_month: 10, client_seats: 0, blurb: 'AI report summaries and work programmes' },
+  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_month: 30, client_seats: 5, blurb: 'Costs, payments, RFIs, meetings and client reports' },
+  business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: { ...ALL_AI, risks: true, quality: true }, programmes_per_month: 100, fair_use: true, client_seats: null, blurb: 'Adds quality and safety, for larger contractors' },
 };
 /** The cheapest plan that includes an AI feature (for upgrade messages). */
 export const planWith = (feature) => Object.values(PLANS).sort((a, b) => a.rank - b.rank).find((p) => p.features[feature]);
@@ -312,6 +312,32 @@ export function usage(companyId) {
   };
 }
 
+// AI work programmes a company can generate per calendar month (UTC). Business is sold as "fair use" with a hard cap of
+// programmes_per_month; the trial gets TRIAL_PROGRAMMES whatever plan it shows. PROGRAMME_MONTHLY_LIMIT overrides both.
+export const TRIAL_PROGRAMMES = 10;
+const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+const sqlTime = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
+
+export function programmeAllowance(companyId) {
+  const b = companyBilling(companyId);
+  const start = monthStart();
+  const next = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
+  // A company that pays while still inside its trial gets its paid plan's allowance.
+  const c = db.prepare('SELECT plan, current_period_end FROM companies WHERE id = ?').get(companyId);
+  const paidPlan = c && PAID.includes(c.plan) && Date.parse(c.current_period_end || 0) > Date.now() ? PLANS[c.plan] : null;
+  const trial = b.source === 'trial' && !paidPlan;
+  const plan = b.source === 'trial' && paidPlan ? paidPlan : b.plan;
+  const limit = Number(process.env.PROGRAMME_MONTHLY_LIMIT) || (trial ? TRIAL_PROGRAMMES : plan.programmes_per_month || 0);
+  let used = 0;
+  try {
+    // The trial's allowance covers the whole trial, not each calendar month of it.
+    used = db.prepare('SELECT COUNT(*) n FROM programme_generations WHERE company_id = ? AND created_at >= ?').get(companyId, trial ? '0' : sqlTime(start)).n;
+  } catch {
+    // table not created yet (programmeGen.js creates it)
+  }
+  return { limit, used, left: Math.max(0, limit - used), fair_use: Boolean(plan.fair_use) && !trial, trial, resets_on: trial ? null : next.toISOString().slice(0, 10) };
+}
+
 /** Public summary for /me and the billing page. */
 export function billingSummary(companyId) {
   const b = companyBilling(companyId);
@@ -325,6 +351,7 @@ export function billingSummary(companyId) {
     limits: { members: plan.members, projects: plan.projects },
     features: { ...plan.features },
     usage: usage(companyId),
+    programmes: plan.features.programmes ? programmeAllowance(companyId) : null,
     subscription: b.subscription,
     override: b.override,
     founding: foundingStatus(companyId),
