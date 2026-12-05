@@ -199,6 +199,28 @@ Read it in the client portal: ${link}
   return { subject: `New ${typeName} for ${project}`, text, html };
 }
 
+/** To a company's admins: a project deleted 90 days ago has now been removed for good. */
+export function projectRemovedEmail({ name, company, project, code, deletedOn, deletedBy, days, link }) {
+  const label = code ? `${project} (${code})` : project;
+  const text = `Hi ${name},
+
+${label} has been permanently removed from ${company}'s Proj4D account.
+
+It was deleted on ${deletedOn}${deletedBy ? ` by ${deletedBy}` : ''} and could be restored for ${days} days. That period has now ended, so the project and everything in it (reports, photos, documents, costs, comments, signatures and other files) have been deleted and can't be recovered.
+
+You don't need to do anything. Your other projects are not affected.${link ? `
+
+Your projects: ${link}` : ''}
+
+– Proj4D`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p><b>${esc(label)}</b> has been permanently removed from ${esc(company)}'s Proj4D account.</p>
+  <p>It was deleted on ${esc(deletedOn)}${deletedBy ? ` by ${esc(deletedBy)}` : ''} and could be restored for ${days} days. That period has now ended, so the project and everything in it (reports, photos, documents, costs, comments, signatures and other files) have been deleted and can't be recovered.</p>
+  <p>You don't need to do anything. Your other projects are not affected.</p>
+  ${link ? `<p style="margin:22px 0">${button(link, 'Open your projects')}</p>` : ''}`, `Sent to the admins of ${esc(company)}`);
+  return { subject: `${project} has been permanently removed`, text, html };
+}
+
 /** A project was deleted (removed from the portal) or restored (back in the portal). */
 export function clientProjectStatusEmail({ clientName, company, project, restored, link }) {
   if (restored) {
