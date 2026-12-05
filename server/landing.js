@@ -29,52 +29,85 @@ const ICONS = {
   portal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="12" cy="14.5" r="2.5"/>',
   pm: '<circle cx="9" cy="7" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><path d="M15 15h4M15 18h3"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+  quality: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 12.5l2.3 2.3 4.7-4.8"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/>',
+  sign: '<path d="M3 17c2.5-3.5 4.5-9 6.5-9 1.6 0 .2 6.5 2 6.5 1.4 0 2.3-3 3.5-3 1 0 1 2 2.3 2 .8 0 1.5-.6 2.7-1.5"/><path d="M3 21h18"/>',
+  rfi: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 114 2c-1 .7-1.6 1.2-1.6 2.4"/><path d="M12 17h.01"/>',
+  meeting: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 9h10M7 12.5h6"/>',
+  risk: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+  variation: '<path d="M4 7h11l-3-3M20 17H9l3 3"/>',
 };
 const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const ticks = (items) => `<ul class="ticks">${items.map((t) => `<li>${icon('check')}<span>${t}</span></li>`).join('')}</ul>`;
 
 const STAGES = [
-  ['gantt', 'Plan', 'AI drafts the work programme from your drawings and BOQ. Or upload the one you already have.', '#plan'],
+  ['gantt', 'Plan', 'AI drafts the work programme from your drawings and BOQ, or upload the one you have.', '#plan'],
   ['report', 'Track', 'Daily site reports, attendance and materials registers, filed from any phone.', '#track'],
-  ['pdf', 'Report', 'Weekly, monthly, status and milestone reports, published to your clients’ own portal.', '#report'],
-  ['progress', 'Decide', 'Live progress against plan, slippage warnings, AI insights and alerts.', '#decide'],
+  ['money', 'Control', 'Budget, cost to date, valuations, payment certificates and variations.', '#cost'],
+  ['quality', 'Assure', 'Inspections, hold points, snags, NCRs, risks and safety incidents.', '#quality'],
+  ['rfi', 'Communicate', 'RFIs, site instructions, drawings, meetings, minutes and actions.', '#comms'],
+  ['pdf', 'Report', 'Signed reports and a client portal where clients approve, certify and comment.', '#report'],
 ];
 
-const FEATURES = [
-  ['gantt', 'AI work programme generator', 'Drawings, BOQ and dates in; a phased, linked programme out, as a Gantt PDF or MS Project XML.'],
-  ['programme', 'Programme import', 'Bring your existing programme from Excel, CSV, MS Project XML, or a PDF read with AI.'],
-  ['report', 'Daily progress reports', 'Work done, crew, plant, weather, deliveries, visitors, issues and photos, in minutes from site.'],
-  ['ai', 'AI from site notes', 'Write the day in plain words and AI fills in the report; every report gets a written summary.'],
-  ['calendar', 'Weekly and monthly reports', 'Completed work, planned vs actual, look-ahead and challenges, written up from your data.'],
-  ['flag', 'Status and milestone reports', 'Schedule variance in days, forecast finish, phase completion and target vs actual milestones.'],
-  ['progress', 'Live progress vs plan', 'Duration-weighted progress and an S-curve that update with every report, with slippage flagged early.'],
-  ['attendance', 'Attendance register', 'Present, late or absent with reasons, headcount by trade and monthly sheets for payroll.'],
-  ['materials', 'Materials register', 'Deliveries, usage and wastage, live stock on hand, low-stock alerts and usage by activity.'],
-  ['pdf', 'Branded PDF reports', 'Every report in your logo and colours. On higher plans, your brand only, with no Proj4D footer.'],
-  ['bell', 'Reminders and alerts', 'Push notifications for the register, the daily report, high-severity issues, low stock and slippage.'],
-  ['team', 'Teams across companies', 'Admins and members per company. Consultants and subcontractors use one login with every company they work for.'],
-  ['portal', 'Client portal', 'Clients follow their project in your branding: progress, milestones, reports and photos. Nothing else.'],
-  ['pm', 'Remote PM team', 'On the Business plan, add our experienced project managers to run a project with your site team.'],
-  ['phone', 'Install on any device', 'Android, iPhone and desktop, straight from the browser, with reminders as notifications.'],
-  ['shield', 'Private and secure', 'Each company’s data is private, logins are protected and every connection is encrypted.'],
+const FEATURE_GROUPS = [
+  ['gantt', 'Plan and track', 'Every plan', [
+    ['AI work programme generator', 'Drawings, BOQ and dates in; a phased, linked programme out, as a Gantt PDF or MS Project XML.'],
+    ['Programme import', 'Excel, CSV, MS Project XML, or a PDF programme read with AI.'],
+    ['Daily site reports', 'Progress, crew, plant, weather, deliveries, issues and photos, filed from site, or written from plain notes by AI.'],
+    ['Attendance and materials', 'The morning register, headcount by trade, stock on hand and low-stock alerts.'],
+  ]],
+  ['money', 'Cost and contracts', 'Professional and Business', [
+    ['Budget and cost control', 'Budget lines from your BOQ, value of work done, cost to date and forecast final cost.'],
+    ['Valuations and payment certificates', 'Interim payment applications, certified by the QS in the portal, with retention and payments.'],
+    ['Variations and extensions of time', 'Priced quotations, client approval, added tasks and the new completion date.'],
+  ]],
+  ['quality', 'Quality and safety', 'Business', [
+    ['Inspections and hold points', 'Checklists for every trade; hold points released by the consultant before work continues.'],
+    ['Snags, NCRs and tests', 'Defects with before-and-after photos, non-conformances and test results, tracked to close-out.'],
+    ['Risk register and incidents', 'Scored risks with actions and reviews, safety incidents and days since a lost-time injury.'],
+  ]],
+  ['rfi', 'Communication', 'Professional and Business', [
+    ['RFIs', 'Questions to the consultants with a date needed, answered in the portal, with an RFI register.'],
+    ['Site instructions', 'Issued by the client in the portal, or verbal instructions confirmed in writing.'],
+    ['Drawings and transmittals', 'A document register with revisions, and transmittals that record who got what.'],
+    ['Meetings and actions', 'Agendas that fill themselves from the project, minutes, and an action log that follows up.'],
+  ]],
+  ['portal', 'Clients and reporting', 'Reports on Professional and Business', [
+    ['Weekly, monthly, status and milestone reports', 'Figures from your records, a narrative from AI, edited and approved by you.'],
+    ['Client portal', 'Progress, reports and photos in your branding, plus approvals, certificates and instructions.'],
+    ['Electronic signatures', 'Sign reports, certificates, variations, inspections and minutes with a saved signature.'],
+    ['Comments on reports', 'Clients ask questions on a report; your team replies and marks them accepted or noted.'],
+  ]],
+  ['team', 'Your team and platform', 'Every plan', [
+    ['Teams across companies', 'One login for consultants and subcontractors who work with several companies.'],
+    ['Remote PM team', 'On the Business plan, our project managers run a project with your site team.'],
+    ['Reminders and alerts', 'Push notifications for reports, serious issues, low stock, budget overruns and slippage.'],
+    ['Any device, private and secure', 'Install it on Android, iPhone or desktop. Each company’s data stays private.'],
+  ]],
 ];
 
 const STEPS = [
-  ['Set up the project', 'Create the project, then generate the programme with AI or upload your own. Add your crew and materials.'],
+  ['Set up the project', 'Generate the programme with AI or upload your own, import the budget from your BOQ and invite your team and client.'],
   ['Report from site every day', 'The supervisor takes the morning register and files the daily report from their phone each evening.'],
-  ['Publish to your clients', 'Generate the weekly or monthly report, review it and publish: clients get an email and see it in their portal.'],
-  ['Act on what you see', 'Progress, attendance and stock update instantly, with alerts and insights when something needs attention.'],
+  ['Run the contract', 'Record costs, value the work, price variations, inspect the work, raise RFIs and minute every meeting.'],
+  ['Publish, sign and agree', 'Publish signed reports to the portal, where your client certifies, approves, instructs and comments.'],
 ];
 
 const FAQ = [
   ['How much does Proj4D cost?', 'Every new company gets a 7-day free trial of every feature, with no card needed. After that you can stay on the Free plan for as long as you like (up to 3 team members and 2 projects, without the AI features), or choose a paid plan for AI and larger teams. See the plans and pricing page for details, or book a demo and we’ll help you pick the right one.'],
   ['Can AI really create our work programme?', 'Yes. Upload the working drawings (PDF or photos), the bill of quantities and any other documents, set the start and target completion dates and your working days, and AI drafts the phases, tasks, durations and links. Proj4D calculates the dates and critical path. You review and edit it, then download a Gantt PDF or MS Project XML, or use it as the project’s task list.'],
-  ['Which reports can Proj4D produce?', 'Daily progress reports, weekly and monthly progress reports, project status (work-in-progress) reports, milestone tracking reports, attendance and materials registers, and AI-generated work programmes. All download as PDFs in your company branding.'],
+  ['Which reports can Proj4D produce?', 'Daily progress reports; weekly, monthly, project status and milestone reports; payment applications and certificates; variations; inspection, snag and NCR reports; RFI, site instruction and risk registers; meeting minutes; attendance and materials registers; and AI-generated work programmes. All download as PDFs in your company branding.'],
+  ['Can we control costs and payments in Proj4D?', 'Yes, on the Professional and Business plans. Import the budget from your BOQ, record costs as they come in and see the value of work done, cost to date and forecast final cost by budget line. Prepare interim payment applications from site progress; your quantity surveyor or client certifies them in the portal, with retention, and you record the payments. Variations are priced, approved by the client and, when they add time, extend the completion date.'],
+  ['Does Proj4D cover quality and safety?', 'Yes, on the Business plan. Inspect the work against checklists for each trade, with photos. Hold points wait for the consultant to release them in the portal. Snags, non-conformance reports and test results are tracked to close-out, and the risk register and safety incident log sit alongside them, with reviews and actions.'],
+  ['Can consultants answer RFIs and clients issue instructions?', 'Yes, on the Professional and Business plans. Send RFIs to the consultants with the date you need an answer; they reply in the portal and you get an email. Clients can issue site instructions in the portal, and verbal instructions you record on site go to the client to confirm in writing. If an instruction or answer changes the cost or time, raise a variation from it in one click.'],
+  ['How do electronic signatures work?', 'Each person draws their signature once, on a phone or computer, and adds their position. When they sign a report, certificate, variation, inspection, instruction or set of minutes, the signature goes on the PDF with their name, company, the date and time, and a reference. If a signed document is reopened or changed, its signatures are cancelled and it is signed again. Check your contract for any formal signing requirements.'],
+  ['Can clients comment on reports?', 'Yes. Everyone on the project, your team and the client portal users who can see a report, can comment on daily and progress reports. Your team replies and marks each comment accepted or noted, and both sides are emailed so nothing waits unread.'],
   ['Can we edit what the AI writes?', 'Always. AI drafts are just that: you can change any text, choose which tables to include, adjust milestones and photos, and only then publish. The figures themselves come from your own programme and site records, not from the AI.'],
   ['Do I need to install anything?', 'No. Proj4D runs in any modern browser on phones, tablets and computers. You can also install it as an app on Android, iPhone and desktop so it opens from its own icon and sends notifications.'],
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
-  ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients and stakeholders to a project’s client portal. They log in to see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. You choose whether to also share daily reports, site issues, attendance or materials.'],
+  ['Can our clients follow the project?', 'Yes. On the Professional and Business plans you can invite clients, certifiers and consultants to a project’s client portal. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
   ['Can Proj4D run a project for us?', 'Yes. On the Business plan you can add our remote project management team to any project for a monthly fee per project. Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
@@ -145,14 +178,14 @@ h1 em { font-style: normal; color: var(--amber); }
 .float-card span { color: var(--muted); font-size: 13px; }
 
 /* lifecycle */
-.stages { position: relative; z-index: 2; margin-top: 56px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #fff; color: var(--ink); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px -20px rgba(5,14,26,.5); }
-.stage { padding: 26px 24px 24px; text-decoration: none; color: inherit; border-right: 1px solid var(--line); transition: background .15s; position: relative; }
+.stages { position: relative; z-index: 2; margin-top: 56px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: #fff; color: var(--ink); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px -20px rgba(5,14,26,.5); }
+.stage { padding: 24px 20px 22px; text-decoration: none; color: inherit; border-right: 1px solid var(--line); transition: background .15s; position: relative; }
 .stage:last-child { border-right: 0; }
 .stage:hover { background: #f8fafc; }
 .stage .num { font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: .08em; }
-.stage h3 { display: flex; align-items: center; gap: 10px; margin: 6px 0 6px; font-size: 21px; }
+.stage h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; font-size: 19px; }
 .stage h3 .ico { color: var(--navy-2); }
-.stage p { margin: 0; color: var(--ink-2); font-size: 15px; }
+.stage p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 .stage .go { position: absolute; right: 20px; top: 26px; width: 20px; height: 20px; color: var(--amber); opacity: 0; transition: opacity .15s, transform .15s; }
 .stage:hover .go { opacity: 1; transform: translateX(3px); }
 
@@ -222,6 +255,35 @@ h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; margin: 0 0 14px; l
 .pm-list b { color: #fff; }
 .pm-list .ico { color: var(--amber); width: 22px; height: 22px; margin-top: 2px; stroke-width: 2.4; }
 
+/* cost and communication media: wide screenshot on top, document or phone overlapping below */
+.cost-media { padding-bottom: 150px; }
+.report-media.cost-media .card-shot { width: 100%; }
+.cost-media .paper { width: 34%; right: 5%; }
+.comms-media { padding-bottom: 120px; }
+.portal-media.comms-media > .card-shot:first-child { width: 100%; }
+.comms-media .actions-shot { width: 66%; margin-top: 16px; }
+.comms-media .phone-float { width: 28%; right: 2%; }
+
+/* plan tag, sign-off media */
+.plan-tag { display: inline-flex; margin-top: 10px; padding: 5px 12px; border-radius: 99px; background: #eef3f9; color: var(--navy-2); font-size: 13px; font-weight: 700; }
+.sign-media { position: relative; width: 100%; padding-bottom: 70px; }
+.sign-media > .card-shot:first-child { width: 94%; margin-left: auto; }
+.sig-card { position: absolute; left: 0; bottom: 0; width: 50%; transform: rotate(-1.5deg); box-shadow: 0 26px 50px -22px rgba(8,20,35,.55); }
+
+/* feature groups */
+.groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.group { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: border-color .15s, box-shadow .15s; }
+.group:hover { border-color: #c8d3e0; box-shadow: 0 12px 30px -20px rgba(8,20,35,.35); }
+.group h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 19px; }
+.group .ico-wrap { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: #eef3f9; color: var(--navy-2); flex-shrink: 0; }
+.gplan { display: block; margin: 8px 0 16px 52px; font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.group li { padding-left: 14px; border-left: 3px solid #e3e9f1; }
+.group li b { display: block; font-size: 15px; }
+.group li span { display: block; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
+.groups-more { text-align: center; margin: 28px 0 0; font-weight: 700; }
+.groups-more a { text-decoration: none; }
+
 /* features grid */
 .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .feature { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; transition: border-color .15s, box-shadow .15s; }
@@ -285,8 +347,20 @@ footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; j
 footer a { color: #c9d4e2; text-decoration: none; margin-right: 18px; }
 footer a:hover { color: #fff; }
 
+@media (max-width: 1180px) {
+  .nav-links { display: none; }
+  .menu-btn { display: block; margin-left: 4px; }
+  .mobile-menu.open { display: flex; flex-direction: column; gap: 4px; padding: 8px 20px 18px; background: var(--navy); max-height: calc(100vh - 69px); overflow-y: auto; }
+  .mobile-menu a { color: #fff; text-decoration: none; font-weight: 600; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .mobile-menu .btn { margin-top: 10px; }
+}
+@media (min-width: 761px) { .mobile-menu .m-only { display: none; } }
 @media (max-width: 1080px) {
   .feature-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stage:nth-child(3n) { border-right: 0; }
+  .stage:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .outputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-links { gap: 16px; }
@@ -296,8 +370,9 @@ footer a:hover { color: #fff; }
   .showcase.flip .show-text { order: 0; }
   .feature-grid { grid-template-columns: 1fr 1fr; }
   .stages { grid-template-columns: 1fr 1fr; }
-  .stage:nth-child(2) { border-right: 0; }
-  .stage:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  .stage:nth-child(n) { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .stage:nth-child(2n) { border-right: 0; }
+  .stage:nth-last-child(-n+2) { border-bottom: 0; }
   .flow { grid-template-columns: 1fr; }
   .flow-arrow { transform: rotate(90deg); margin: 0 auto; }
   .float-card { left: 8px; }
@@ -305,7 +380,7 @@ footer a:hover { color: #fff; }
 @media (max-width: 860px) { .nav-links { display: none; } }
 @media (max-width: 760px) {
   .nav-cta { display: none; }
-  .menu-btn { display: block; }
+  .menu-btn { display: block; margin-left: auto; }
   .mobile-menu.open { display: flex; flex-direction: column; gap: 4px; padding: 8px 20px 18px; background: var(--navy); }
   .mobile-menu a { color: #fff; text-decoration: none; font-weight: 600; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
   .mobile-menu .btn { margin-top: 10px; }
@@ -313,9 +388,11 @@ footer a:hover { color: #fff; }
   .hero { padding: 40px 0 0; }
   .lead { font-size: 17px; }
   .cta-row .btn { flex: 1 1 100%; }
-  .feature-grid, .platforms, .steps, .outputs, .report-kinds, form.demo-form { grid-template-columns: 1fr; }
+  .feature-grid, .platforms, .steps, .outputs, .report-kinds, form.demo-form, .groups { grid-template-columns: 1fr; }
+  .sig-card { width: 70%; }
+  .sign-media > .card-shot:first-child { width: 100%; }
   .stages { grid-template-columns: 1fr; border-radius: 14px 14px 0 0; }
-  .stage { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px; }
+  .stage, .stage:nth-child(n) { border-right: 0; border-bottom: 1px solid var(--line); padding: 18px 20px; }
   .stage .go { opacity: 1; }
   form.demo-form { padding: 20px; }
   .phone { width: 36%; right: 0; }
@@ -326,6 +403,8 @@ footer a:hover { color: #fff; }
   .paper { width: 48%; }
   .report-media .card-shot { width: 100%; }
   .portal-media .card-shot { width: 100%; }
+  .comms-media .actions-shot { width: 64%; }
+  .cost-media { padding-bottom: 110px; }
   .phone-float { width: 34%; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn:hover, .stage:hover .go { transform: none; } }
@@ -338,7 +417,7 @@ const navHtml = (app, onHome = true) => {
   <div class="wrap">
     <a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="32" height="32" />Proj4D</a>
     <nav class="nav-links" aria-label="Main">
-      <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a>
+      <a href="${h}#plan">Programmes</a><a href="${h}#track">Site reports</a><a href="${h}#cost">Costs</a><a href="${h}#quality">Quality</a><a href="${h}#comms">Communication</a><a href="${h}#portal">Client portal</a><a href="/pricing">Pricing</a>
     </nav>
     <div class="nav-cta">
       <a class="nav-login" href="${app('/login')}">Log in</a>
@@ -347,8 +426,8 @@ const navHtml = (app, onHome = true) => {
     <button class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
   <div class="mobile-menu" id="mobile-menu">
-    <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a href="${app('/login')}">Log in</a>
-    <a class="btn btn-primary" href="${app('/signup')}">Start free trial</a>
+    <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#cost">Costs and payments</a><a href="${h}#quality">Quality and safety</a><a href="${h}#comms">RFIs, instructions and meetings</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="${h}#sign">Signatures and comments</a><a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a class="m-only" href="${app('/login')}">Log in</a>
+    <a class="btn btn-primary m-only" href="${app('/signup')}">Start free trial</a>
   </div>
 </header>`;
 };
@@ -385,9 +464,9 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
   const wa = String(whatsapp).replace(/[^\d]/g, '');
   const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent("Hi, I'd like to know more about Proj4D.")}` : '';
   const year = new Date().getFullYear();
-  const title = 'Proj4D – AI construction project management: programmes, site reports and progress';
+  const title = 'Proj4D – AI construction project management: programmes, site reports, costs and quality';
   const desc =
-    'Proj4D drafts your work programme from drawings and a BOQ with AI, records daily site progress, attendance and materials from any phone, produces weekly, monthly, status and milestone reports, and gives your clients their own project portal. Free 7-day trial.';
+    'Proj4D drafts your work programme with AI, records daily site progress from any phone, controls costs, valuations and variations, tracks quality, RFIs, site instructions and meetings, and gives your clients a portal where they certify, approve, sign and comment. Free 7-day trial.';
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -433,7 +512,7 @@ ${navHtml(app)}
       <div>
         <span class="pill">${icon('ai')} AI-powered construction project management</span>
         <h1>From drawings to handover, <em>every project on track.</em></h1>
-        <p class="lead">Generate your work programme from drawings and a BOQ, record progress from site every day, send reports your clients trust, and give them their own portal to follow the job. One app, on any phone.</p>
+        <p class="lead">Draft the programme with AI, report from site every day, control costs and quality, keep every RFI and instruction on record, and give your clients a portal where they approve, certify and sign. One app, on any phone.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="${app('/signup')}">Start your 7-day free trial</a>
           <a class="btn btn-ghost" href="#demo">Book a demo</a>
@@ -513,11 +592,85 @@ ${navHtml(app)}
   </div>
 </section>
 
-<section class="tinted" id="report">
+<section class="tinted" id="cost">
   <div class="wrap">
     <div class="showcase">
       <div class="show-text">
-        <span class="eyebrow dark">${icon('pdf')} 03 · Report</span>
+        <span class="eyebrow dark">${icon('money')} 03 · Control</span>
+        <h3>Know where the money is, every day</h3>
+        <p>The budget comes from your BOQ and follows the programme. Site progress values the work, costs come in as they’re spent, and you see the forecast final cost long before the final account.</p>
+        ${ticks([
+          'Value of work done, cost to date and forecast final cost, by budget line',
+          'Interim payment applications built from site progress',
+          'Certified by your client’s quantity surveyor in the portal, with retention and payments',
+          'Variations priced, approved by the client and added to the programme, with extensions of time',
+          'Alerts when a line goes over budget or cost runs ahead of the work',
+        ])}
+        <span class="plan-tag">Professional and Business plans</span>
+      </div>
+      <div class="show-media">
+        <div class="report-media cost-media">
+          <div class="card-shot"><img src="/home/cost-control.webp" width="1600" height="831" alt="Cost control overview with budget, value of work done, cost to date, forecast final cost and the payments certified and paid" loading="lazy" /></div>
+          <img class="paper" src="/home/payment-certificate.webp" width="900" height="1273" alt="Interim payment certificate PDF certified by the quantity surveyor" loading="lazy" />
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="quality">
+  <div class="wrap">
+    <div class="showcase flip">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('quality')} 04 · Assure</span>
+        <h3>Get it right first time, and prove it</h3>
+        <p>Inspect the work against a checklist for each trade, from a phone on site. Work behind a hold point waits until the consultant releases it, and every defect is tracked until someone has checked the fix.</p>
+        ${ticks([
+          'Checklists with pass, fail and photos; signed off on site',
+          'Hold points released and signed by the consultant in the portal',
+          'Snag lists by trade and subcontractor, with before-and-after photos',
+          'Non-conformance reports and test results, tracked to close-out',
+          'A risk register with scores, actions and reviews, and a safety incident log',
+        ])}
+        <span class="plan-tag">Business plan</span>
+      </div>
+      <div class="show-media"><div class="phone-solo"><img src="/home/phone-quality.webp" width="600" height="1022" alt="An excavation inspection on a phone, with its hold point approved and signed by the project architect" loading="lazy" /></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="tinted" id="comms">
+  <div class="wrap">
+    <div class="showcase">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('rfi')} 05 · Communicate</span>
+        <h3>Every question, instruction and decision on record</h3>
+        <p>No more answers lost in WhatsApp threads. Questions, instructions, drawings and meetings live with the project, with dates, owners and a clear trail when it comes to a claim.</p>
+        ${ticks([
+          'RFIs to the consultants with the date you need an answer, replied to in the portal',
+          'Site instructions issued by the client in the portal; verbal ones confirmed in writing',
+          'A drawing register with revisions, and transmittals that record who got what',
+          'Meeting agendas that fill themselves from the project; minutes, actions and follow-up',
+          'Turn an instruction or an answer into a priced variation in one click',
+        ])}
+        <span class="plan-tag">Professional and Business plans</span>
+      </div>
+      <div class="show-media">
+        <div class="portal-media comms-media">
+          <div class="card-shot"><img src="/home/meeting-minutes.webp" width="1600" height="448" alt="Meeting minutes with RFIs, site instructions and quality filled in automatically from the project" loading="lazy" /></div>
+          <div class="card-shot actions-shot"><img src="/home/meeting-actions.webp" width="1438" height="259" alt="The meeting's action log, with an owner and a due date for each action" loading="lazy" /></div>
+          <div class="phone-solo phone-float"><img src="/home/phone-instructions.webp" width="600" height="1022" alt="A site instruction issued by the client in the portal on a phone, acknowledged by the contractor" loading="lazy" /></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="report">
+  <div class="wrap">
+    <div class="showcase">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('pdf')} 06 · Report</span>
         <h3>Client reports that write themselves, and that you approve</h3>
         <p>Proj4D calculates the numbers from your programme and site records. AI writes the narrative. You edit anything, choose what to include, then publish a branded PDF.</p>
         <div class="report-kinds">
@@ -538,19 +691,20 @@ ${navHtml(app)}
   </div>
 </section>
 
-<section id="portal">
+<section class="tinted" id="portal">
   <div class="wrap">
     <div class="showcase flip">
       <div class="show-text">
         <span class="eyebrow dark">${icon('portal')} Client portal</span>
-        <h3>Give clients their own window on the project</h3>
-        <p>Invite your client and other stakeholders to a project. They log in to a portal in your logo and colours and see exactly what you choose to share, for that project only.</p>
+        <h3>Your client’s side of the project, in your branding</h3>
+        <p>Invite the client, their quantity surveyor and the consultants. Each logs in to a portal in your logo and colours, sees what you choose to share for that project only, and does their part without a single email attachment.</p>
         ${ticks([
-          'Progress against the programme, phases and milestones',
-          'Published weekly, monthly, status and milestone reports, with photos',
-          'An email to every client the moment you publish a report',
-          'Optional: daily reports, site issues, attendance and materials',
-          'Drafts, your other projects and internal records stay private',
+          'Progress, milestones and published reports, with an email when each is ready',
+          'Certifiers certify payment applications and approve variations',
+          'Consultants answer RFIs and release hold points',
+          'Clients issue site instructions and confirm verbal ones',
+          'Optional: daily reports, site issues, quality, risks, attendance and materials',
+          'Drafts, internal costs and your other projects stay private',
         ])}
       </div>
       <div class="show-media">
@@ -563,14 +717,39 @@ ${navHtml(app)}
   </div>
 </section>
 
-<section id="decide">
+<section id="sign">
+  <div class="wrap">
+    <div class="showcase">
+      <div class="show-text">
+        <span class="eyebrow dark">${icon('sign')} Sign-off and feedback</span>
+        <h3>Signed, discussed and agreed in one place</h3>
+        <p>Everyone draws their signature once. From then on, reports, certificates and approvals are signed in a tap, and your client’s questions on a report get answered where everyone can see them.</p>
+        ${ticks([
+          'Sign reports, payment certificates, variations, inspections, instructions and minutes',
+          'Name, position, company, date and time printed on the PDF',
+          'Reopen a signed document and its signatures are cancelled, so a signature always matches what was signed',
+          'Clients and consultants comment on daily and progress reports',
+          'Your team replies and marks each comment accepted or noted; both sides get an email',
+        ])}
+      </div>
+      <div class="show-media">
+        <div class="sign-media">
+          <div class="card-shot"><img src="/home/report-comments.webp" width="1490" height="700" alt="Comments from the client and the architect on a weekly progress report, with the contractor's reply marked accepted" loading="lazy" /></div>
+          <div class="card-shot sig-card"><img src="/home/signature-block.webp" width="920" height="305" alt="A payment certificate signed electronically by the quantity surveyor" loading="lazy" /></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="tinted" id="decide">
   <div class="wrap">
     <div class="showcase flip">
       <div class="show-text">
-        <span class="eyebrow dark">${icon('progress')} 04 · Decide</span>
-        <h3>Spot slippage while there is still time to act</h3>
-        <p>The dashboard brings the programme, reports and registers together: overall progress against plan, every task’s status, the attendance trend and materials that need attention.</p>
-        ${ticks(['Actual vs planned progress, updated after every report', 'Tasks flagged as on track, slipping or behind', 'AI insights on risks and recommended actions', 'Push alerts for serious issues, low stock and missed reports'])}
+        <span class="eyebrow dark">${icon('progress')} Dashboard</span>
+        <h3>Spot trouble while there is still time to act</h3>
+        <p>The project dashboard brings everything together: progress against plan, open client comments, RFIs and actions, quality, risks, attendance and stock, so the next problem is on screen before it’s on site.</p>
+        ${ticks(['Actual vs planned progress, updated after every report', 'Tasks flagged as on track, slipping or behind', 'What’s waiting: comments, RFIs, instructions, hold points, overdue actions', 'AI insights and push alerts for serious issues, low stock and overruns'])}
       </div>
       <div class="show-media stackv">
         <div class="card-shot"><img src="/home/attendance-panel.webp" width="1200" height="302" alt="Attendance panel with a 14-day attendance chart" loading="lazy" /></div>
@@ -580,7 +759,7 @@ ${navHtml(app)}
   </div>
 </section>
 
-<section class="tinted" id="teams">
+<section id="teams">
   <div class="wrap">
     <div class="showcase">
       <div class="show-text">
@@ -632,11 +811,12 @@ ${navHtml(app)}
   <div class="wrap">
     <div class="section-head">
       <h2>Everything you need to run the project, in one place</h2>
-      <p>From the first drawing to the last bag of cement, the office, the site and the client work from the same up-to-date picture.</p>
+      <p>From the first drawing to the final certificate, the office, the site, the consultants and the client work from the same up-to-date picture.</p>
     </div>
-    <div class="feature-grid">
-      ${FEATURES.map(([ic, t, d]) => `<article class="feature"><div class="ico-wrap">${icon(ic)}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`).join('\n      ')}
+    <div class="groups">
+      ${FEATURE_GROUPS.map(([ic, t, plan, items]) => `<article class="group"><h3><span class="ico-wrap">${icon(ic)}</span>${esc(t)}</h3><span class="gplan">${esc(plan)}</span><ul>${items.map(([n, d]) => `<li><b>${esc(n)}</b><span>${esc(d)}</span></li>`).join('')}</ul></article>`).join('\n      ')}
     </div>
+    <p class="groups-more"><a href="/pricing">Compare what each plan includes →</a></p>
   </div>
 </section>
 
@@ -701,7 +881,7 @@ ${navHtml(app)}
   <div class="wrap demo-grid">
     <div>
       <h2>See Proj4D on your own project</h2>
-      <p class="lead">Book a short demo. Bring your drawings, BOQ or current programme and we’ll show you the programme, daily reporting and client reports on your own job, and help you choose the right plan.</p>
+      <p class="lead">Book a short demo. Bring your drawings, BOQ or current programme and we’ll show you the programme, daily reporting, cost control and the client portal on your own job, and help you choose the right plan.</p>
       <div class="demo-alt">
         ${waLink ? `<a class="btn btn-wa" href="${esc(waLink)}" target="_blank" rel="noopener"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 2.8 2.7 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/></svg>Chat on WhatsApp</a>` : ''}
         <a class="btn btn-ghost" href="${app('/signup')}">Or start your free trial now</a>
@@ -716,7 +896,7 @@ ${navHtml(app)}
       <div class="f full"><label for="d-size">Team size</label>
         <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
       </div>
-      <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" placeholder="e.g. We run 4 sites and want AI programmes, daily reports and monthly client reports."></textarea></div>
+      <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" placeholder="e.g. We run 4 sites and want AI programmes, daily reports, cost control and monthly client reports."></textarea></div>
       <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
       <div class="form-msg" id="form-msg" role="status" aria-live="polite"></div>
       <div class="f full"><button class="btn btn-primary" type="submit">Request a demo</button>
