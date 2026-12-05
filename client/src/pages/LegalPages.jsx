@@ -180,6 +180,13 @@ export function TermsPage() {
               for cash or moved to another company, are not refunded except where the law requires, and end when the account is closed.
             </li>
             <li>
+              The <b>set-up package</b> is a one-off service for one project, paid in advance online. After payment we contact you, normally within one working day,
+              to agree what we will set up and to book your team's online training. While the set-up is open, our team can work on that project (and only that
+              project) in your account; that access ends when we mark the set-up complete. You remain responsible for checking what we set up, such as the
+              programme and the budget, before relying on it. If you cancel before we start work, we refund the payment in full; once work has started, it is not
+              refunded except where the law requires.
+            </li>
+            <li>
               Professional and Business customers can add our remote project management team to a project for a monthly fee per project. We agree the scope with you before it starts; it
               renews monthly until cancelled, and while it runs our team can work on that project (and only that project) in your account.
             </li>
