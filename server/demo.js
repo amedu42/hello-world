@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS demo_requests (
   created_at TEXT DEFAULT (datetime('now'))
 );
 `);
+if (!db.prepare('PRAGMA table_info(demo_requests)').all().some((c) => c.name === 'interest')) db.exec('ALTER TABLE demo_requests ADD COLUMN interest TEXT');
+
+/** What a demo request is about (the homepage form's "Interested in"). */
+export const DEMO_INTERESTS = { plan: 'A Proj4D plan', enterprise: 'Enterprise', pm_team: 'Remote PM team' };
 
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 const hits = new Map();
@@ -40,11 +44,12 @@ publicRouter.post('/demo-request', async (req, res) => {
     phone: clean(b.phone, 40),
     team_size: clean(b.team_size, 40),
     message: clean(b.message, 2000),
+    interest: DEMO_INTERESTS[b.interest] ? b.interest : null,
   };
   if (!r.name || !r.company) return res.status(400).json({ error: 'Please enter your name and company.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
-  db.prepare('INSERT INTO demo_requests (name, company, email, phone, team_size, message, ip) VALUES (?,?,?,?,?,?,?)').run(
-    r.name, r.company, r.email, r.phone || null, r.team_size || null, r.message || null, req.ip
+  db.prepare('INSERT INTO demo_requests (name, company, email, phone, team_size, message, interest, ip) VALUES (?,?,?,?,?,?,?,?)').run(
+    r.name, r.company, r.email, r.phone || null, r.team_size || null, r.message || null, r.interest, req.ip
   );
   res.status(201).json({ ok: true });
 
@@ -52,12 +57,12 @@ publicRouter.post('/demo-request', async (req, res) => {
   const ownerEmail = (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
   if (!ownerEmail) return;
   const owner = db.prepare('SELECT * FROM users WHERE email = ?').get(ownerEmail);
-  const summary = `${r.name}, ${r.company}${r.team_size ? ` (${r.team_size})` : ''}`;
+  const summary = `${r.interest === 'enterprise' ? 'Enterprise: ' : r.interest === 'pm_team' ? 'PM team: ' : ''}${r.name}, ${r.company}${r.team_size ? ` (${r.team_size})` : ''}`;
   if (owner) {
     sendToUser(owner.id, { title: 'New demo request', body: `${summary}${r.message ? ` – ${r.message.slice(0, 120)}` : ''}`, url: '/admin', tag: 'demo-request' }).catch(() => {});
   }
   if (mailEnabled()) {
-    const text = `New Proj4D demo request\n\nName: ${r.name}\nCompany: ${r.company}\nEmail: ${r.email}\nPhone: ${r.phone || '-'}\nTeam size: ${r.team_size || '-'}\n\n${r.message || ''}`;
+    const text = `New Proj4D demo request\n\nName: ${r.name}\nCompany: ${r.company}\nEmail: ${r.email}\nPhone: ${r.phone || '-'}\nTeam size: ${r.team_size || '-'}\nInterested in: ${DEMO_INTERESTS[r.interest] || '-'}\n\n${r.message || ''}`;
     sendMail({ to: ownerEmail, subject: `Demo request: ${summary}`, text }).catch((e) => console.warn('Demo request email failed:', e.message));
   }
 });
@@ -66,7 +71,7 @@ publicRouter.post('/demo-request', async (req, res) => {
 export const demoAdminRouter = express.Router();
 demoAdminRouter.use((req, res, next) => (isPlatformAdmin(req.user) ? next() : res.status(403).json({ error: 'Not allowed.' })));
 demoAdminRouter.get('/', (_req, res) => {
-  res.json({ requests: db.prepare('SELECT id, name, company, email, phone, team_size, message, status, created_at FROM demo_requests ORDER BY id DESC LIMIT 500').all().map((r) => ({ ...r })) });
+  res.json({ requests: db.prepare('SELECT id, name, company, email, phone, team_size, message, interest, status, created_at FROM demo_requests ORDER BY id DESC LIMIT 500').all().map((r) => ({ ...r })) });
 });
 demoAdminRouter.put('/:id', (req, res) => {
   const status = ['new', 'contacted', 'closed'].includes(req.body?.status) ? req.body.status : null;

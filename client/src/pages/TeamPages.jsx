@@ -665,7 +665,7 @@ function DemoRequests() {
       ) : (
         <div className="table-scroll">
           <table className="table stack-mobile">
-            <thead><tr><th>Received</th><th>Name</th><th>Company</th><th>Contact</th><th>Team</th><th>Message</th><th>Status</th></tr></thead>
+            <thead><tr><th>Received</th><th>Name</th><th>Company</th><th>Contact</th><th>Team</th><th>Interest</th><th>Message</th><th>Status</th></tr></thead>
             <tbody>
               {shown.map((r) => (
                 <tr key={r.id}>
@@ -677,6 +677,7 @@ function DemoRequests() {
                     {r.phone && <><br /><a href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}>{r.phone}</a></>}
                   </td>
                   <td data-label="Team">{r.team_size || '–'}</td>
+                  <td data-label="Interest">{r.interest === 'enterprise' ? <span className="status-tag ahead">Enterprise</span> : r.interest === 'pm_team' ? 'Remote PM team' : r.interest === 'plan' ? 'A plan' : '–'}</td>
                   <td data-label="Message" className="muted">{r.message || '–'}</td>
                   <td data-label="Status">
                     <select className="inline-select" value={r.status} onChange={(e) => setStatus(r, e.target.value)} aria-label={`Status for ${r.name}`}>

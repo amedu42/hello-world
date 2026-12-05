@@ -161,6 +161,10 @@ project shares in the portal, sent as one notification a minute after someone's 
   runs to the end of the period already paid for. If a renewal fails, the plan is kept for 3 days while Paystack retries.
 - **Going over limits** never deletes data: extra members are paused, and records from features the plan no longer includes are
   kept until the company upgrades again.
+- **Enterprise** (contact us): shown under the plans on the pricing page for large contractors and MDAs (invoice billing,
+  contract, SLA, onboarding, account manager). "Contact us" opens the homepage demo form with *Interested in: Enterprise*;
+  demo requests record what the visitor is interested in, shown on the Platform admin page. Enterprise companies are set up
+  by the platform admin (e.g. a complimentary Business plan while invoiced outside Paystack).
 - **Remote PM team** (Professional and Business add-on): our project managers work on one project for a monthly fee per project
   (defaults ₦550,000 / $900 on Professional and ₦450,000 / $750 on Business, set by the platform admin). The company requests it
   from the project page, and it is managed on the Platform admin page.

@@ -109,6 +109,7 @@ const FAQ = [
   ['Which programme files can I upload?', 'Excel (.xlsx), CSV and MS Project XML, including exports from Primavera P6 via Excel. PDF programmes and unusual layouts can be read with AI. Programmes made in Proj4D export to MS Project XML.'],
   ['Is our data private?', 'Each company’s projects, reports, photos and registers are visible only to its own users. Passwords are encrypted and all traffic uses HTTPS. When you use an AI feature, only the content needed for that task is sent to the AI service to produce the result.'],
   ['Can our clients follow the project?', 'Yes. On Starter you can invite one client per project to the client portal. On Professional (up to 10 per project) and Business (unlimited) you can also invite certifiers and consultants. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
+  ['Do you have a plan for large contractors and government agencies?', 'Yes. Enterprise is for large contractors, developers and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training for your teams, and a named account manager. Pricing depends on the number of projects and users. Book a demo and choose Enterprise, and we’ll prepare a proposal.'],
   ['Can Proj4D run a project for us?', 'Yes. On the Professional and Business plans you can add our remote project management team to any project for a monthly fee per project (lower on Business). Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
@@ -894,8 +895,11 @@ ${navHtml(app)}
       <div class="f"><label for="d-company">Company *</label><input id="d-company" name="company" autocomplete="organization" required maxlength="120" /></div>
       <div class="f"><label for="d-email">Work email *</label><input id="d-email" name="email" type="email" autocomplete="email" required maxlength="160" /></div>
       <div class="f"><label for="d-phone">Phone / WhatsApp</label><input id="d-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" /></div>
-      <div class="f full"><label for="d-size">Team size</label>
+      <div class="f"><label for="d-size">Team size</label>
         <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
+      </div>
+      <div class="f"><label for="d-interest">Interested in</label>
+        <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Remote PM team</option></select>
       </div>
       <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" placeholder="e.g. We run 4 sites and want AI programmes, daily reports, cost control and monthly client reports."></textarea></div>
       <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
@@ -913,6 +917,9 @@ ${footerHtml(app, businessName)}
 (function () {
   ${MENU_JS}
   var form = document.getElementById('demo-form'), msg = document.getElementById('form-msg');
+  // Links such as /?interest=enterprise#demo choose the topic.
+  var want = new URLSearchParams(location.search).get('interest');
+  if (want && form.interest.querySelector('option[value="' + want.replace(/[^a-z_]/g, '') + '"]')) form.interest.value = want;
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var data = {}; new FormData(form).forEach(function (v, k) { data[k] = String(v).trim(); });
@@ -937,6 +944,7 @@ const money = (amount, cur) =>
   (cur === 'NGN' ? '₦' : '$') + Number(amount).toLocaleString('en-US', Number.isInteger(amount) || cur === 'NGN' ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur === 'NGN' ? 1 : 100)) / (cur === 'NGN' ? 1 : 100), cur);
 
+const ENTERPRISE_FEATURES = ['Everything in Business', 'Pay by invoice (bank transfer), monthly or yearly', 'A contract that fits your procurement', 'Service level agreement (SLA)', 'Onboarding and training for your teams', 'A named account manager'];
 const PLAN_CARD_FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
   starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'Client portal (1 client per project)'],
@@ -1148,6 +1156,17 @@ ${CSS}
 .tier .ticks { margin-top: 20px; font-size: 14.5px; }
 .tier .ticks li { margin-bottom: 9px; }
 .tier .ticks .no { color: var(--muted); padding-left: 30px; }
+.enterprise { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 26px; padding: 26px 28px; background: var(--navy); color: #fff; border-radius: 18px; }
+.enterprise h2 { margin: 0; font-size: 24px; color: #fff; }
+.enterprise .blurb { margin: 4px 0 14px; color: #c9d4e2; }
+.enterprise .ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.enterprise .ticks li { display: flex; gap: 8px; align-items: flex-start; color: #e3e9f2; font-size: 15px; }
+.enterprise .ticks .ico { flex: none; color: var(--amber); width: 18px; height: 18px; margin-top: 2px; }
+.enterprise-cta { text-align: center; padding: 20px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
+.enterprise-cta .amount { font-size: 26px; font-weight: 800; }
+.enterprise-cta p { margin: 4px 0 14px; color: #c9d4e2; font-size: 14px; }
+.enterprise-cta .btn { width: 100%; justify-content: center; }
+@media (max-width: 760px) { .enterprise { grid-template-columns: 1fr; padding: 22px 18px; } .enterprise .ticks { grid-template-columns: 1fr; } }
 .trial-line { text-align: center; margin: 26px 0 0; color: var(--ink-2); }
 .trial-line b { color: var(--ink); }
 .pay-logos { display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; color: var(--muted); }
@@ -1204,6 +1223,20 @@ ${navHtml(app, false)}
       ${cards}
     </div>
     ${foundingBanner}
+    <article class="enterprise" id="enterprise">
+      <div>
+        <h2>Enterprise</h2>
+        <p class="blurb">For large contractors, developers and government agencies (MDAs).</p>
+        <ul class="ticks">
+          ${ENTERPRISE_FEATURES.map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
+        </ul>
+      </div>
+      <div class="enterprise-cta">
+        <div class="amount">Custom pricing</div>
+        <p>Priced for your number of projects and users.</p>
+        <a class="btn btn-primary" href="/?interest=enterprise#demo">Contact us</a>
+      </div>
+    </article>
     <p class="trial-line"><b>Every new company starts with ${trialDays} days of every feature.</b> After the trial, keep going on the Free plan or choose the plan that fits.</p>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
   </div>
