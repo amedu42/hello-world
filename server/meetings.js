@@ -703,7 +703,8 @@ export const meetingsSharedRouter = express.Router();
 function linkFor(token) {
   const l = db.prepare('SELECT * FROM meeting_links WHERE token_hash = ?').get(sha256(String(token || '')));
   if (!l || l.expires_at < new Date().toISOString()) return null;
-  return db.prepare('SELECT * FROM meeting_attendees WHERE id = ?').get(l.attendee_id) || null;
+  // Links to a deleted project's meetings stop working at once.
+  return db.prepare('SELECT a.* FROM meeting_attendees a JOIN meetings m ON m.id = a.meeting_id JOIN projects p ON p.id = m.project_id WHERE a.id = ? AND p.deleted_at IS NULL').get(l.attendee_id) || null;
 }
 const TONE = { good: '#1f8a4c', warn: '#b54708', bad: '#b42318' };
 meetingsSharedRouter.get('/m/:token', (req, res) => {
@@ -772,7 +773,7 @@ export function portalCompleteAction(project, aid, client, b) {
 export function runActionReminders(now = new Date()) {
   const t = now.toISOString().slice(0, 10);
   const tomorrow = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
-  const rows = db.prepare("SELECT a.*, p.id AS pid FROM meeting_actions a JOIN meetings m ON m.id = a.meeting_id JOIN projects p ON p.id = a.project_id WHERE a.status = 'open' AND m.status = 'issued' AND a.due_date IS NOT NULL AND a.due_date <= ?").all(tomorrow);
+  const rows = db.prepare("SELECT a.*, p.id AS pid FROM meeting_actions a JOIN meetings m ON m.id = a.meeting_id JOIN projects p ON p.id = a.project_id WHERE p.deleted_at IS NULL AND a.status = 'open' AND m.status = 'issued' AND a.due_date IS NOT NULL AND a.due_date <= ?").all(tomorrow);
   const projects = new Map();
   for (const a of rows) {
     const p = projects.get(a.pid) || db.prepare('SELECT * FROM projects WHERE id = ?').get(a.pid);
@@ -783,7 +784,7 @@ export function runActionReminders(now = new Date()) {
   }
   if (now.getUTCDay() === 1) {
     const week = t;
-    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN meeting_actions a ON a.project_id = p.id WHERE a.status = 'open' AND a.due_date < ?").all(t)) {
+    for (const p of db.prepare("SELECT DISTINCT p.* FROM projects p JOIN meeting_actions a ON a.project_id = p.id WHERE p.deleted_at IS NULL AND a.status = 'open' AND a.due_date < ?").all(t)) {
       if (!p.company_id || !planOf(p.company_id).features.comms) continue;
       const n = db.prepare("SELECT COUNT(*) n FROM meeting_actions WHERE project_id = ? AND status = 'open' AND due_date < ?").get(p.id, t).n;
       notifyComms({ project: p, key: `actions-week:${p.id}:${week}`, title: `${n} overdue meeting action${n === 1 ? '' : 's'} – ${p.name}`, body: 'See the action log and chase the owners.', url: `/projects/${p.id}/communication?tab=actions` });

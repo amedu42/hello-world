@@ -203,6 +203,7 @@ Settings are environment variables. Locally they go in `.env` (see `.env.example
 | **Push and reminders** | |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push keys. Generated automatically if not set. |
 | `PROJ4D_REMINDERS` | `off` turns off the reminder clock, e.g. on a second server. |
+| `PROJ4D_RETENTION` | `off` turns off the daily removal of projects deleted more than 90 days ago (and of unused files). |
 
 The older `SITEPULSE_*` names (`SITEPULSE_AI`, `SITEPULSE_REMINDERS`) are still accepted.
 
@@ -246,8 +247,13 @@ Every push to `master` redeploys, and the disk keeps its data. Health check: `/h
 - **Backups:** Render takes daily snapshots of the disk, and you can restore them from the service's **Disks** tab. For your own copy,
   open the service's **Shell** and copy `DATA_DIR` somewhere safe. With the server stopped, a copy of `sitepulse.db` (plus its `-wal`
   file if present) is a complete database backup.
-- Deleting a project deletes all its records, its daily report photos and its programme generator and progress report files.
-  A closed company's data is deleted within 30 days, as the Privacy Policy says.
+- **Deleted projects** are hidden straight away: from the team, the client portal, emailed links and reminders. They also stop
+  counting toward the plan's project limit. Admins can restore them from **Recently deleted** on the Projects page for
+  90 days (a project can't be deleted while our remote PM team is working on it). After 90 days a daily job (`server/retention.js`)
+  removes the project for good: every record, the signatures on its documents and every uploaded file it referred to.
+  The same job also removes uploaded files that nothing refers to any more, once they are a week old. `PROJ4D_RETENTION=off`
+  turns the job off.
+- A closed company's data is deleted within 30 days, as the Privacy Policy says.
 
 ## Code structure
 
@@ -266,6 +272,7 @@ server/
   costs.js, variations.js               budget, costs, valuations, applications, certificates, variations (+ valuationPdf.js, variationPdf.js)
   comms.js, meetings.js, instructions.js  RFIs, documents, transmittals, meetings, site instructions (+ commsPdf.js, meetingPdf.js, instructionsPdf.js)
   quality.js, risks.js                  inspections, snags, NCRs, tests; risks and incidents (+ qualityPdf.js, riskPdf.js)
+  retention.js      deleted projects: 90-day restore, then permanent removal of records and files
   comments.js, signatures.js            report comments and electronic signatures
   notifications.js  Web Push and reminders
   mail.js           email (SMTP) and email templates
