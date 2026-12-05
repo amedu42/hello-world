@@ -90,7 +90,8 @@ else is on every plan, including Free. During the 7-day trial every feature is o
 ### Push notifications
 Each person turns notifications on per device (user menu → **Notifications**) and chooses which types to receive: attendance
 and daily report reminders, register and report submitted, high-severity issues, low stock, behind schedule, cost alerts,
-risk reminders, quality (hold points and snags), and RFIs and meetings. Reminders use each person's time zone and working days.
+risk reminders, quality (hold points and snags), RFIs and meetings, and client portal sharing changes (admins only: what a
+project shares in the portal, sent as one notification a minute after someone's last change). Reminders use each person's time zone and working days.
 
 - Push uses standard Web Push. The VAPID keys are generated on first start and kept in `DATA_DIR/vapid.json` (or set
   `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`). Keep the data disk so existing subscriptions stay valid.

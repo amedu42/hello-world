@@ -16,7 +16,7 @@ import { attendanceOverview } from './attendance.js';
 import { materialsPeriodData } from './materialsPdf.js';
 import { appEvents } from './events.js';
 import { certifyApplication, loadApplication, paymentPosition, sendApplicationPdf, sendCertificate } from './costs.js';
-import { notifyCostAlert } from './notifications.js';
+import { notifyCostAlert, notifyPortalSettingsChanged } from './notifications.js';
 import { riskReport } from './risks.js';
 import multer from 'multer';
 import { closeNcr, createNcr, decideHold, loadInspection, loadNcr, loadSnag, NCR_CATEGORIES, notifyHold, qualityReport, sendInspectionPdf, sendNcrPdf, sendQaPhoto, SEVERITY, verifySnag } from './quality.js';
@@ -1039,8 +1039,12 @@ portalAdminRouter.put('/projects/:id/portal-settings', (req, res) => {
   const p = staffProject(req);
   requirePortal(p);
   const cur = portalSettings(p);
+  const before = { ...cur };
   for (const k of Object.keys(SHARE_OPTIONS)) if (typeof req.body?.[k] === 'boolean') cur[k] = req.body[k];
   db.prepare('UPDATE projects SET portal_settings = ? WHERE id = ?').run(JSON.stringify(cur), p.id);
+  if (Object.keys(cur).some((k) => cur[k] !== before[k])) {
+    notifyPortalSettingsChanged({ project: p, byUser: req.user, before, after: { ...cur }, labels: Object.fromEntries(Object.entries(SHARE_OPTIONS).map(([k, o]) => [k, o.label])) });
+  }
   res.json(adminView(req, { ...p, portal_settings: JSON.stringify(cur) }));
 });
 
