@@ -60,7 +60,7 @@ export default function ClientPortalPage() {
             <li>Clients get an email whenever you publish a weekly, monthly, status or milestone report.</li>
             <li>Branded with your logo and colours.</li>
           </ul>
-          <p>Included in Starter (view only, 1 client per project), Professional (clients can comment, approve and certify) and Business (unlimited clients).</p>
+          <p>Included in Starter (1 client per project), Professional (up to 10 per project, with certifiers and consultants who approve and certify) and Business (unlimited).</p>
           <Link className="btn primary" to="/billing">See plans</Link>
         </section>
       </>
@@ -88,14 +88,6 @@ export default function ClientPortalPage() {
       </div>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success stack-note"><span className="break">{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
-      {data.view_only && (
-        <div className="note info">
-          <span>
-            Your plan's portal is <b>view only</b>: your client can follow progress and download published reports, but can't comment, approve or certify.{' '}
-            <Link to="/billing">Upgrade to {data.full_portal_plan || 'Professional'}</Link> to add certifiers and consultants and let clients comment and approve.
-          </span>
-        </div>
-      )}
 
       <div className="portal-admin-grid">
         <section className="card">
@@ -111,7 +103,7 @@ export default function ClientPortalPage() {
                 <li key={c.id}>
                   <div className="avatar sm" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</div>
                   <div className="grow">
-                    <b>{c.name}</b>{!data.view_only && c.role === 'certifier' && <span className="badge sm">Certifier</span>}{!data.view_only && c.role === 'consultant' && <span className="badge sm">Consultant</span>}
+                    <b>{c.name}</b>{data.roles && c.role === 'certifier' && <span className="badge sm">Certifier</span>}{data.roles && c.role === 'consultant' && <span className="badge sm">Consultant</span>}
                     <div className="muted small break">{c.email}</div>
                     <div className="small">
                       {c.paused ? <span className="badge sm warn-badge">paused: over plan limit</span> : c.active ? <span className="status-tag ahead">Active</span> : <span className="status-tag risk">Invited</span>}
@@ -119,7 +111,7 @@ export default function ClientPortalPage() {
                     </div>
                   </div>
                   <div className="row gap">
-                    {!data.view_only && <select
+                    {data.roles && <select
                       className="inline-select"
                       aria-label={`Role for ${c.name}`}
                       value={c.role || 'client'}
@@ -152,7 +144,7 @@ export default function ClientPortalPage() {
             <div className="note info">
               <span>
                 You've used {data.seats === 1 ? 'the 1 client place' : `all ${data.seats} client places`} for this project.{' '}
-                {data.view_only ? <><Link to="/billing">Upgrade to {data.full_portal_plan || 'Professional'}</Link> for more clients.</> : <><Link to="/billing">Upgrade to Business</Link> for unlimited clients.</>}
+                {!data.roles ? <><Link to="/billing">Upgrade to {data.roles_plan || 'Professional'}</Link> for more clients.</> : <><Link to="/billing">Upgrade to Business</Link> for unlimited clients.</>}
               </span>
             </div>
           ) : (
@@ -168,7 +160,7 @@ export default function ClientPortalPage() {
             >
               <Field label="Name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required placeholder="e.g. Mr. Pius" /></Field>
               <Field label="Email"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required placeholder="client@example.com" /></Field>
-              {!data.view_only && (
+              {data.roles && (
                 <Field label="Role">
                   <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                     <option value="client">Client or stakeholder</option>
@@ -180,7 +172,7 @@ export default function ClientPortalPage() {
               <button className="btn primary" disabled={busy}>{busy ? 'Inviting…' : 'Invite'}</button>
             </form>
           )}
-          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>.{data.view_only ? '' : <> A <b>certifier</b> also reviews and certifies your payment applications there. A <b>consultant</b> answers your RFIs, approves hold points, verifies fixed snags and raises NCRs (certifiers can answer RFIs too).</>}</p>
+          <p className="muted small">They get an email to set a password, then log in at <span className="break">{data.portal_url}</span>.{!data.roles ? <> Your client can comment on published reports. <Link to="/billing">Upgrade to {data.roles_plan || 'Professional'}</Link> to add certifiers and consultants.</> : <> A <b>certifier</b> also reviews and certifies your payment applications there. A <b>consultant</b> answers your RFIs, approves hold points, verifies fixed snags and raises NCRs (certifiers can answer RFIs too).</>}</p>
         </section>
 
         <section className="card">

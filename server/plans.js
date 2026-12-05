@@ -12,7 +12,8 @@ const GRACE_DAYS = 3; // keep a paid plan this long after a renewal is due, whil
  * notes (fill reports from site notes), insights (AI project insights).
  */
 const NO_AI = { summaries: false, programmes: false, programme_pdf: false, notes: false, insights: false, weekly_reports: false, progress_reports: false, white_label: false, client_portal: false, costs: false, comms: false };
-// Starter: weekly reports only (with the Proj4D footer) and a view-only portal for one client per project.
+// Starter: weekly reports only (with the Proj4D footer) and a client portal for one client per project (no consultant or
+// certifier roles: Starter has no costs, RFIs or quality for them to act on).
 const STARTER_AI = { ...NO_AI, summaries: true, programmes: true, programme_pdf: true, weekly_reports: true, client_portal: true };
 const ALL_AI = { summaries: true, programmes: true, programme_pdf: true, notes: true, insights: true, weekly_reports: true, progress_reports: true, white_label: true, client_portal: true, costs: true, comms: true }; // comms: RFIs, documents, meetings // costs: cost control // white_label: PDFs without Proj4D branding
 export const AI_FEATURE_NAMES = {
@@ -27,8 +28,8 @@ export const AI_FEATURE_NAMES = {
 // Business also has risks (the risk register).
 export const PLANS = {
   free: { key: 'free', name: 'Free', rank: 0, members: 3, projects: 2, features: NO_AI, programmes_per_month: 0, client_seats: 0, blurb: 'For small teams getting started' },
-  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_month: 10, client_seats: 1, portal_view_only: true, blurb: 'AI programmes and weekly client reports' },
-  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: null, features: ALL_AI, programmes_per_month: 30, client_seats: 5, blurb: 'Costs, payments, RFIs, meetings and client reports' },
+  starter: { key: 'starter', name: 'Starter', rank: 1, members: 10, projects: 10, features: STARTER_AI, programmes_per_month: 10, client_seats: 1, portal_roles: false, blurb: 'AI programmes and weekly client reports' },
+  professional: { key: 'professional', name: 'Professional', rank: 2, members: 30, projects: 30, features: ALL_AI, programmes_per_month: 30, client_seats: 10, blurb: 'Costs, payments, RFIs, meetings and client reports' },
   business: { key: 'business', name: 'Business', rank: 3, members: null, projects: null, features: { ...ALL_AI, risks: true, quality: true }, programmes_per_month: 100, fair_use: true, client_seats: null, blurb: 'Adds quality and safety, for larger contractors' },
 };
 /** The cheapest plan that includes an AI feature (for upgrade messages). */

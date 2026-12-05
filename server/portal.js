@@ -346,15 +346,13 @@ function clientProject(req, projectId) {
   if (!row) throw new HttpError(404, 'Project not found');
   const unavailable = availability(row);
   if (unavailable) throw new HttpError(403, unavailable);
-  // View-only portal (Starter): the client can look and download, but not comment, answer, approve or sign. Every
-  // client action goes through here, so a refusal here covers them all; any consultant or certifier role is ignored.
-  if (viewOnly(row.company_id)) {
-    if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(403, 'The client portal for this project is view only.');
-    return { ...row, pc_role: 'client', view_only: true };
-  }
+  // A plan without portal roles (Starter): everyone is a client, so a consultant or certifier role kept from a higher plan
+  // is ignored.
+  if (!rolesAllowed(row.company_id)) return { ...row, pc_role: 'client' };
   return { ...row };
 }
-const viewOnly = (companyId) => Boolean(planOf(companyId).portal_view_only);
+const rolesAllowed = (companyId) => planOf(companyId).portal_roles !== false;
+const rolesPlan = () => Object.values(PLANS).sort((a, b) => a.rank - b.rank).find((x) => x.features.client_portal && x.portal_roles !== false);
 
 function availability(row) {
   if (row.company_status !== 'active') return `${row.company_name}'s portal is not available at the moment.`;
@@ -536,7 +534,6 @@ portalRouter.get('/projects/:id', requireClient, (req, res) => {
     ...portalInstructionsView(p, req.portalClient.id),
     comment_counts: commentCounts(p.id),
     role: p.pc_role,
-    view_only: Boolean(p.view_only),
   });
 });
 
@@ -560,7 +557,7 @@ function commentDoc(req, type, id) {
 const commentsOut = (t, who) => ({ doc: { type: t.type, id: t.id, title: t.title }, statuses: COMMENT_STATUS, threads: threadsFor(t, who) });
 portalRouter.get('/comments', requireClient, (req, res) => {
   const { t, p, who } = commentDoc(req, req.query.type, req.query.id);
-  res.json({ ...commentsOut(t, who), read_only: Boolean(p.view_only) });
+  res.json(commentsOut(t, who));
 });
 portalRouter.post('/comments', requireClient, async (req, res) => {
   const { t, who } = commentDoc(req, req.body?.type, req.body?.id);
@@ -961,8 +958,8 @@ function adminView(req, p) {
   const clients = clientsOf(p.id);
   return {
     access: Boolean(planOf(p.company_id).features.client_portal),
-    view_only: viewOnly(p.company_id),
-    full_portal_plan: Object.values(PLANS).find((x) => x.features.client_portal && !x.portal_view_only)?.name,
+    roles: rolesAllowed(p.company_id),
+    roles_plan: rolesPlan()?.name,
     seats, // null = unlimited
     clients: clients.map((c, i) => ({ ...c, paused: seats != null && i >= seats })),
     settings: portalSettings(p),
@@ -998,7 +995,7 @@ portalAdminRouter.post(
       client = db.prepare('SELECT * FROM client_users WHERE id = ?').get(id);
     }
     if (db.prepare('SELECT 1 FROM project_clients WHERE project_id = ? AND client_user_id = ?').get(p.id, client.id)) throw new HttpError(409, `${email} already has access to this project.`);
-    const role = viewOnly(p.company_id) ? 'client' : portalRole(req.body?.role); // view-only portal: clients only
+    const role = rolesAllowed(p.company_id) ? portalRole(req.body?.role) : 'client'; // no portal roles on this plan: clients only
     db.prepare('INSERT INTO project_clients (project_id, client_user_id, invited_by, role) VALUES (?,?,?,?)').run(p.id, client.id, req.user.name, role);
     let emailed = false;
     try {
@@ -1035,8 +1032,8 @@ portalAdminRouter.put('/projects/:id/clients/:cid', async (req, res) => {
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
   const before = projectClient(p, req.params.cid);
   const role = portalRole(req.body?.role);
-  if (viewOnly(p.company_id) && role !== 'client') {
-    throw new HttpError(402, `Consultants and certifiers who approve, certify and answer in the portal are included in the ${Object.values(PLANS).find((x) => x.features.client_portal && !x.portal_view_only).name} plan and above.`);
+  if (!rolesAllowed(p.company_id) && role !== 'client') {
+    throw new HttpError(402, `Consultants and certifiers who approve, certify and answer in the portal are included in the ${rolesPlan().name} plan and above.`);
   }
   db.prepare('UPDATE project_clients SET role = ? WHERE project_id = ? AND client_user_id = ?').run(role, p.id, req.params.cid);
   if (before && portalRole(before.role) !== role) await emailAdminsPortalChange(req, p, { change: 'role', client: before, role, oldRole: portalRole(before.role) });

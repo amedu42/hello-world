@@ -66,17 +66,17 @@ else is on every plan, including Free. During the 14-day trial (30 days through 
 - **Risk register** with ratings, owners, actions, review dates and AI-suggested risks.
 - **Safety incidents** (near miss up to lost time), with days since the last lost-time injury.
 
-### Client portal (Starter: view only; Pro: full)
+### Client portal (Starter: 1 client; Pro: 10 with roles)
 - Invite clients, consultants and certifiers to a project. They have their own login, separate from company users. Starter
-  includes 1 client per project with a **view-only** portal (they can look and download, not comment, approve or sign; any
-  consultant or certifier role is ignored), Professional includes 5 per project and Business is unlimited. Portal users don't
+  includes 1 client per project with no consultant or certifier roles (the client follows progress and comments on reports; a
+  role kept from a higher plan is ignored), Professional includes 10 per project and Business is unlimited. Portal users don't
   count as team members.
 - You choose what each project shares: progress against the programme, daily reports, site issues, attendance, materials, quality,
   risks and safety, and variations. Published progress reports are always shared.
 - When someone is added to a project's portal, removed from it, or given a different role, the company's other admins are
   emailed (the person who made the change isn't).
 - **What portal users can do:**
-  - Everyone can comment on reports and issue site instructions.
+  - Everyone can comment on reports. On Professional and Business they can also issue site instructions.
   - *Consultants* and *certifiers* also answer RFIs.
   - *Consultants* release hold points.
   - *Certifiers* certify payment applications and approve variations.
@@ -131,12 +131,12 @@ project shares in the portal, sent as one notification a minute after someone's 
 | | Free | Starter | Professional | Business |
 |---|---|---|---|---|
 | Team members | 3 | 10 | 30 | Unlimited |
-| Projects | 2 | 10 | Unlimited | Unlimited |
+| Projects | 2 | 10 | 30 | Unlimited |
 | AI summaries, programme generator, PDF programmes | – | ✓ (10 programmes a month) | ✓ (30 a month) | ✓ (fair use, up to 100 a month) |
 | Weekly progress reports (AI narrative) | – | ✓ (Proj4D footer) | ✓ | ✓ |
 | AI from site notes, insights; monthly, status and milestone reports | – | – | ✓ | ✓ |
 | Costs, variations, payments; RFIs, instructions, documents, meetings | – | – | ✓ | ✓ |
-| Client portal (users per project) | – | 1, view only | 5 | Unlimited |
+| Client portal (users per project) | – | 1 (client only) | 10 | Unlimited |
 | No Proj4D branding on PDFs | – | – | ✓ | ✓ |
 | Quality, risks and safety | – | – | – | ✓ |
 
