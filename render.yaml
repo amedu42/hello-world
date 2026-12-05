@@ -1,5 +1,6 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
-# In Render: New + → Blueprint → pick this repository. You'll be asked for PLATFORM_ADMIN_EMAIL and ANTHROPIC_API_KEY.
+# In Render: New + → Blueprint → pick this repository. You'll be asked for the settings marked sync: false; only
+# PLATFORM_ADMIN_EMAIL is needed to start. See "Deploying to Render" in the README for the steps after the first deploy.
 services:
   - type: web
     name: sitepulse

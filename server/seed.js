@@ -9,7 +9,9 @@ const DEMO_PASSWORD = 'demo-password';
 let demoCompany = db.prepare('SELECT company_id FROM users WHERE email = ?').get(DEMO_EMAIL)?.company_id;
 if (!demoCompany) {
   demoCompany = db.prepare('INSERT INTO companies (name) VALUES (?)').run('BuildRight Construction (demo)').lastInsertRowid;
-  db.prepare("INSERT INTO users (company_id, name, email, password_hash, role, email_verified_at) VALUES (?,?,?,?,?,datetime('now'))").run(demoCompany, 'J. Okafor', DEMO_EMAIL, hashPassword(DEMO_PASSWORD), 'admin');
+  const uid = db.prepare("INSERT INTO users (company_id, name, email, password_hash, role, email_verified_at) VALUES (?,?,?,?,?,datetime('now'))").run(demoCompany, 'J. Okafor', DEMO_EMAIL, hashPassword(DEMO_PASSWORD), 'admin').lastInsertRowid;
+  // Logins go through company memberships (one person can belong to several companies).
+  db.prepare("INSERT INTO company_members (company_id, user_id, role, status, accepted_at) VALUES (?, ?, 'admin', 'active', datetime('now'))").run(demoCompany, uid);
 }
 
 const parsed = await parseProgramme('samples/sample-programme.csv', 'sample-programme.csv');
