@@ -199,6 +199,34 @@ Read it in the client portal: ${link}
   return { subject: `New ${typeName} for ${project}`, text, html };
 }
 
+/** A project was deleted (removed from the portal) or restored (back in the portal). */
+export function clientProjectStatusEmail({ clientName, company, project, restored, link }) {
+  if (restored) {
+    const text = `Hi ${clientName},
+
+${company} has restored ${project} in Proj4D, so it is back in your client portal.
+
+Open it: ${link}
+
+– Proj4D, on behalf of ${company}`;
+    const html = layout(`<p style="margin-top:0">Hi ${esc(clientName)},</p>
+  <p><b>${esc(company)}</b> has restored <b>${esc(project)}</b> in Proj4D, so it is back in your client portal.</p>
+  <p style="margin:22px 0">${button(link, 'Open the project')}</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+    return { subject: `${project} is back in your client portal`, text, html };
+  }
+  const text = `Hi ${clientName},
+
+${company} has removed ${project} from Proj4D, so it is no longer in your client portal. Links you were emailed for its meetings and documents no longer work.
+
+If you need copies of its reports, certificates or other documents, please ask ${company}.
+
+– Proj4D, on behalf of ${company}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(clientName)},</p>
+  <p><b>${esc(company)}</b> has removed <b>${esc(project)}</b> from Proj4D, so it is no longer in your client portal. Links you were emailed for its meetings and documents no longer work.</p>
+  <p>If you need copies of its reports, certificates or other documents, please ask ${esc(company)}.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);
+  return { subject: `${project} is no longer in your client portal`, text, html };
+}
+
 // ------------------------------------------------------------------ remote PM team service
 
 export function pmRequestAlertEmail({ company, project, requester, email, phone, notes, adminLink }) {

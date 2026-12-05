@@ -247,7 +247,8 @@ Every push to `master` redeploys, and the disk keeps its data. Health check: `/h
 - **Backups:** Render takes daily snapshots of the disk, and you can restore them from the service's **Disks** tab. For your own copy,
   open the service's **Shell** and copy `DATA_DIR` somewhere safe. With the server stopped, a copy of `sitepulse.db` (plus its `-wal`
   file if present) is a complete database backup.
-- **Deleted projects** are hidden straight away: from the team, the client portal, emailed links and reminders. They also stop
+- **Deleted projects** are hidden straight away: from the team, the client portal, emailed links and reminders. The
+  project's portal users are emailed that it's no longer in their portal (and again if it's restored). They also stop
   counting toward the plan's project limit. Admins can restore them from **Recently deleted** on the Projects page for
   90 days (a project can't be deleted while our remote PM team is working on it). After 90 days a daily job (`server/retention.js`)
   removes the project for good: every record, the signatures on its documents and every uploaded file it referred to.
