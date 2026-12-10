@@ -10,6 +10,8 @@
   img { width: 72px; height: 72px; border-radius: 16px; }
   h1 { font-size: 22px; margin: 16px 0 6px; }
   p { color: #c9d4e2; max-width: 320px; margin: 0 auto 20px; }
+  .state { min-height: 1.5em; margin-top: 14px; color: #b8c7da; font-size: 14px; }
+  button:disabled { opacity: .7; }
   button { background: #f2a900; color: #1c1600; border: 0; border-radius: 8px; padding: 12px 22px; font: inherit; font-weight: 700; }
 </style>
 </head>
@@ -18,7 +20,40 @@
     <img src="/icons/icon-192.png" alt="" />
     <h1>You're offline</h1>
     <p>Proj4D needs an internet connection to load your projects. Check your signal or Wi-Fi and try again.</p>
-    <button onclick="location.reload()">Try again</button>
+    <button id="retry" type="button">Try again</button>
+    <p id="state" class="state" aria-live="polite"></p>
   </main>
+  <script>
+    // Try again: check the server answers before reloading, so a dead connection can't leave the page loading forever.
+    // The page also retries by itself when the device comes back online, and every 10 seconds.
+    (function () {
+      var btn = document.getElementById('retry'), state = document.getElementById('state'), busy = false;
+      function check(manual) {
+        if (busy) return;
+        busy = true;
+        btn.disabled = true;
+        btn.textContent = 'Checking…';
+        // Each try gives up after 6 s (closing a dead connection), and a stalled try is repeated once straight away.
+        function ping(again) {
+          var ctrl = 'AbortController' in window ? new AbortController() : null;
+          var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
+          return fetch('/api/status?ping=' + Date.now(), { cache: 'no-store', signal: ctrl && ctrl.signal })
+            .then(function (r) { clearTimeout(timer); if (!r.ok && r.status !== 401) throw new Error('server'); })
+            .catch(function (e) { clearTimeout(timer); if (again && ctrl && ctrl.signal.aborted) return ping(false); throw e; });
+        }
+        ping(true)
+          .then(function () { location.reload(); })
+          .catch(function () {
+            busy = false;
+            btn.disabled = false;
+            btn.textContent = 'Try again';
+            if (manual) state.textContent = 'Still no connection. We’ll keep trying and open Proj4D as soon as it’s back.';
+          });
+      }
+      btn.addEventListener('click', function () { check(true); });
+      window.addEventListener('online', function () { check(false); });
+      setInterval(function () { check(false); }, 10000);
+    })();
+  </script>
 </body>
 </html>

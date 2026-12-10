@@ -35,6 +35,7 @@ export const useAuth = () => useContext(AuthCtx);
 
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = logged out
+  const [offline, setOffline] = useState(false); // couldn't reach the server while starting up
   const [status, setStatus] = useState({ ai: false, features: {} });
   const navigate = useNavigate();
   const location = useLocation();
@@ -42,12 +43,27 @@ export default function App() {
   const reload = useCallback(async () => {
     try {
       const m = await api.get('/api/auth/me');
+      setOffline(false);
       setMe(m);
       api.get('/api/status').then(setStatus).catch(() => {});
-    } catch {
-      setMe(null);
+    } catch (e) {
+      // No connection isn't the same as being logged out: offer to try again instead of showing the login page.
+      if (e.network) setOffline(true);
+      else setMe(null);
     }
   }, []);
+
+  // While showing the connection message, try again as soon as the device is back online.
+  useEffect(() => {
+    if (!offline) return undefined;
+    const again = () => reload();
+    window.addEventListener('online', again);
+    const t = setInterval(again, 20000);
+    return () => {
+      window.removeEventListener('online', again);
+      clearInterval(t);
+    };
+  }, [offline, reload]);
 
   // Drop-down menus (<details class="menu">): keep them on screen, close on outside tap or after a choice.
   useEffect(() => {
@@ -86,9 +102,10 @@ export default function App() {
 
   // Tell the installed app's launch screen (index.html) that the first screen is ready.
   useEffect(() => {
-    if (me !== undefined) window.dispatchEvent(new Event('p4d:ready'));
-  }, [me]);
+    if (me !== undefined || offline) window.dispatchEvent(new Event('p4d:ready'));
+  }, [me, offline]);
 
+  if (me === undefined && offline) return <ConnectionLost onRetry={reload} />;
   if (me === undefined) return <div className="container"><Spinner label="Loading…" /></div>;
 
   if (!me) {
@@ -263,4 +280,21 @@ function PlanBanner({ me }) {
     );
   }
   return null;
+}
+
+/** Shown when the app can't reach the server while starting up (instead of the login page). */
+function ConnectionLost({ onRetry }) {
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    await onRetry();
+    setBusy(false);
+  };
+  return (
+    <div className="container connection-lost">
+      <h1>Can’t reach Proj4D</h1>
+      <p className="muted">Check your signal or Wi-Fi. We’ll keep trying and open your projects as soon as the connection is back.</p>
+      <button className="btn primary" onClick={retry} disabled={busy}>{busy ? 'Checking…' : 'Try again'}</button>
+    </div>
+  );
 }
