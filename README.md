@@ -277,6 +277,17 @@ Every push to `master` redeploys, and the disk keeps its data. Health check: `/h
   Requests to the `…onrender.com` address are then redirected there.
 - **Legal pages:** set the four `LEGAL_*` settings, and have the Terms and Privacy text reviewed.
 
+### When the app is slow or can't be reached
+Search the service's **Logs** for these tags (from `server/slowLog.js`):
+- `[slow]`: a request that took over 2 seconds (`SLOW_REQUEST_MS`), or was "closed before answering" because the phone gave up.
+- `[stall]`: the server froze for over 0.5 s (`STALL_MS`), so nothing else could answer.
+- `[memory]`: memory use over 400 MB (`MEMORY_WARN_MB`). The Starter plan restarts the service at 512 MB.
+- `[health]`: an hourly summary of memory use and the longest freeze.
+- `[start]`, `[stop]`, `[crash]`: when the server started, why it stopped (a deploy or restart), or that it crashed.
+
+Only the method, the path (never the query string), the status, the time and the size are logged.
+A service with a disk is unreachable for a short time during each deploy, between `[stop]` and the next `[start]`.
+
 ## Data, uploads and backups
 
 - Everything lives in `DATA_DIR`:

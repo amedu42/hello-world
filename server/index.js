@@ -32,11 +32,14 @@ import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import { idempotency, requestKeysRouter } from './requestKeys.js';
+import { slowRequests, startServerWatch } from './slowLog.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject, projectScope, isProjectAdmin } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
+app.use(slowRequests); // logs slow requests to the server log (see server/slowLog.js)
+startServerWatch();
 
 // Health check for the host (no password, reveals nothing).
 app.get('/healthz', (_req, res) => res.send('ok'));
