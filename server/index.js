@@ -31,6 +31,7 @@ import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
+import { idempotency, requestKeysRouter } from './requestKeys.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
 import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject, projectScope, isProjectAdmin } from './auth.js';
 
@@ -71,6 +72,8 @@ app.use(
 );
 app.use(loadSession);
 app.use(sameOrigin);
+app.use(idempotency); // a save sent again after a dead connection runs only once
+app.use('/api', requestKeysRouter);
 app.use(aiContext); // lets AI calls record which company they were for
 app.use('/api/auth', authRouter);
 // Everything else under /api and /uploads needs a logged-in user; data is scoped to their company.
