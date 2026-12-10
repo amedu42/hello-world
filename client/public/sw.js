@@ -1,7 +1,25 @@
 // Proj4D service worker: makes the app installable and shows an offline page when there's no signal.
 // It only caches the app's own code, icons and the offline page — never API data, photos or logins,
 // so everything you see is always live.
-const CACHE = 'proj4d-v4'; // bump to clear every older cache on update
+const CACHE = 'proj4d-v5'; // bump to clear every older cache on update
+
+// After a network failure the browser can keep reusing a connection that died, and a request sent on it never
+// finishes. So a page or app file that takes too long is cancelled (which closes that connection) and tried again.
+const STALL_MS = 8000;
+async function fetchWithRetry(req, tries = 3) {
+  for (let i = 1; ; i++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), STALL_MS);
+    try {
+      // A fresh Request each time: one that was aborted can't be sent again.
+      return await fetch(new Request(req, { signal: ctrl.signal }));
+    } catch (e) {
+      if (i >= tries || !ctrl.signal.aborted) throw e; // offline (fails at once) or out of tries
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
 const PRECACHE = ['/offline.html', '/icons/icon-192.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -27,7 +45,7 @@ self.addEventListener('fetch', (event) => {
 
   // Pages: always fetch fresh; if there's no connection show the offline page.
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).catch(() => caches.match('/offline.html')));
+    event.respondWith(fetchWithRetry(req).catch(() => caches.match('/offline.html')));
     return;
   }
 
@@ -37,7 +55,7 @@ self.addEventListener('fetch', (event) => {
       caches.match(req).then(
         (hit) =>
           hit ||
-          fetch(req).then((res) => {
+          fetchWithRetry(req).then((res) => {
             // Only keep real files: never an HTML page served in place of a missing script or stylesheet.
             const type = res.headers.get('Content-Type') || '';
             if (res.ok && !type.includes('text/html')) {

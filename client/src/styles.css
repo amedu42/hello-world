@@ -1263,3 +1263,5 @@ label.sig-here input { margin-top: 3px; }
 select.auto-width { width: auto; }
 .report-type.locked { background: var(--bg-soft, #f6f7f9); }
 .report-type.locked b { color: var(--muted); }
+.connection-lost { max-width: 460px; margin: 18vh auto 0; text-align: center; }
+.connection-lost h1 { margin-bottom: 8px; }
