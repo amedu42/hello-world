@@ -1,5 +1,6 @@
-// After a network failure the browser can reuse a connection that died, and a request on it never finishes. Reads that
-// stall are cancelled (closing that connection) and tried once more. Saves carry a unique key instead (see saveWithKey).
+// After a network failure the browser can reuse a connection that died: a request on it never finishes, or fails at
+// once while the phone is otherwise online. Reads that stall or fail are tried again (a moment later, so the browser
+// can open a new connection). Saves carry a unique key, so they can be sent again safely (see saveWithKey).
 const STALL_MS = 20000;
 async function send(url, opts, retry) {
   const ctrl = new AbortController();
@@ -8,7 +9,10 @@ async function send(url, opts, retry) {
   try {
     return await fetch(url, { ...init, signal: ctrl.signal });
   } catch (e) {
-    if (ctrl.signal.aborted && retry) return send(url, opts, false);
+    if (retry && (ctrl.signal.aborted || navigator.onLine !== false)) {
+      if (!ctrl.signal.aborted) await new Promise((r) => setTimeout(r, 800));
+      return send(url, opts, false);
+    }
     const err = new Error(ctrl.signal.aborted ? 'Proj4D is taking too long to answer. Check your connection and try again.' : 'Can’t reach Proj4D. Check your connection and try again.');
     err.network = true;
     throw err;
@@ -37,11 +41,13 @@ async function saveWithKey(url, opts) {
     let checking = true;
     const watch = (async () => {
       let failed = 0;
-      await new Promise((r) => setTimeout(r, FIRST_CHECK_MS));
+      await new Promise((r) => setTimeout(r, attempt ? 4000 : FIRST_CHECK_MS)); // sooner after a resend
       while (checking) {
         let state = null;
         try {
-          const r = await send(`/api/request-status/${key}`, { cache: 'no-store', timeoutMs: 4000 }, false);
+          // Alternate: a normal check closes a dead connection when it times out; a cookie-free one goes on a separate
+          // connection, so it gets through even when the usual one is stuck.
+          const r = await send(`/api/request-status/${key}`, { cache: 'no-store', credentials: failed % 2 ? 'omit' : 'same-origin', timeoutMs: 4000 }, false);
           state = (await r.json()).state;
           failed = 0;
         } catch {
@@ -52,7 +58,7 @@ async function saveWithKey(url, opts) {
           resend = true;
           return ctrl.abort();
         }
-        // Each check that times out closes one dead connection, so try again straight away; a browser keeps up to 6.
+        // A failed check is tried again straight away (a browser can hold up to 6 dead connections).
         if (failed >= 7) {
           lost = true;
           return ctrl.abort();
@@ -69,6 +75,12 @@ async function saveWithKey(url, opts) {
       return res;
     } catch {
       if (resend && attempt < 3) continue;
+      // Failed at once while the phone is online (a dead connection): send it again with the same key, which the
+      // server never runs twice.
+      if (!lost && !ctrl.signal.aborted && navigator.onLine !== false && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        continue;
+      }
       const err = new Error(
         lost || resend
           ? 'Can’t reach Proj4D, so this may not have been saved. Check your connection and try again.'

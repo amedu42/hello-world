@@ -1,24 +1,46 @@
 // Proj4D service worker: makes the app installable and shows an offline page when there's no signal.
 // It only caches the app's own code, icons and the offline page — never API data, photos or logins,
 // so everything you see is always live.
-const CACHE = 'proj4d-v5'; // bump to clear every older cache on update
+const CACHE = 'proj4d-v6'; // bump to clear every older cache on update
 
-// After a network failure the browser can keep reusing a connection that died, and a request sent on it never
-// finishes. So a page or app file that takes too long is cancelled (which closes that connection) and tried again.
+// On a phone the browser can keep a connection to Proj4D that has died (a mast change, the signal dipping) while the
+// rest of the internet works. A request on it either never answers or fails at once. So a page or app file that fails
+// or takes too long is tried again (up to 3 times). Retries go without the login cookie, which these files don't need:
+// the browser keeps those requests on separate connections, so a retry can't land on the dead one again.
 const STALL_MS = 8000;
-async function fetchWithRetry(req, tries = 3) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function fetchWithRetry(req, retryUrl = req.url) {
+  const why = [];
   for (let i = 1; ; i++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), STALL_MS);
     try {
       // A fresh Request each time: one that was aborted can't be sent again.
-      return await fetch(new Request(req, { signal: ctrl.signal }));
+      const r =
+        i === 1
+          ? new Request(req, { signal: ctrl.signal })
+          : new Request(retryUrl, { credentials: 'omit', cache: 'no-store', redirect: req.mode === 'navigate' ? 'manual' : 'follow', signal: ctrl.signal });
+      return await fetch(r);
     } catch (e) {
-      if (i >= tries || !ctrl.signal.aborted) throw e; // offline (fails at once) or out of tries
+      why.push(ctrl.signal.aborted ? 'no answer in 8s' : (e && e.message) || 'failed');
+      if (i >= 3 || (!ctrl.signal.aborted && self.navigator.onLine === false)) {
+        const err = new Error(why.join('; '));
+        err.why = why.join('; ');
+        throw err;
+      }
+      if (!ctrl.signal.aborted) await sleep(i * 600); // failed at once: a moment's pause, then a fresh connection
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+// The offline page, with what went wrong written into it (shown small, so a screenshot tells us the cause).
+async function offlinePage(why) {
+  const hit = await caches.match('/offline.html');
+  if (!hit) return Response.error();
+  const html = (await hit.text()).replace('</head>', `<meta name="why" content="${String(why || '').replace(/[^\w .;:,()/-]/g, '').slice(0, 200)}" /></head>`);
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 const PRECACHE = ['/offline.html', '/icons/icon-192.png', '/manifest.webmanifest'];
 
@@ -45,7 +67,10 @@ self.addEventListener('fetch', (event) => {
 
   // Pages: always fetch fresh; if there's no connection show the offline page.
   if (req.mode === 'navigate') {
-    event.respondWith(fetchWithRetry(req).catch(() => caches.match('/offline.html')));
+    // "/" shows the homepage or the app depending on the login cookie, so its cookie-free retry asks for the app page.
+    const url2 = new URL(req.url);
+    const retryUrl = url2.pathname === '/' ? '/index.html' : req.url;
+    event.respondWith(fetchWithRetry(req, retryUrl).catch((e) => offlinePage(e && e.why)));
     return;
   }
 
