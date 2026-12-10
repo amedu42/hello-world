@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import multer from 'multer';
 import Papa from 'papaparse';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { companyProject, isPlatformAdmin, projectScope } from './auth.js';
+import { companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
@@ -122,7 +122,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
 const today = () => new Date().toISOString().slice(0, 10);
 const DAY = 86400000;
 const addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
-const isAdmin = (req) => req.user.role === 'admin' || isPlatformAdmin(req.user);
+const isAdmin = (req) => isProjectAdmin(req); // global admins, and project admins on this request's project
 
 /** The project, checked for access and for the plan (the owner company's plan, also for the remote PM team). */
 function costProject(req, id) {
@@ -135,7 +135,7 @@ function costProject(req, id) {
   return p;
 }
 function requireCostAdmin(req) {
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can see and change budgets and cost totals.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can see and change budgets and cost totals.');
 }
 function lineFor(projectId, id) {
   if (id == null || id === '') return null;

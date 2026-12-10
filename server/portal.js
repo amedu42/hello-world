@@ -6,8 +6,8 @@ import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, decodeReport, computeOverall, UPLOAD_DIR } from './db.js';
-import { companyProject, hashPassword, verifyPassword } from './auth.js';
+import { db, decodeReport, computeOverall, UPLOAD_DIR, adminOnProject } from './db.js';
+import { companyProject, hashPassword, isProjectAdmin, verifyPassword } from './auth.js';
 import { appUrl, clientInviteEmail, clientProjectStatusEmail, clientReportEmail, clientResetEmail, portalAccessChangedEmail, sendMail } from './mail.js';
 import { PLANS, planOf, planWith } from './plans.js';
 import { computeReportData, loadById, view as reportView } from './progressReports.js';
@@ -907,8 +907,8 @@ async function emailAdminsPortalChange(req, p, { change, client, role, oldRole }
   try {
     const company = ownerOf(p);
     const admins = db
-      .prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active' AND u.id != ? ORDER BY m.id")
-      .all(p.company_id, req.user.id);
+      .prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id != ? AND ${adminOnProject('m')} ORDER BY m.id`)
+      .all(p.company_id, req.user.id, p.id);
     const count = db.prepare('SELECT COUNT(*) n FROM project_clients WHERE project_id = ?').get(p.id).n;
     let sent = 0;
     for (const a of admins) {
@@ -1029,7 +1029,7 @@ const projectClient = (p, cid) =>
 
 portalAdminRouter.put('/projects/:id/clients/:cid', async (req, res) => {
   const p = staffProject(req);
-  if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change who certifies payments.');
+  if (!isProjectAdmin(req, p.id)) throw new HttpError(403, 'Only admins can change who certifies payments.');
   const before = projectClient(p, req.params.cid);
   const role = portalRole(req.body?.role);
   if (!rolesAllowed(p.company_id) && role !== 'client') {

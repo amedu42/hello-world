@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, memberOnProject, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, isProjectAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { notifyComms } from './notifications.js';
 import { appUrl, sendMail, rfiSentEmail, transmittalEmail } from './mail.js';
@@ -120,7 +120,7 @@ const text = (v, max = 4000) => (v == null ? null : String(v).replace(/\r/g, '')
 const line1 = (v, max = 160) => (v == null ? null : String(v).trim().replace(/\s+/g, ' ').slice(0, max) || null);
 const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || '');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const isAdmin = (req) => req.user.role === 'admin' || isPlatformAdmin(req.user);
+const isAdmin = (req) => isProjectAdmin(req); // global admins, and project admins on this request's project
 const LINK_DAYS = 90;
 const nice = (d) => (d ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
@@ -293,7 +293,7 @@ function readDocument(b, cur = {}) {
 commsRouter.post('/projects/:id/documents', docUpload.single('file'), wrap(async (req, res) => {
   try {
     const p = commsProject(req, req.params.id);
-    if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can add documents.');
+    if (!isAdmin(req)) throw new HttpError(403, 'Only admins can add documents.');
     if (!req.file) throw new HttpError(400, 'Choose the file (PDF, image, DWG or Office document).');
     const f = readDocument(req.body || {});
     if (db.prepare('SELECT 1 FROM documents WHERE project_id = ? AND lower(doc_number) = lower(?)').get(p.id, f.doc_number)) throw new HttpError(409, `${f.doc_number} is already in the register. Upload a new revision to it instead.`);
@@ -312,7 +312,7 @@ commsRouter.post('/projects/:id/documents', docUpload.single('file'), wrap(async
 commsRouter.post('/documents/:did/revisions', docUpload.single('file'), wrap(async (req, res) => {
   try {
     const { d } = documentFor(req, req.params.did);
-    if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can add revisions.');
+    if (!isAdmin(req)) throw new HttpError(403, 'Only admins can add revisions.');
     if (!req.file) throw new HttpError(400, 'Choose the file for the new revision.');
     const r = readRevision(req.body || {});
     if (d.revisions.some((x) => x.rev.toLowerCase() === r.rev.toLowerCase())) throw new HttpError(409, `Revision ${r.rev} already exists for ${d.doc_number}.`);
@@ -325,7 +325,7 @@ commsRouter.post('/documents/:did/revisions', docUpload.single('file'), wrap(asy
 }));
 commsRouter.put('/documents/:did', (req, res) => {
   const { d, p } = documentFor(req, req.params.did);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can change documents.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can change documents.');
   const f = readDocument(req.body || {}, d);
   if (db.prepare('SELECT 1 FROM documents WHERE project_id = ? AND lower(doc_number) = lower(?) AND id != ?').get(p.id, f.doc_number, d.id)) throw new HttpError(409, `${f.doc_number} is already in the register.`);
   const shared = req.body?.shared_portal === undefined ? d.shared_portal : Boolean(req.body.shared_portal);
@@ -334,7 +334,7 @@ commsRouter.put('/documents/:did', (req, res) => {
 });
 commsRouter.delete('/documents/:did', (req, res) => {
   const { d } = documentFor(req, req.params.did);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete documents.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete documents.');
   const files = db.prepare('SELECT filename FROM document_revisions WHERE document_id = ?').all(d.id);
   db.prepare('DELETE FROM documents WHERE id = ?').run(d.id);
   for (const f of files) fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {});
@@ -350,7 +350,7 @@ commsRouter.get('/revisions/:rid/file', (req, res) => {
 // ---------- transmittals: issue document revisions to people, each with a secure link
 commsRouter.post('/projects/:id/transmittals', wrap(async (req, res) => {
   const p = commsProject(req, req.params.id);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can issue transmittals.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can issue transmittals.');
   const b = req.body || {};
   const subject = line1(b.subject, 200);
   if (!subject) throw new HttpError(400, 'Give the transmittal a subject.');
@@ -488,7 +488,7 @@ commsRouter.get('/rfis/:rid/files/:fid', (req, res) => {
 // Send to the client's consultants (admins). They're emailed and answer in the client portal.
 commsRouter.post('/rfis/:rid/send', wrap(async (req, res) => {
   const { r, p } = rfiFor(req, req.params.rid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can send RFIs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can send RFIs.');
   if (r.status !== 'draft') throw new HttpError(400, 'Already sent.');
   db.prepare("UPDATE rfis SET status = 'sent', sent_at = datetime('now'), sent_by = ? WHERE id = ?").run(req.user.name, r.id);
   const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
@@ -519,7 +519,7 @@ export function answerRfi(r, b, { by, org, method }, files = []) {
 commsRouter.post('/rfis/:rid/answer', rfiUpload.array('files', 10), wrap(async (req, res) => {
   try {
     const { r } = rfiFor(req, req.params.rid);
-    if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can record an answer.');
+    if (!isAdmin(req)) throw new HttpError(403, 'Only admins can record an answer.');
     res.json(answerRfi(r, req.body || {}, { by: line1(req.body?.by, 120), org: line1(req.body?.org, 160), method: 'recorded' }, req.files || []));
   } catch (e) {
     drop(req.files);
@@ -528,7 +528,7 @@ commsRouter.post('/rfis/:rid/answer', rfiUpload.array('files', 10), wrap(async (
 }));
 commsRouter.post('/rfis/:rid/close', (req, res) => {
   const { r } = rfiFor(req, req.params.rid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close RFIs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can close RFIs.');
   if (r.status !== 'answered') throw new HttpError(400, 'Only answered RFIs can be closed.');
   db.prepare("UPDATE rfis SET status = 'closed', closed_at = datetime('now') WHERE id = ?").run(r.id);
   res.json(loadRfi(r.id));
@@ -536,7 +536,7 @@ commsRouter.post('/rfis/:rid/close', (req, res) => {
 // Not good enough: back to the consultant (the earlier answer stays in the question for reference).
 commsRouter.post('/rfis/:rid/reopen', (req, res) => {
   const { r } = rfiFor(req, req.params.rid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen RFIs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can reopen RFIs.');
   if (!['answered', 'closed'].includes(r.status)) throw new HttpError(400, 'Nothing to reopen.');
   const note = text(req.body?.note, 2000);
   const q = `${r.question}\n\n— Earlier answer from ${r.answered_by} (${(r.answered_at || '').slice(0, 10)}): ${r.answer}${note ? `\n— Follow-up: ${note}` : ''}`;
@@ -556,7 +556,7 @@ commsRouter.delete('/rfis/:rid', (req, res) => {
 // The answer changes the work: start a draft variation from the RFI (Cost control).
 commsRouter.post('/rfis/:rid/variation', (req, res) => {
   const { r, p } = rfiFor(req, req.params.rid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can raise variations.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can raise variations.');
   if (!planOf(p.company_id).features.costs) throw new HttpError(402, 'Variations are part of Cost control, which is not on your plan.');
   if (r.status === 'draft' || r.status === 'sent') throw new HttpError(400, 'Raise a variation once the RFI has been answered.');
   if (r.variation_id && db.prepare('SELECT 1 FROM variations WHERE id = ?').get(r.variation_id)) throw new HttpError(409, 'A variation has already been raised from this RFI.');

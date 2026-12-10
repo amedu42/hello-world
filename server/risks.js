@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, memberOnProject, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, isProjectAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { aiEnabled, describeAIError, suggestRisksWithAI } from './ai.js';
 import { notifyRisk } from './notifications.js';
@@ -98,7 +98,7 @@ const score15 = (v, label) => {
   if (!Number.isInteger(n) || n < 1 || n > 5) throw new HttpError(400, `${label} must be 1 to 5.`);
   return n;
 };
-const isAdmin = (req) => req.user.role === 'admin' || isPlatformAdmin(req.user);
+const isAdmin = (req) => isProjectAdmin(req); // global admins, and project admins on this request's project
 
 /** The project, if its owner's plan includes the risk register (Business; also during the trial). */
 function riskProject(req, id) {
@@ -317,7 +317,7 @@ risksRouter.post('/risks/:rid/status', (req, res) => {
   const { r } = riskFor(req, req.params.rid);
   const status = ['open', 'occurred', 'closed'].includes(req.body?.status) ? req.body.status : null;
   if (!status) throw new HttpError(400, 'Choose open, occurred or closed.');
-  if ((status === 'closed' || r.status === 'closed') && !isAdmin(req)) throw new HttpError(403, 'Only company admins can close or reopen risks.');
+  if ((status === 'closed' || r.status === 'closed') && !isAdmin(req)) throw new HttpError(403, 'Only admins can close or reopen risks.');
   db.prepare(`UPDATE risks SET status = ?, status_note = ?, closed_at = ${status === 'closed' ? "datetime('now')" : 'NULL'}, closed_by = ?, updated_at = datetime('now') WHERE id = ?`).run(
     status, text(req.body?.note, 1000), status === 'closed' ? req.user.name : null, r.id
   );
@@ -327,7 +327,7 @@ risksRouter.post('/risks/:rid/status', (req, res) => {
 
 risksRouter.delete('/risks/:rid', (req, res) => {
   const { r } = riskFor(req, req.params.rid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete risks.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete risks.');
   db.prepare('DELETE FROM risks WHERE id = ?').run(r.id);
   res.json({ ok: true });
 });
@@ -709,7 +709,7 @@ risksRouter.get('/incidents/:iid/photos/:pid', (req, res) => {
 // Close (admins, after the investigation) or reopen.
 risksRouter.post('/incidents/:iid/status', (req, res) => {
   const { i } = incidentFor(req, req.params.iid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close or reopen incidents.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can close or reopen incidents.');
   const close = req.body?.status === 'closed';
   if (close && (!i.root_cause || !i.corrective_action)) throw new HttpError(400, 'Record the root cause and corrective action before closing the incident.');
   db.prepare(`UPDATE incidents SET status = ?, closed_at = ${close ? "datetime('now')" : 'NULL'} WHERE id = ?`).run(close ? 'closed' : 'open', i.id);
@@ -718,7 +718,7 @@ risksRouter.post('/incidents/:iid/status', (req, res) => {
 
 risksRouter.delete('/incidents/:iid', (req, res) => {
   const { i } = incidentFor(req, req.params.iid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete incidents.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete incidents.');
   const files = db.prepare('SELECT filename FROM incident_photos WHERE incident_id = ?').all(i.id);
   db.prepare('DELETE FROM incidents WHERE id = ?').run(i.id);
   for (const f of files) fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {});

@@ -208,3 +208,10 @@ export function refreshProject(projectId) {
  */
 export const memberOnProject = (m = 'm') =>
   `(${m}.role = 'admin' OR ${m}.project_access = 'all' OR EXISTS (SELECT 1 FROM member_projects mp WHERE mp.company_id = ${m}.company_id AND mp.user_id = ${m}.user_id AND mp.project_id = ?))`;
+
+/**
+ * SQL condition: the company member row `m` administers the project given by the one `?` parameter
+ * (global admins on every project; project admins on the projects they were made admin of).
+ */
+export const adminOnProject = (m = 'm') =>
+  `(${m}.role = 'admin' OR EXISTS (SELECT 1 FROM member_projects mp WHERE mp.company_id = ${m}.company_id AND mp.user_id = ${m}.user_id AND mp.project_id = ? AND mp.role = 'admin'))`;

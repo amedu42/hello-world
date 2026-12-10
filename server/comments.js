@@ -2,8 +2,8 @@
 // team in the app and every client portal user who can see the report. Threads are a comment and its replies; the
 // contractor marks a comment "Accepted" (agreed, will act on it) or "Noted".
 import express from 'express';
-import { db } from './db.js';
-import { projectScope } from './auth.js';
+import { db, adminOnProject } from './db.js';
+import { isProjectAdmin, projectScope } from './auth.js';
 import { notifyComms } from './notifications.js';
 import { appUrl, commentEmail, sendMail } from './mail.js';
 import { loadById, view as reportView } from './progressReports.js';
@@ -133,7 +133,7 @@ export async function addComment(req, t, who, b) {
   let emailed = 0;
   if (who.kind === 'client') {
     notifyComms({ project: p, key: `comment:${id}`, title: `${who.name} commented on ${t.title}`, body: body.slice(0, 200), url: appLink(req, t).replace(base(req), '') });
-    const admins = db.prepare("SELECT u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active'").all(p.company_id);
+    const admins = db.prepare(`SELECT u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND ${adminOnProject('m')}`).all(p.company_id, p.id);
     for (const a of admins) {
       if (await mail(a.email, commentEmail({ name: a.name, from: null, project: p.name, doc: t.title, intro: `${who.name} (${who.role}) ${parent ? 'replied to a comment' : 'commented'} on ${t.title} for ${p.name}.`, author: who.name, body, link: appLink(req, t), cta: 'Reply in Proj4D' }))) emailed++;
     }
@@ -199,7 +199,7 @@ commentsRouter.put('/comments/:cid', (req, res) => {
 });
 commentsRouter.delete('/comments/:cid', (req, res) => {
   const { t } = ownTarget(req, req.params.cid);
-  deleteComment(req.params.cid, teamAuthor(req), { admin: req.user.role === 'admin' });
+  deleteComment(req.params.cid, teamAuthor(req), { admin: isProjectAdmin(req, t.project_id) });
   res.json(listOut(t, teamAuthor(req)));
 });
 // The contractor answers a thread as Accepted (agreed, will act on it) or Noted; or opens it again.

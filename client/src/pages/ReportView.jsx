@@ -89,7 +89,7 @@ export default function ReportView() {
           <h2>Signatures</h2>
           <div className="row gap wrap">
             {!sigs.prepared && <button className="btn ghost sm" onClick={() => signAs('prepared')}>Sign as prepared by</button>}
-            {!sigs.checked && me?.user?.role === 'admin' && <button className="btn ghost sm" onClick={() => signAs('checked')}>Sign as checked</button>}
+            {!sigs.checked && project.my_role === 'admin' && <button className="btn ghost sm" onClick={() => signAs('checked')}>Sign as checked</button>}
           </div>
         </div>
         {Object.keys(sigs).length ? <SignedBy signatures={sigs} labels={{ prepared: 'Prepared by', checked: 'Checked by' }} /> : <p className="muted small">Not signed yet. Signatures appear on the PDF with the name, date and time.</p>}

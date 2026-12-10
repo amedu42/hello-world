@@ -62,7 +62,7 @@ export default function ProjectDashboard() {
           <details className="menu">
             <summary className="btn ghost">More ▾</summary>
             <div className="menu-list">
-              <button onClick={() => setModal('edit')}>Edit project details</button>
+              {p.my_role === 'admin' && <button onClick={() => setModal('edit')}>Edit project details</button>}
               <button onClick={() => setModal('programme')}>Upload work programme</button>
               {p.company_id === me.company.id && <button onClick={() => navigate(`/projects/${p.id}/setup`)}>Set-up package</button>}
               {p.company_id === me.company.id && (
@@ -80,7 +80,7 @@ export default function ProjectDashboard() {
                 Risk register{!me.company.billing?.features.risks && <span className="premium-tag">Business</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/costs`)}>
-                {me.user.role === 'admin' ? 'Cost control' : 'Costs and variations'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
+                {p.my_role === 'admin' ? 'Cost control' : 'Costs and variations'}{!me.company.billing?.features.costs && <span className="premium-tag">Pro</span>}
               </button>
               <button onClick={() => navigate(`/projects/${p.id}/clients`)}>
                 Client portal{!me.company.billing?.features.client_portal && <span className="premium-tag">Starter</span>}

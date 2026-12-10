@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
-import { db, DATA_DIR, memberOnProject } from './db.js';
+import { db, DATA_DIR, adminOnProject, memberOnProject } from './db.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -172,6 +172,10 @@ function recipients(project, type, excludeUserId) {
     .filter((u) => u.prefs.types[type]);
 }
 
+/** Ids of the people who administer a project: global admins and its project admins. */
+const projectAdmins = (project) =>
+  db.prepare(`SELECT m.user_id FROM company_members m WHERE m.company_id = ? AND m.status = 'active' AND ${adminOnProject('m')}`).all(project.company_id, project.id).map((r) => r.user_id);
+
 const fire = (promise) => promise.catch((e) => console.warn('Notification failed:', e.message));
 const projectLabel = (p) => p.name;
 const shortDate = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -238,7 +242,7 @@ export function notifyQuality({ project, userId = null, key, title, body, url })
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
       for (const u of recipients(project, 'quality_alert', null)) {
         if (userId ? u.id !== userId : !admins.has(u.id)) continue;
@@ -254,7 +258,7 @@ export function notifyComms({ project, userId = null, key, title, body, url }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
       for (const u of recipients(project, 'rfi_alert', null)) {
         if (!admins.has(u.id) && u.id !== userId) continue;
@@ -282,7 +286,7 @@ export function notifyRisk({ project, userId = null, key, title, body, url }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
       for (const u of recipients(project, 'risk_alert', null)) {
         if (userId ? u.id !== userId : !admins.has(u.id)) continue;
@@ -316,7 +320,7 @@ export function notifyPortalSettingsChanged({ project, byUser, before, after, la
     fire(
       (async () => {
         const admins = new Set(
-          db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+          projectAdmins(project)
         );
         for (const u of recipients(project, 'portal_change', byUser.id)) {
           if (!admins.has(u.id)) continue;
@@ -334,7 +338,7 @@ export function notifyCostAlert({ project, key, byUser, title, body }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
       for (const u of recipients(project, 'cost_alert', null)) {
         if (!admins.has(u.id) || !once(`${key}:${u.id}`)) continue;

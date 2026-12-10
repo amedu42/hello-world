@@ -45,7 +45,7 @@ export function TeamPage() {
       <div className="page-head">
         <div>
           <h1>Team</h1>
-          <p className="muted">People at {me.company.name} who can log in. Admins see every project; members see all projects or only the ones you choose.</p>
+          <p className="muted">People at {me.company.name} who can log in. Global admins run the company and every project; members work on the projects you choose, as project admin or project member.</p>
         </div>
         {isAdmin && <button className="btn primary" onClick={() => setModal({ type: 'add' })}>+ Add person</button>}
       </div>
@@ -64,11 +64,11 @@ export function TeamPage() {
                     <td data-label="Email" className="break">{u.email}</td>
                     <td data-label="Role">
                       {isAdmin && u.id !== data.me ? (
-                        <select className="inline-select" value={u.role} onChange={(e) => act(() => api.put(`/api/auth/team/${u.id}`, { role: e.target.value }), `${u.name} is now ${e.target.value === 'admin' ? 'an admin' : 'a member'}.`)}>
+                        <select className="inline-select" value={u.role} onChange={(e) => act(() => api.put(`/api/auth/team/${u.id}`, { role: e.target.value }), `${u.name} is now ${e.target.value === 'admin' ? 'a global admin' : 'a member'}.`)}>
                           <option value="member">Member</option>
-                          <option value="admin">Admin</option>
+                          <option value="admin">Global admin</option>
                         </select>
-                      ) : u.role === 'admin' ? 'Admin' : 'Member'}
+                      ) : u.role === 'admin' ? 'Global admin' : 'Member'}
                     </td>
                     <td data-label="Projects">
                       <AccessSummary person={u} projects={data.projects} />
@@ -111,7 +111,7 @@ export function TeamPage() {
                       <tr key={i.id}>
                         <td className="cell-title"><b>{i.name}</b><span className="badge sm">pending</span></td>
                         <td data-label="Email" className="break">{i.email}</td>
-                        <td data-label="Role">{i.role === 'admin' ? 'Admin' : 'Member'}</td>
+                        <td data-label="Role">{i.role === 'admin' ? 'Global admin' : 'Member'}</td>
                         <td data-label="Projects"><AccessSummary person={i} projects={data.projects} /></td>
                         <td data-label="Invited">{fmtDateTime(i.created_at)}{i.invited_by ? ` by ${i.invited_by}` : ''}</td>
                         {isAdmin && (
@@ -128,8 +128,10 @@ export function TeamPage() {
             </>
           )}
           <p className="muted small">
-            Admins manage the team, delete projects and always see every project. Members create projects, upload programmes and file daily reports, on all
-            projects or only the ones you choose. A member who works on selected projects is added automatically to any project they create.
+            <b>Global admins</b> create and delete projects, manage the team, billing and company settings, and have full access to every project.{' '}
+            <b>Project admins</b> have full access to their projects, including cost control, approvals and sign-offs, but not to company settings.{' '}
+            <b>Project members</b> file daily reports and site records on their projects; budgets and cost totals, sending RFIs, issuing minutes and
+            approvals are for admins.
           </p>
         </section>
       )}
@@ -148,47 +150,68 @@ const inviteResult = (res, who) =>
 
 /** "All projects", or the projects a member was added to. */
 function AccessSummary({ person, projects }) {
-  if (person.role === 'admin' || person.project_access !== 'selected') return <span>All projects</span>;
-  const names = projects.filter((p) => person.project_ids.includes(p.id)).map((p) => p.name);
+  if (person.role === 'admin') return <span>All projects</span>;
+  if (person.project_access !== 'selected') return <span>All projects <span className="muted">(member)</span></span>;
+  const admin = new Set(person.admin_project_ids || []);
+  const names = projects.filter((p) => person.project_ids.includes(p.id)).map((p) => `${p.name}${admin.has(p.id) ? ' (admin)' : ''}`);
   if (!names.length) return <span className="muted">No projects</span>;
-  return <span title={names.join(', ')}>{names.length <= 2 ? names.join(', ') : `${names.length} projects`}</span>;
+  const nAdmin = names.filter((n) => n.endsWith('(admin)')).length;
+  return <span title={names.join(', ')}>{names.length <= 2 ? names.join(', ') : `${names.length} projects${nAdmin ? `, admin of ${nAdmin}` : ''}`}</span>;
 }
 
-/** Choose between all projects and a list of selected projects. `value` is { project_access, project_ids }. */
+/**
+ * Choose the member's projects and their role on each (project admin or project member), or all projects as a project member.
+ * `value` is { project_access, project_ids, admin_project_ids }.
+ */
 function ProjectAccessFields({ value, onChange, projects }) {
   const selected = value.project_access === 'selected';
+  const adminIds = value.admin_project_ids || [];
   const toggle = (id) =>
-    onChange({ ...value, project_ids: value.project_ids.includes(id) ? value.project_ids.filter((x) => x !== id) : [...value.project_ids, id] });
+    value.project_ids.includes(id)
+      ? onChange({ ...value, project_ids: value.project_ids.filter((x) => x !== id), admin_project_ids: adminIds.filter((x) => x !== id) })
+      : onChange({ ...value, project_ids: [...value.project_ids, id] });
+  const setRole = (id, role) => onChange({ ...value, admin_project_ids: role === 'admin' ? [...new Set([...adminIds, id])] : adminIds.filter((x) => x !== id) });
   return (
     <fieldset className="access-pick">
       <legend>Projects</legend>
       <label className="check">
-        <input type="radio" name="project_access" checked={!selected} onChange={() => onChange({ ...value, project_access: 'all' })} />
-        <span>All projects, including new ones</span>
-      </label>
-      <label className="check">
         <input type="radio" name="project_access" checked={selected} onChange={() => onChange({ ...value, project_access: 'selected' })} />
-        <span>Only the projects I choose</span>
+        <span>Only the projects I choose, as project admin or project member</span>
       </label>
       {selected &&
         (projects.length ? (
           <div className="project-pick" role="group" aria-label="Projects they can open">
-            {projects.map((p) => (
-              <label key={p.id} className="check">
-                <input type="checkbox" checked={value.project_ids.includes(p.id)} onChange={() => toggle(p.id)} />
-                <span>{p.name}{p.code ? <span className="muted"> · {p.code}</span> : null}</span>
-              </label>
-            ))}
+            {projects.map((p) => {
+              const on = value.project_ids.includes(p.id);
+              return (
+                <div key={p.id} className="project-pick-row">
+                  <label className="check">
+                    <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
+                    <span>{p.name}{p.code ? <span className="muted"> · {p.code}</span> : null}</span>
+                  </label>
+                  {on && (
+                    <select className="inline-select" value={adminIds.includes(p.id) ? 'admin' : 'member'} onChange={(e) => setRole(p.id, e.target.value)} aria-label={`Role on ${p.name}`}>
+                      <option value="member">Project member</option>
+                      <option value="admin">Project admin</option>
+                    </select>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <p className="muted small">You have no projects yet. Create a project first, or give them access to all projects.</p>
         ))}
+      <label className="check">
+        <input type="radio" name="project_access" checked={!selected} onChange={() => onChange({ ...value, project_access: 'all' })} />
+        <span>All projects, including new ones, as a project member</span>
+      </label>
     </fieldset>
   );
 }
 
 function AccessModal({ user, projects, onClose, onDone }) {
-  const [v, setV] = useState({ project_access: user.project_access || 'all', project_ids: user.project_ids || [] });
+  const [v, setV] = useState({ project_access: user.project_access || 'all', project_ids: user.project_ids || [], admin_project_ids: user.admin_project_ids || [] });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const save = async (e) => {
@@ -198,7 +221,12 @@ function AccessModal({ user, projects, onClose, onDone }) {
     try {
       await api.put(`/api/auth/team/${user.id}`, v);
       const n = v.project_ids.length;
-      onDone(v.project_access === 'selected' ? `${user.name} can now open ${n === 1 ? '1 project' : `${n} projects`}.` : `${user.name} can now open all projects.`);
+      const na = (v.admin_project_ids || []).filter((id) => v.project_ids.includes(id)).length;
+      onDone(
+        v.project_access === 'selected'
+          ? `${user.name} can now open ${n === 1 ? '1 project' : `${n} projects`}${na ? `, as project admin on ${na === n ? (n === 1 ? 'it' : 'all of them') : na}` : ''}.`
+          : `${user.name} can now open all projects, as a project member.`
+      );
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -209,14 +237,14 @@ function AccessModal({ user, projects, onClose, onDone }) {
       <form id="access-form" onSubmit={save} className="stack">
         <ErrorNote error={error} />
         <ProjectAccessFields value={v} onChange={setV} projects={projects} />
-        <p className="muted small">They only see, and get notifications about, the projects they can open.</p>
+        <p className="muted small">They only see, and get notifications about, the projects they can open. Project admins have full access to those projects, including cost control and approvals.</p>
       </form>
     </Modal>
   );
 }
 
 function AddPersonModal({ projects, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', email: '', role: 'member', password: genPassword(), project_access: 'all', project_ids: [] });
+  const [f, setF] = useState({ name: '', email: '', role: 'member', password: genPassword(), project_access: 'selected', project_ids: [], admin_project_ids: [] });
   const [manual, setManual] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -247,14 +275,14 @@ function AddPersonModal({ projects, onClose, onDone }) {
         <Field label="Email"><input type="email" value={f.email} onChange={set('email')} required /></Field>
         <Field label="Role">
           <select value={f.role} onChange={set('role')}>
-            <option value="member">Member – projects and daily reports</option>
-            <option value="admin">Admin – also manages the team</option>
+            <option value="member">Member – the projects you choose</option>
+            <option value="admin">Global admin – every project, the team and company settings</option>
           </select>
         </Field>
         {f.role === 'admin' ? (
-          <p className="muted small">Admins see every project.</p>
+          <p className="muted small">Global admins have full access to every project, create projects, and manage the team, billing and company settings.</p>
         ) : (
-          <ProjectAccessFields value={f} onChange={(v) => setF((x) => ({ ...x, project_access: v.project_access, project_ids: v.project_ids }))} projects={projects} />
+          <ProjectAccessFields value={f} onChange={(v) => setF((x) => ({ ...x, project_access: v.project_access, project_ids: v.project_ids, admin_project_ids: v.admin_project_ids }))} projects={projects} />
         )}
         {!manual && <p className="muted small">They'll get an email with a link to set their own password and log in.</p>}
         <label className="check">
