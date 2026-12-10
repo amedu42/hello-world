@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { notifyQuality } from './notifications.js';
 import { appUrl, sendMail, holdPointEmail } from './mail.js';
@@ -129,7 +129,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d));
 const text = (v, max = 2000) => (v == null ? null : String(v).replace(/\r/g, '').trim().slice(0, max) || null);
 const line1 = (v, max = 160) => (v == null ? null : String(v).trim().replace(/\s+/g, ' ').slice(0, max) || null);
-const isAdmin = (req) => req.user.role === 'admin' || isPlatformAdmin(req.user);
+const isAdmin = (req) => isProjectAdmin(req); // global admins, and project admins on this request's project
 export const icode = (i) => `INS-${String(i.number).padStart(3, '0')}`;
 export const scode = (s) => `SN-${String(s.number).padStart(3, '0')}`;
 export const PRIORITY = { low: 'Low', medium: 'Medium', high: 'High' };
@@ -261,7 +261,7 @@ qualityRouter.get('/projects/:id/quality/summary', (req, res) => {
 
 qualityRouter.put('/projects/:id/quality/settings', (req, res) => {
   const p = qaProject(req, req.params.id);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can change quality settings.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can change quality settings.');
   db.prepare('UPDATE projects SET qa_require_inspection = ? WHERE id = ?').run(req.body?.require_inspection ? 1 : 0, p.id);
   res.json({ ok: true });
 });
@@ -275,7 +275,7 @@ function readTemplate(b) {
 }
 qualityRouter.post('/projects/:id/quality/templates', (req, res) => {
   const p = qaProject(req, req.params.id);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can manage checklists.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can manage checklists.');
   const t = readTemplate(req.body || {});
   const id = db.prepare('INSERT INTO qa_templates (company_id, name, category, items, updated_by) VALUES (?,?,?,?,?)').run(p.company_id, t.name, t.category, JSON.stringify(t.items), req.user.name).lastInsertRowid;
   res.status(201).json({ id: Number(id), ...t });
@@ -284,7 +284,7 @@ function templateFor(req, tid) {
   const t = db.prepare('SELECT * FROM qa_templates WHERE id = ?').get(tid);
   if (!t) throw new HttpError(404, 'Checklist not found');
   if (!isPlatformAdmin(req.user) && t.company_id !== req.company.id) throw new HttpError(404, 'Checklist not found');
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can manage checklists.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can manage checklists.');
   return t;
 }
 qualityRouter.put('/quality/templates/:tid', (req, res) => {
@@ -465,7 +465,7 @@ export function notifyHold(p, i) {
 // Site records the hold-point decision (e.g. the engineer signed it off on paper on site).
 qualityRouter.post('/inspections/:iid/hold', (req, res) => {
   const { i } = inspectionFor(req, req.params.iid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can record a hold-point decision.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can record a hold-point decision.');
   res.json(decideHold(i, req.body || {}, { by: line1(req.body?.by, 120), org: line1(req.body?.org, 160) }));
 });
 
@@ -485,7 +485,7 @@ qualityRouter.post('/inspections/:iid/reinspect', (req, res) => {
 
 qualityRouter.delete('/inspections/:iid', (req, res) => {
   const { i } = inspectionFor(req, req.params.iid);
-  if (!isAdmin(req) && !(i.status === 'open' && i.user_id === req.user.id)) throw new HttpError(403, 'Only company admins can delete signed-off inspections.');
+  if (!isAdmin(req) && !(i.status === 'open' && i.user_id === req.user.id)) throw new HttpError(403, 'Only admins can delete signed-off inspections.');
   if (i.hold_decision) throw new HttpError(400, 'The consultant has decided this hold point, so the inspection is part of the quality record and can’t be deleted.');
   const files = db.prepare('SELECT filename FROM qa_photos WHERE inspection_id = ?').all(i.id);
   db.prepare('DELETE FROM inspections WHERE id = ?').run(i.id);
@@ -603,19 +603,19 @@ export function verifySnag(s, b, { by, org, method }) {
 }
 qualityRouter.post('/snags/:sid/verify', (req, res) => {
   const { s } = snagFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins (or the client’s consultant) can verify snags.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins (or the client’s consultant) can verify snags.');
   res.json(verifySnag(s, req.body || {}, { by: req.user.name, org: null, method: 'site' }));
 });
 qualityRouter.post('/snags/:sid/reopen', (req, res) => {
   const { s } = snagFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen closed snags.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can reopen closed snags.');
   if (s.status !== 'closed') throw new HttpError(400, 'Only closed snags can be reopened.');
   db.prepare("UPDATE snags SET status = 'open', reopened = reopened + 1, reopen_note = ?, verified_by = NULL, verified_at = NULL, verified_method = NULL, fixed_at = NULL, fixed_by = NULL WHERE id = ?").run(text(req.body?.note, 1000), s.id);
   res.json(loadSnag(s.id));
 });
 qualityRouter.delete('/snags/:sid', (req, res) => {
   const { s } = snagFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete snags.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete snags.');
   const files = db.prepare('SELECT filename FROM qa_photos WHERE snag_id = ?').all(s.id);
   db.prepare('UPDATE inspection_items SET snag_id = NULL WHERE snag_id = ?').run(s.id);
   db.prepare('DELETE FROM snags WHERE id = ?').run(s.id);
@@ -834,7 +834,7 @@ qualityRouter.get('/ncrs/:nid/photos/:pid', (req, res) => {
 // Book the cost to fix in Cost control (as a cost on a budget line), once.
 qualityRouter.post('/ncrs/:nid/book-cost', (req, res) => {
   const { n, p } = ncrFor(req, req.params.nid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can book costs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can book costs.');
   if (!planOf(p.company_id).features.costs) throw new HttpError(402, 'Cost control is not on your plan.');
   if (!n.cost_to_fix) throw new HttpError(400, 'Enter the cost to fix first.');
   if (n.cost_id && db.prepare('SELECT 1 FROM costs WHERE id = ?').get(n.cost_id)) throw new HttpError(409, 'This cost has already been booked.');
@@ -861,7 +861,7 @@ export function closeNcr(n, { by, org, note, side }) {
 }
 qualityRouter.post('/ncrs/:nid/close', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can close NCRs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can close NCRs.');
   const signer = userSigner(req, 'For the contractor');
   if (wantsSign(req)) requireSaved(signer);
   const out = closeNcr(loadNcr(n.id), { by: req.user.name, note: req.body?.note, side: 'site' });
@@ -870,14 +870,14 @@ qualityRouter.post('/ncrs/:nid/close', (req, res) => {
 });
 qualityRouter.post('/ncrs/:nid/reopen', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen NCRs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can reopen NCRs.');
   db.prepare("UPDATE ncrs SET status = 'open', closed_by = NULL, closed_org = NULL, closed_at = NULL WHERE id = ?").run(n.id);
   voidSignatures('ncr', n.id, 'NCR reopened');
   res.json(loadNcr(n.id));
 });
 qualityRouter.delete('/ncrs/:nid', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete NCRs.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete NCRs.');
   if (n.raised_via === 'portal') throw new HttpError(403, 'NCRs raised by the client’s consultant can’t be deleted; close them out instead.');
   const files = db.prepare('SELECT filename FROM qa_photos WHERE ncr_id = ?').all(n.id);
   db.prepare('DELETE FROM qa_photos WHERE ncr_id = ?').run(n.id);
@@ -983,7 +983,7 @@ qualityRouter.get('/tests/:tid/certificate', (req, res) => {
 });
 qualityRouter.delete('/tests/:tid', (req, res) => {
   const { t } = testFor(req, req.params.tid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can delete test results.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can delete test results.');
   db.prepare('DELETE FROM qa_tests WHERE id = ?').run(t.id);
   if (t.certificate) fs.rm(path.join(UPLOAD_DIR, t.certificate), { force: true }, () => {});
   res.json({ ok: true });

@@ -5,7 +5,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, tx, UPLOAD_DIR } from './db.js';
+import { db, tx, UPLOAD_DIR, adminOnProject } from './db.js';
 import { brandingForProject, projectScope } from './auth.js';
 import { planOf } from './plans.js';
 import { notifyComms } from './notifications.js';
@@ -126,7 +126,7 @@ const addFiles = (id, files, kind) => {
 };
 const base = (req) => appUrl(req) || `${req.protocol}://${req.get('host')}`;
 const companyName = (p) => db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name || '';
-const admins = (p) => db.prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.role = 'admin' AND m.status = 'active'").all(p.company_id).map((u) => ({ ...u }));
+const admins = (p) => db.prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND ${adminOnProject('m')}`).all(p.company_id, p.id).map((u) => ({ ...u }));
 async function mail(to, body) {
   try {
     return await sendMail({ to, ...body });
@@ -240,7 +240,7 @@ instructionsRouter.get('/instructions/:sid/files/:fid', (req, res) => {
 // Acknowledge: we have it and will proceed (possibly as a variation), or we need clarification first (RFI).
 instructionsRouter.post('/instructions/:sid/acknowledge', wrap(async (req, res) => {
   const { s, p } = instructionFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can acknowledge instructions.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can acknowledge instructions.');
   if (s.status !== 'issued') throw new HttpError(400, 'This instruction is not waiting for acknowledgement.');
   const response = RESPONSES[req.body?.response] ? req.body.response : 'proceed';
   const signer = userSigner(req, null);
@@ -275,7 +275,7 @@ instructionsRouter.post('/instructions/:sid/complete', rfiUpload.array('files', 
 
 instructionsRouter.post('/instructions/:sid/reopen', (req, res) => {
   const { s } = instructionFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can reopen instructions.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can reopen instructions.');
   if (s.status !== 'complied') throw new HttpError(400, 'Only complied instructions can be reopened.');
   db.prepare("UPDATE site_instructions SET status = 'acknowledged', complied_by = NULL, complied_at = NULL, complied_note = NULL WHERE id = ?").run(s.id);
   voidSignatures('instruction', s.id, 'Reopened', ['complied']);
@@ -285,7 +285,7 @@ instructionsRouter.post('/instructions/:sid/reopen', (req, res) => {
 // The contractor withdraws its own record of a verbal / written instruction (e.g. the client disputed it).
 instructionsRouter.post('/instructions/:sid/withdraw', (req, res) => {
   const { s } = instructionFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can withdraw instructions.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can withdraw instructions.');
   if (s.kind === 'instruction') throw new HttpError(403, 'Only whoever issued an instruction can withdraw it.');
   if (!s.open) throw new HttpError(400, 'This instruction is not open.');
   db.prepare("UPDATE site_instructions SET status = 'withdrawn', withdrawn_by = ?, withdrawn_at = datetime('now'), withdrawn_note = ? WHERE id = ?").run(req.user.name, text(req.body?.note, 2000), s.id);
@@ -296,7 +296,7 @@ instructionsRouter.post('/instructions/:sid/withdraw', (req, res) => {
 // Start a draft variation from the instruction (Cost control).
 instructionsRouter.post('/instructions/:sid/variation', (req, res) => {
   const { s, p } = instructionFor(req, req.params.sid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can raise variations.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can raise variations.');
   if (!planOf(p.company_id).features.costs) throw new HttpError(402, 'Variations are part of Cost control, which is not on your plan.');
   if (['withdrawn', 'disputed'].includes(s.status)) throw new HttpError(400, 'This instruction is not in force.');
   if (s.variation_id && db.prepare('SELECT 1 FROM variations WHERE id = ?').get(s.variation_id)) throw new HttpError(409, 'A variation has already been raised from this instruction.');

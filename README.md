@@ -101,8 +101,17 @@ project shares in the portal, sent as one notification a minute after someone's 
 
 ### Accounts and companies
 - **Companies sign up themselves** at `/signup`, and the person who signs up becomes the company admin. Each company sees only its own data.
-- **Team:** admins invite people by email, change roles and remove users. *Admins* also manage billing and can delete projects;
-  *members* do everything else. One person can belong to several companies with one login and switch between them.
+- **Team and roles:** *global admins* (company role `admin`) create and delete projects, manage the team, billing and company
+  settings, and have full access to every project. Everyone else is a *member*, set on the Team page to:
+  - *only the projects you choose* (`company_members.project_access = 'selected'`, projects in `member_projects`), with a role
+    on each: **project admin** (`member_projects.role = 'admin'`: everything on that project, including cost control, sending
+    RFIs, issuing minutes, approvals and sign-offs, and the admin notifications for it) or **project member**; or
+  - *all projects, including new ones*, as a project member.
+
+  Project members file daily reports and site records but don't see budgets and cost totals and can't send, issue or approve.
+  Only global admins create projects. Per-project checks use `isProjectAdmin(req, projectId)` in `server/auth.js`. A member
+  sees, opens and is notified about only their projects, and appears only in those projects' team pickers (RFIs, meetings,
+  risk owners). One person can belong to several companies with one login and switch between them.
 - **Email confirmation:** new users confirm their email address before using the app. If email isn't set up, they're confirmed
   automatically.
 - **Forgot password:** a one-time link that expires after 60 minutes and logs out the user's other sessions.

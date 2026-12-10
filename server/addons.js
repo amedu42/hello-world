@@ -5,7 +5,7 @@
 //   team. While the package is paid and not finished, the platform company's team can work on that project.
 import express from 'express';
 import { db } from './db.js';
-import { isPlatformAdmin } from './auth.js';
+import { isPlatformAdmin, projectScope } from './auth.js';
 import { appUrl, sendMail } from './mail.js';
 import { ADDON_DEFAULT_PRICES, CURRENCIES, priceList } from './plans.js';
 import { onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
@@ -229,7 +229,9 @@ addonsRouter.post(
 
 // Set-up package, per project
 const ownProject = (req) => {
-  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND company_id = ? AND deleted_at IS NULL').get(req.params.id, req.company.id);
+  // The company's own projects only (not ones the platform team manages), and only those this member may open.
+  const sc = projectScope({ ...req, managedProjectIds: [] }, 'p');
+  const p = db.prepare(`SELECT p.* FROM projects p WHERE p.id = ? AND ${sc.sql}`).get(req.params.id, ...sc.params);
   if (!p) throw new HttpError(404, 'Project not found');
   return p;
 };

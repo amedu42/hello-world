@@ -32,7 +32,7 @@ import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
-import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
+import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject, projectScope, isProjectAdmin } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -168,6 +168,7 @@ app.get('/api/status', (req, res) => {
 // ------------------------------------------------------------------ Projects
 
 app.get('/api/projects', (req, res) => {
+  const sc = projectScope(req, 'p');
   const rows = db
     .prepare(
       `SELECT p.*,
@@ -176,17 +177,18 @@ app.get('/api/projects', (req, res) => {
         (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report,
         c.name AS owner_company
        FROM projects p JOIN companies c ON c.id = p.company_id
-       WHERE (p.company_id = ? OR p.id IN (SELECT value FROM json_each(?))) AND p.deleted_at IS NULL
+       WHERE ${sc.sql}
        ORDER BY (p.company_id = ?) ASC, p.created_at DESC, p.id DESC`
     )
-    .all(req.company.id, JSON.stringify(req.managedProjectIds || []), req.company.id);
+    .all(...sc.params, req.company.id);
   // Projects the platform team manages for customers are marked with the customer's name.
-  res.json(rows.map((p) => ({ ...p, managed_for: p.company_id === req.company.id ? null : p.owner_company, owner_company: undefined, overall_progress: computeOverall(p.id) })));
+  res.json(rows.map((p) => ({ ...p, managed_for: p.company_id === req.company.id ? null : p.owner_company, owner_company: undefined, overall_progress: computeOverall(p.id), my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' })));
 });
 
 const PROJECT_FIELDS = ['name', 'code', 'client', 'location', 'contractor', 'supervisor', 'start_date', 'end_date', 'description'];
 
 app.post('/api/projects', (req, res) => {
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Only global admins can create projects. Ask one of your admins to create it and add you.');
   const b = req.body || {};
   if (!b.name?.trim()) throw new HttpError(400, 'Project name is required');
   const plan = planOf(req.company.id);
@@ -220,11 +222,12 @@ app.get('/api/projects/:id', (req, res) => {
   const curve = [...reports].reverse().map((r) => ({ date: r.report_date, actual: r.overall_progress, planned: plannedOverall(activities, r.report_date) }));
   // Extensions of time agreed on approved variations move the completion date.
   const eot = completionDates(p, activities.map((a) => a.end_date).filter(Boolean).sort().pop() || null);
-  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null });
+  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' });
 });
 
 app.put('/api/projects/:id', (req, res) => {
   getProject(req, req.params.id);
+  if (!isProjectAdmin(req)) throw new HttpError(403, 'Only admins can change the project details.');
   const b = req.body || {};
   if (b.name !== undefined && !String(b.name).trim()) throw new HttpError(400, 'Project name is required');
   const sets = PROJECT_FIELDS.filter((f) => b[f] !== undefined);
@@ -569,7 +572,7 @@ app.put('/api/reports/:rid', photoUpload.array('photos', 30), wrap((req, res) =>
 app.get('/api/reports/:rid', (req, res) => {
   const data = loadReport(req, req.params.rid);
   const project = getProject(req, data.report.project_id);
-  res.json({ ...data, project, portal_shared: Boolean(portalSettings(project).daily_reports) });
+  res.json({ ...data, project: { ...project, my_role: isProjectAdmin(req, project.id) ? 'admin' : 'member' }, portal_shared: Boolean(portalSettings(project).daily_reports) });
 });
 
 app.delete('/api/reports/:rid', (req, res) => {
@@ -622,7 +625,7 @@ app.post(
 app.post('/api/reports/:rid/sign', (req, res) => {
   const { report } = loadReport(req, req.params.rid);
   const slot = req.body?.slot === 'checked' ? 'checked' : 'prepared';
-  if (slot === 'checked' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can sign a report as checked.');
+  if (slot === 'checked' && !isProjectAdmin(req, report.project_id)) throw new HttpError(403, 'Only admins can sign a report as checked.');
   const signer = userSigner(req, slot === 'checked' ? 'Site manager' : 'Site team');
   requireSaved(signer);
   signDoc(req, { type: 'daily_report', id: report.id, slot, signer });
@@ -632,7 +635,7 @@ app.delete('/api/reports/:rid/sign/:slot', (req, res) => {
   const { report } = loadReport(req, req.params.rid);
   const sig = signaturesFor('daily_report', report.id)[req.params.slot];
   if (!sig) throw new HttpError(404, 'Not signed.');
-  if (req.user.role !== 'admin' && !(sig.kind === 'user' && db.prepare("SELECT 1 FROM doc_signatures WHERE doc_type = 'daily_report' AND doc_id = ? AND slot = ? AND signer_id = ? AND voided_at IS NULL").get(report.id, req.params.slot, req.user.id))) throw new HttpError(403, 'Only the signer or an admin can remove this signature.');
+  if (!isProjectAdmin(req, report.project_id) && !(sig.kind === 'user' && db.prepare("SELECT 1 FROM doc_signatures WHERE doc_type = 'daily_report' AND doc_id = ? AND slot = ? AND signer_id = ? AND voided_at IS NULL").get(report.id, req.params.slot, req.user.id))) throw new HttpError(403, 'Only the signer or an admin can remove this signature.');
   voidSignatures('daily_report', report.id, `Signature removed by ${req.user.name}`, [req.params.slot]);
   res.json({ signatures: signaturesPublic('daily_report', report.id) });
 });

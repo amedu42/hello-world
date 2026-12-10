@@ -38,7 +38,7 @@ export default function Home() {
           <h1>Projects</h1>
           <p className="muted">{me.company.name} · select a project to open its dashboard and daily reports.</p>
         </div>
-        <button className="btn primary" onClick={() => setCreating(true)}>+ New project</button>
+        {isAdmin && <button className="btn primary" onClick={() => setCreating(true)}>+ New project</button>}
       </div>
 
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
@@ -53,8 +53,14 @@ export default function Home() {
       {projects && projects.length === 0 && (
         <div className="empty-state">
           <h2>No projects yet</h2>
-          <p className="muted">Create your first project, upload its work programme, then start filing daily site reports.</p>
-          <button className="btn primary" onClick={() => setCreating(true)}>Create a project</button>
+          {isAdmin ? (
+            <>
+              <p className="muted">Create your first project, upload its work programme, then start filing daily site reports.</p>
+              <button className="btn primary" onClick={() => setCreating(true)}>Create a project</button>
+            </>
+          ) : (
+            <p className="muted">You haven't been added to a project yet. Ask one of {me.company.name}'s global admins to add you to your projects.</p>
+          )}
         </div>
       )}
 

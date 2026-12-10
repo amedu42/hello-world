@@ -187,7 +187,7 @@ export default function ProgressReportEditor() {
             <div className="menu-list">
               <button disabled={locked || !!busy} onClick={() => action('refresh', async () => { apply(await api.post(`${base}/refresh`)); setNotice('Figures recalculated from the latest project data. Your text was kept.'); })}>Refresh figures</button>
               <button disabled={locked || !!busy || !r.ai} onClick={() => confirm('Rewrite every section with AI? Your current text will be replaced.') && action('rewrite', async () => apply(await api.post(`${base}/rewrite`, { notes: r.content.notes })))}>Rewrite with AI</button>
-              {(r.status !== 'published' || me.user.role === 'admin') && (
+              {(r.status !== 'published' || r.project.my_role === 'admin') && (
                 <button className="danger" onClick={() => confirm(`Delete ${r.code}? This cannot be undone.`) && action('delete', async () => { await api.del(base); navigate(`/projects/${r.project.id}/progress-reports`); })}>Delete report</button>
               )}
             </div>
@@ -205,7 +205,7 @@ export default function ProgressReportEditor() {
             <h2>Signatures</h2>
             <div className="row gap wrap">
               {!r.signatures?.prepared && r.access && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Sign this report', text: 'Sign as the person who prepared it.', action: 'Sign', as: 'Prepared by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'prepared' }))); }}>Sign as prepared by</button>}
-              {!r.signatures?.approved && me?.user?.role === 'admin' && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Approve this report', text: 'Sign as having reviewed and approved it.', action: 'Sign', as: 'Reviewed / approved by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'approved' }))); }}>Sign as approved</button>}
+              {!r.signatures?.approved && r.project.my_role === 'admin' && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Approve this report', text: 'Sign as having reviewed and approved it.', action: 'Sign', as: 'Reviewed / approved by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'approved' }))); }}>Sign as approved</button>}
             </div>
           </div>
           {Object.keys(r.signatures || {}).length ? <SignedBy signatures={r.signatures} labels={{ prepared: 'Prepared by', approved: 'Reviewed / approved by' }} /> : <p className="muted small">Not signed yet.</p>}

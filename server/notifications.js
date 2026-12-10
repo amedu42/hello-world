@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
-import { db, DATA_DIR } from './db.js';
+import { db, DATA_DIR, adminOnProject, memberOnProject } from './db.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -156,18 +156,25 @@ export async function sendToUser(userId, payload, { ttl = 6 * 3600, companyId } 
   return sent;
 }
 
-/** Company users who have notifications on for `type` and at least one device (optionally excluding one user). */
-function recipients(companyId, type, excludeUserId) {
+/**
+ * Users of the project's company who may open the project, have notifications on for `type` and at least one device
+ * (optionally excluding one user).
+ */
+function recipients(project, type, excludeUserId) {
   return db
     .prepare(
       `SELECT u.* FROM company_members m JOIN users u ON u.id = m.user_id JOIN companies c ON c.id = m.company_id
-       WHERE m.company_id = ? AND m.status = 'active' AND c.status = 'active' AND u.id != ?
+       WHERE m.company_id = ? AND m.status = 'active' AND c.status = 'active' AND u.id != ? AND ${memberOnProject('m')}
          AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)`
     )
-    .all(companyId, excludeUserId ?? -1)
+    .all(project.company_id, excludeUserId ?? -1, project.id)
     .map((u) => ({ ...u, prefs: getPrefs(u) }))
     .filter((u) => u.prefs.types[type]);
 }
+
+/** Ids of the people who administer a project: global admins and its project admins. */
+const projectAdmins = (project) =>
+  db.prepare(`SELECT m.user_id FROM company_members m WHERE m.company_id = ? AND m.status = 'active' AND ${adminOnProject('m')}`).all(project.company_id, project.id).map((r) => r.user_id);
 
 const fire = (promise) => promise.catch((e) => console.warn('Notification failed:', e.message));
 const projectLabel = (p) => p.name;
@@ -181,7 +188,7 @@ export function notifyRegisterSubmitted({ project, date, summary, byUser }) {
       if (!once(`regsub:${project.id}:${date}`)) return;
       const names = summary.absentees.slice(0, 3).map((a) => a.name.split(' ')[0] + (a.name.includes(' ') ? ` ${a.name.split(' ').slice(-1)[0][0]}.` : ''));
       const body = `${summary.present} present · ${summary.late} late · ${summary.absent} absent${names.length ? ` (${names.join(', ')}${summary.absentees.length > 3 ? '…' : ''})` : ''} · ${shortDate(date)}, by ${byUser.name}`;
-      for (const u of recipients(project.company_id, 'register_submitted', byUser.id)) {
+      for (const u of recipients(project, 'register_submitted', byUser.id)) {
         await sendToUser(u.id, { title: `Attendance taken – ${projectLabel(project)}`, body, url: `/projects/${project.id}/attendance?date=${date}`, tag: `regsub-${project.id}-${date}` }, { companyId: project.company_id });
       }
     })()
@@ -195,7 +202,7 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
       if (isNew) {
         const delta = previousOverall != null ? Math.round((overall - previousOverall) * 10) / 10 : null;
         const body = `${shortDate(report.report_date)} · by ${byUser.name} · overall progress ${overall}%${delta != null ? ` (${delta >= 0 ? '+' : ''}${delta}%)` : ''}`;
-        for (const u of recipients(project.company_id, 'report_submitted', byUser.id)) {
+        for (const u of recipients(project, 'report_submitted', byUser.id)) {
           await sendToUser(u.id, { title: `Daily report filed – ${projectLabel(project)}`, body, url, tag: `report-${report.id}` }, { companyId: project.company_id });
         }
       }
@@ -205,7 +212,7 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
       const fresh = (report.issues || []).filter((i) => i.severity === 'High' && !before.has(key(i)));
       if (fresh.length) {
         const body = fresh.map((i) => `${i.category}: ${i.description}${i.action ? ` – ${i.action}` : ''}`).join('\n');
-        for (const u of recipients(project.company_id, 'high_issue', byUser.id)) {
+        for (const u of recipients(project, 'high_issue', byUser.id)) {
           await sendToUser(u.id, { title: `⚠ High-severity issue – ${projectLabel(project)}`, body, url, tag: `issue-${report.id}-${fresh.length}`, urgency: 'high' }, { ttl: 24 * 3600, companyId: project.company_id });
         }
       }
@@ -214,7 +221,7 @@ export function notifyReportSaved({ project, report, byUser, isNew, previousIssu
         const gap = Math.round((planned - overall) * 10) / 10;
         if (gap > 0) {
           const week = Math.floor(Date.now() / (7 * 86400000));
-          for (const u of recipients(project.company_id, 'behind', null)) {
+          for (const u of recipients(project, 'behind', null)) {
             if (gap < (Number(u.prefs.behind_points) || 10)) continue;
             if (!once(`behind:${u.id}:${project.id}:${week}`)) continue;
             await sendToUser(u.id, {
@@ -235,9 +242,9 @@ export function notifyQuality({ project, userId = null, key, title, body, url })
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
-      for (const u of recipients(project.company_id, 'quality_alert', null)) {
+      for (const u of recipients(project, 'quality_alert', null)) {
         if (userId ? u.id !== userId : !admins.has(u.id)) continue;
         if (!once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/quality`, tag: key }, { companyId: project.company_id });
@@ -251,9 +258,9 @@ export function notifyComms({ project, userId = null, key, title, body, url }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
-      for (const u of recipients(project.company_id, 'rfi_alert', null)) {
+      for (const u of recipients(project, 'rfi_alert', null)) {
         if (!admins.has(u.id) && u.id !== userId) continue;
         if (!once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/communication`, tag: key }, { companyId: project.company_id });
@@ -266,7 +273,7 @@ export function notifyComms({ project, userId = null, key, title, body, url }) {
 export function notifyMember({ project, userId, key, title, body, url }) {
   fire(
     (async () => {
-      for (const u of recipients(project.company_id, 'rfi_alert', null)) {
+      for (const u of recipients(project, 'rfi_alert', null)) {
         if (u.id !== userId || !once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/communication?tab=actions`, tag: key }, { companyId: project.company_id });
       }
@@ -279,9 +286,9 @@ export function notifyRisk({ project, userId = null, key, title, body, url }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
-      for (const u of recipients(project.company_id, 'risk_alert', null)) {
+      for (const u of recipients(project, 'risk_alert', null)) {
         if (userId ? u.id !== userId : !admins.has(u.id)) continue;
         if (!once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: url || `/projects/${project.id}/risks`, tag: key }, { companyId: project.company_id });
@@ -313,9 +320,9 @@ export function notifyPortalSettingsChanged({ project, byUser, before, after, la
     fire(
       (async () => {
         const admins = new Set(
-          db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+          projectAdmins(project)
         );
-        for (const u of recipients(project.company_id, 'portal_change', byUser.id)) {
+        for (const u of recipients(project, 'portal_change', byUser.id)) {
           if (!admins.has(u.id)) continue;
           await sendToUser(u.id, { title: `Client portal: ${projectLabel(project)}`, body, url: `/projects/${project.id}/clients`, tag: `portal-settings:${project.id}:${byUser.id}` }, { companyId: project.company_id });
         }
@@ -331,9 +338,9 @@ export function notifyCostAlert({ project, key, byUser, title, body }) {
   fire(
     (async () => {
       const admins = new Set(
-        db.prepare("SELECT user_id FROM company_members WHERE company_id = ? AND role = 'admin' AND status = 'active'").all(project.company_id).map((r) => r.user_id)
+        projectAdmins(project)
       );
-      for (const u of recipients(project.company_id, 'cost_alert', null)) {
+      for (const u of recipients(project, 'cost_alert', null)) {
         if (!admins.has(u.id) || !once(`${key}:${u.id}`)) continue;
         await sendToUser(u.id, { title, body, url: `/projects/${project.id}/costs`, tag: key }, { companyId: project.company_id });
       }
@@ -349,7 +356,7 @@ export function notifyLowStock({ project, material, stock, byUser }) {
         stock < 0
           ? `${project.name}: recorded stock is ${stock} ${material.unit}. Check that all deliveries are recorded.`
           : `${project.name}: ${stock} ${material.unit} left${material.reorder_level != null ? ` (reorder at ${material.reorder_level})` : ''}.`;
-      for (const u of recipients(project.company_id, 'low_stock', byUser?.id)) {
+      for (const u of recipients(project, 'low_stock', byUser?.id)) {
         if (!once(`low:${u.id}:${material.id}:${today}`)) continue;
         await sendToUser(u.id, { title: `Low stock – ${material.name}`, body, url: `/projects/${project.id}/materials`, tag: `low-${material.id}` }, { companyId: project.company_id });
       }
@@ -375,15 +382,18 @@ const toMinutes = (hhmm) => {
 };
 const REMINDER_WINDOW = 4 * 60; // still send up to 4 hours late (e.g. after a server restart)
 
-function activeProjects(companyId, date) {
+/** The company's running projects that this member may open (`u` from runReminders). */
+function activeProjects(u, date) {
+  const selected = u.member_role !== 'admin' && u.project_access === 'selected';
   return db
     .prepare(
       `SELECT * FROM projects WHERE company_id = ? AND deleted_at IS NULL
          AND (start_date IS NULL OR start_date <= ?)
          AND (end_date IS NULL OR end_date >= date(?, '-14 days'))
+         AND (? = 0 OR id IN (SELECT project_id FROM member_projects WHERE company_id = ? AND user_id = ?))
        ORDER BY name`
     )
-    .all(companyId, date, date);
+    .all(u.member_company, date, date, selected ? 1 : 0, u.member_company, u.id);
 }
 
 /** Checks every user's reminder times; safe to call every minute. Returns the number of notifications sent. */
@@ -391,7 +401,7 @@ export async function runReminders(now = new Date()) {
   let sent = 0;
   const users = db
     .prepare(
-      `SELECT u.*, m.company_id AS member_company FROM company_members m JOIN users u ON u.id = m.user_id JOIN companies c ON c.id = m.company_id
+      `SELECT u.*, m.company_id AS member_company, m.role AS member_role, m.project_access FROM company_members m JOIN users u ON u.id = m.user_id JOIN companies c ON c.id = m.company_id
        WHERE m.status = 'active' AND c.status = 'active' AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)`
     )
     .all();
@@ -406,7 +416,7 @@ export async function runReminders(now = new Date()) {
     };
 
     if (prefs.types.register_reminder && due(prefs.register_time)) {
-      const pending = activeProjects(u.member_company, t.date).filter(
+      const pending = activeProjects(u, t.date).filter(
         (p) =>
           db.prepare('SELECT 1 FROM workers WHERE project_id = ? AND active = 1 LIMIT 1').get(p.id) &&
           !db.prepare('SELECT 1 FROM attendance_days WHERE project_id = ? AND date = ?').get(p.id, t.date)
@@ -427,7 +437,7 @@ export async function runReminders(now = new Date()) {
     }
 
     if (prefs.types.report_reminder && due(prefs.report_time)) {
-      const pending = activeProjects(u.member_company, t.date).filter(
+      const pending = activeProjects(u, t.date).filter(
         (p) =>
           (db.prepare('SELECT 1 FROM activities WHERE project_id = ? LIMIT 1').get(p.id) || db.prepare('SELECT 1 FROM reports WHERE project_id = ? LIMIT 1').get(p.id)) &&
           !db.prepare('SELECT 1 FROM reports WHERE project_id = ? AND report_date = ?').get(p.id, t.date)

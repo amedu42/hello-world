@@ -4,7 +4,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { db, tx } from './db.js';
-import { brandingForProject, isPlatformAdmin, projectScope } from './auth.js';
+import { brandingForProject, isPlatformAdmin, isProjectAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf } from './plans.js';
 import { notifyComms, notifyMember } from './notifications.js';
 import { appUrl, mailFrom, meetingInviteEmail, minutesEmail, sendMail } from './mail.js';
@@ -109,7 +109,7 @@ export const mcode = (m) => `MTG-${String(m.number).padStart(3, '0')}`;
 export const acode = (a) => `A-${String(a.number).padStart(3, '0')}`;
 const LINK_DAYS = 120;
 const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || '');
-const isAdmin = (req) => req.user.role === 'admin' || isPlatformAdmin(req.user);
+const isAdmin = (req) => isProjectAdmin(req); // global admins, and project admins on this request's project
 
 /** Which standing items the project's plan supports (quality and risks are Business; variations need Cost control). */
 function availableStanding(project) {
@@ -290,7 +290,7 @@ function readMeeting(b, cur = {}) {
 }
 function resolvePerson(p, x) {
   if (x.kind === 'team' || x.type === 'team') {
-    const u = db.prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ?").get(p.company_id, x.user_id ?? x.id);
+    const u = db.prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ? AND ${memberOnProject('m')}`).get(p.company_id, x.user_id ?? x.id, p.id);
     return u ? { kind: 'team', user_id: u.id, name: u.name, email: u.email, company: null } : null;
   }
   if (x.kind === 'client' || x.type === 'client') {
@@ -488,7 +488,7 @@ meetingsRouter.get('/meetings/:mid', (req, res) => {
       standing: Object.fromEntries(avail.map((k) => [k, STANDING[k]])),
       attendance: ATTENDANCE,
       ai: aiEnabled() && (isPlatformAdmin(req.user) || Boolean(planOf(p.company_id).features.notes)),
-      team: db.prepare("SELECT u.id, u.name, u.email FROM company_members cm JOIN users u ON u.id = cm.user_id WHERE cm.company_id = ? AND cm.status = 'active' ORDER BY lower(u.name)").all(p.company_id).map((u) => ({ ...u })),
+      team: db.prepare(`SELECT u.id, u.name, u.email FROM company_members cm JOIN users u ON u.id = cm.user_id WHERE cm.company_id = ? AND cm.status = 'active' AND ${memberOnProject('cm')} ORDER BY lower(u.name)`).all(p.company_id, p.id).map((u) => ({ ...u })),
       portal_people: db.prepare('SELECT cu.id, cu.name, cu.email, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? ORDER BY lower(cu.name)').all(p.id).map((c) => ({ ...c })),
     },
   });
@@ -530,7 +530,7 @@ meetingsRouter.delete('/meetings/:mid', (req, res) => {
 
 meetingsRouter.post('/meetings/:mid/invite', wrap(async (req, res) => {
   const { m, p } = meetingFor(req, req.params.mid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can send invitations.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can send invitations.');
   if (m.status !== 'scheduled') throw new HttpError(400, 'Only scheduled meetings can be sent out.');
   const update = Boolean(m.invited_at);
   db.prepare("UPDATE meetings SET invite_seq = invite_seq + ?, invited_at = datetime('now'), invited_when = ? WHERE id = ?").run(update ? 1 : 0, whenKey(m), m.id);
@@ -539,7 +539,7 @@ meetingsRouter.post('/meetings/:mid/invite', wrap(async (req, res) => {
 }));
 meetingsRouter.post('/meetings/:mid/cancel', wrap(async (req, res) => {
   const { m, p } = meetingFor(req, req.params.mid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can cancel meetings.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can cancel meetings.');
   if (m.status !== 'scheduled') throw new HttpError(400, 'Only scheduled meetings can be cancelled.');
   db.prepare("UPDATE meetings SET status = 'cancelled', invite_seq = invite_seq + 1 WHERE id = ?").run(m.id);
   const out = m.invited_at ? await sendInvites(req, p, loadMeeting(m.id), { method: 'CANCEL' }) : { emailed: 0 };
@@ -549,7 +549,7 @@ meetingsRouter.post('/meetings/:mid/cancel', wrap(async (req, res) => {
 // Issue the minutes: freeze the figures, email everyone a link, tell action owners on the team.
 meetingsRouter.post('/meetings/:mid/issue', wrap(async (req, res) => {
   const { m, p } = meetingFor(req, req.params.mid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can issue minutes.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can issue minutes.');
   if (m.status !== 'scheduled') throw new HttpError(400, m.status === 'issued' ? 'The minutes have already been issued.' : 'This meeting was cancelled.');
   if (m.date > today()) throw new HttpError(400, 'Issue the minutes after the meeting has taken place.');
   if (!m.attendees.some((a) => a.attendance === 'present')) throw new HttpError(400, 'Mark who was present before issuing the minutes.');
@@ -602,7 +602,7 @@ meetingsRouter.post('/meetings/:mid/next', (req, res) => {
 // Sign issued minutes after the fact (e.g. issued without signing, or changed since).
 meetingsRouter.post('/meetings/:mid/sign', (req, res) => {
   const { m } = meetingFor(req, req.params.mid);
-  if (!isAdmin(req)) throw new HttpError(403, 'Only company admins can sign the minutes.');
+  if (!isAdmin(req)) throw new HttpError(403, 'Only admins can sign the minutes.');
   if (m.status !== 'issued') throw new HttpError(400, 'Issue the minutes before signing them.');
   const signer = userSigner(req, null);
   requireSaved(signer);

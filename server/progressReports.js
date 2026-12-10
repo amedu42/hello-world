@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, decodeReport, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, photoForCompany, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, isProjectAdmin, photoForCompany, projectScope } from './auth.js';
 import { aiEnabled, describeAIError, generateProgressNarrative } from './ai.js';
 import { planOf, planWith } from './plans.js';
 import { periodRegisterData } from './attendancePdf.js';
@@ -629,7 +629,7 @@ function writeNarrative(r, project, { keepEdits = false } = {}) {
 /** A report as the editor needs it. */
 function full(req, r) {
   const p = companyProject(req, r.project_id);
-  return { ...view(r), project: { id: p.id, name: p.name }, access: hasReportsAccess(req, r.type), ai: aiEnabled() };
+  return { ...view(r), project: { id: p.id, name: p.name, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' }, access: hasReportsAccess(req, r.type), ai: aiEnabled() };
 }
 
 export const progressReportsRouter = express.Router();
@@ -846,7 +846,7 @@ progressReportsRouter.post('/progress-reports/:rid/sign', (req, res) => {
   requireAccess(req, r.type);
   if (r.status !== 'published') throw new HttpError(400, 'Publish the report before signing it.');
   const slot = req.body?.slot === 'approved' ? 'approved' : 'prepared';
-  if (slot === 'approved' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can approve a report.');
+  if (slot === 'approved' && !isProjectAdmin(req, r.project_id)) throw new HttpError(403, 'Only admins can approve a report.');
   const signer = userSigner(req, slot === 'approved' ? 'Project manager' : null);
   requireSaved(signer);
   signDoc(req, { type: 'progress_report', id: r.id, slot, signer });
@@ -855,7 +855,7 @@ progressReportsRouter.post('/progress-reports/:rid/sign', (req, res) => {
 
 progressReportsRouter.delete('/progress-reports/:rid', (req, res) => {
   const r = load(req, req.params.rid);
-  if (r.status === 'published' && req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can delete a published report.');
+  if (r.status === 'published' && !isProjectAdmin(req, r.project_id)) throw new HttpError(403, 'Only admins can delete a published report.');
   db.prepare('DELETE FROM progress_reports WHERE id = ?').run(r.id);
   try {
     db.prepare("DELETE FROM report_comments WHERE doc_type = 'progress_report' AND doc_id = ?").run(r.id);

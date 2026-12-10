@@ -41,7 +41,7 @@ export function InvitationList({ invitations, onChange }) {
           <div>
             <b>{inv.company_name}</b>
             <div className="muted small">
-              {inv.invited_by ? `Invited by ${inv.invited_by}` : 'Invitation'} · {inv.role === 'admin' ? 'as an admin' : 'as a member'} · {fmtDate(String(inv.created_at).slice(0, 10))}
+              {inv.invited_by ? `Invited by ${inv.invited_by}` : 'Invitation'} · {inv.role === 'admin' ? 'as a global admin' : 'as a member'} · {fmtDate(String(inv.created_at).slice(0, 10))}
             </div>
           </div>
           <div className="row gap">
@@ -136,7 +136,7 @@ export function CompanySwitcher({ me }) {
       {others.map((c) => (
         <button key={c.id} onClick={() => switchCompany(c.id).catch((e) => alert(e.message))}>
           {c.name}
-          <span className="muted small"> · {c.role === 'admin' ? 'admin' : 'member'}</span>
+          <span className="muted small"> · {c.role === 'admin' ? 'global admin' : 'member'}</span>
         </button>
       ))}
       <div className="menu-sep" />
