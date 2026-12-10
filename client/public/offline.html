@@ -10,6 +10,7 @@
   img { width: 72px; height: 72px; border-radius: 16px; }
   h1 { font-size: 22px; margin: 16px 0 6px; }
   p { color: #c9d4e2; max-width: 320px; margin: 0 auto 20px; }
+  .why { color: #7f93ad; font-size: 12px; margin-top: 18px; }
   .state { min-height: 1.5em; margin-top: 14px; color: #b8c7da; font-size: 14px; }
   button:disabled { opacity: .7; }
   button { background: #f2a900; color: #1c1600; border: 0; border-radius: 8px; padding: 12px 22px; font: inherit; font-weight: 700; }
@@ -18,41 +19,84 @@
 <body>
   <main>
     <img src="/icons/icon-192.png" alt="" />
-    <h1>You're offline</h1>
-    <p>Proj4D needs an internet connection to load your projects. Check your signal or Wi-Fi and try again.</p>
+    <h1 id="title">You're offline</h1>
+    <p id="msg">Proj4D needs an internet connection to load your projects. Check your signal or Wi-Fi and try again.</p>
     <button id="retry" type="button">Try again</button>
     <p id="state" class="state" aria-live="polite"></p>
+    <p id="why" class="why"></p>
   </main>
   <script>
     // Try again: check the server answers before reloading, so a dead connection can't leave the page loading forever.
     // The page also retries by itself when the device comes back online, and every 10 seconds.
     (function () {
       var btn = document.getElementById('retry'), state = document.getElementById('state'), busy = false;
+      var whyEl = document.getElementById('why'), meta = document.querySelector('meta[name=why]');
+      var why = meta ? meta.getAttribute('content') : '';
+      // The phone is online but Proj4D didn't answer: say so, rather than telling people their internet is off.
+      function wording() {
+        var online = navigator.onLine !== false;
+        document.getElementById('title').textContent = online ? 'Can’t reach Proj4D' : 'You’re offline';
+        document.getElementById('msg').textContent = online
+          ? 'Your phone is online, but the connection to Proj4D dropped. We’re reconnecting — this usually takes a few seconds.'
+          : 'Proj4D needs an internet connection to load your projects. Check your signal or Wi-Fi and try again.';
+      }
+      function showWhy() { whyEl.textContent = why ? 'Details: ' + why : ''; }
+      wording(); showWhy();
+      // Check the server answers before reloading. A normal check first: if it gets no answer, cancelling it closes a
+      // connection that died. Then one without the login cookie, which the browser sends on a separate connection, so
+      // it gets through even when the usual one is stuck.
+      function ping(cookieFree, ms) {
+        var ctrl = 'AbortController' in window ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+        return fetch('/api/status?ping=' + Date.now() + Math.random(), { cache: 'no-store', credentials: cookieFree ? 'omit' : 'same-origin', signal: ctrl && ctrl.signal })
+          .then(function (r) { clearTimeout(timer); if (!r.ok && r.status !== 401) throw new Error('server answered ' + r.status); })
+          .catch(function (e) {
+            clearTimeout(timer);
+            throw new Error(ctrl && ctrl.signal.aborted ? 'no answer in ' + ms / 1000 + 's' : (e && e.message) || 'failed');
+          });
+      }
+      function reachable() {
+        return ping(false, 5000).catch(function (e1) {
+          return ping(true, 6000).then(
+            function () {
+              // Proj4D answers, but the usual connections are stuck: send a few quick checks on them so the dead ones are
+              // closed before the app opens, then open it.
+              var flush = [];
+              for (var i = 0; i < 6; i++) flush.push(ping(false, 3000).catch(function () {}));
+              return Promise.all(flush);
+            },
+            function (e2) { throw new Error('check: ' + e1.message + '; ' + e2.message); }
+          );
+        });
+      }
       function check(manual) {
         if (busy) return;
         busy = true;
         btn.disabled = true;
         btn.textContent = 'Checking…';
-        // Each try gives up after 6 s (closing a dead connection), and a stalled try is repeated once straight away.
-        function ping(again) {
-          var ctrl = 'AbortController' in window ? new AbortController() : null;
-          var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 6000);
-          return fetch('/api/status?ping=' + Date.now(), { cache: 'no-store', signal: ctrl && ctrl.signal })
-            .then(function (r) { clearTimeout(timer); if (!r.ok && r.status !== 401) throw new Error('server'); })
-            .catch(function (e) { clearTimeout(timer); if (again && ctrl && ctrl.signal.aborted) return ping(false); throw e; });
-        }
-        ping(true)
-          .then(function () { location.reload(); })
-          .catch(function () {
+        wording();
+        reachable()
+          .then(function () {
+            try { sessionStorage.setItem('p4d-reloaded', String(Date.now())); } catch (e) {}
+            location.reload();
+          })
+          .catch(function (e) {
             busy = false;
             btn.disabled = false;
             btn.textContent = 'Try again';
-            if (manual) state.textContent = 'Still no connection. We’ll keep trying and open Proj4D as soon as it’s back.';
+            why = e.message; showWhy();
+            if (manual) state.textContent = 'Still can’t reach Proj4D. We’ll keep trying and open it as soon as it answers.';
           });
       }
       btn.addEventListener('click', function () { check(true); });
       window.addEventListener('online', function () { check(false); });
+      window.addEventListener('offline', wording);
       setInterval(function () { check(false); }, 10000);
+      // Usually the very next try works, so check straight away rather than waiting for a tap.
+      // (Not if we've only just reloaded from here: then the 10-second checks carry on, so it can't loop quickly.)
+      var last = 0;
+      try { last = Number(sessionStorage.getItem('p4d-reloaded')) || 0; } catch (e) {}
+      if (Date.now() - last > 15000) setTimeout(function () { check(false); }, 1000);
     })();
   </script>
 </body>
