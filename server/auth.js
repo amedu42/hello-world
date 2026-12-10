@@ -2,7 +2,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { db, tx, UPLOAD_DIR } from './db.js';
+import { db, tx, UPLOAD_DIR, memberOnProject } from './db.js';
 import { EventEmitter } from 'node:events';
 import { appUrl, companyInviteEmail, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
 import { PLANS, TRIAL_DAYS, activePartner, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
@@ -70,6 +70,21 @@ if (!hadMemberships) {
 }
 const sessionCols = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
 if (!sessionCols.includes('company_id')) db.exec('ALTER TABLE sessions ADD COLUMN company_id INTEGER');
+
+// Project access: a member works on all the company's projects, or only the ones they're added to (admins: always all).
+const memberCols = db.prepare('PRAGMA table_info(company_members)').all().map((c) => c.name);
+if (!memberCols.includes('project_access')) db.exec("ALTER TABLE company_members ADD COLUMN project_access TEXT NOT NULL DEFAULT 'all'");
+db.exec(`
+CREATE TABLE IF NOT EXISTS member_projects (
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  added_by TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (company_id, user_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_member_projects_project ON member_projects(project_id);
+`);
 
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('terms_accepted_at')) db.exec('ALTER TABLE users ADD COLUMN terms_accepted_at TEXT');
@@ -161,7 +176,7 @@ function startSession(req, res, userId, companyId) {
 export function usableCompanies(userId) {
   return db
     .prepare(
-      `SELECT c.*, m.role AS member_role FROM company_members m JOIN companies c ON c.id = m.company_id
+      `SELECT c.*, m.role AS member_role, m.project_access FROM company_members m JOIN companies c ON c.id = m.company_id
        WHERE m.user_id = ? AND m.status = 'active' AND c.status = 'active' ORDER BY lower(c.name)`
     )
     .all(userId)
@@ -247,16 +262,25 @@ export function loadSession(req, _res, next) {
       req.sessionHash = row.token_hash;
       // The platform owner's team also works on customers' projects that have an active PM team service.
       req.managedProjectIds = company.id === platformCompanyId() ? activeManagedProjectIds() : [];
+      // null = every project of the company; otherwise only the projects this member was added to.
+      req.projectIds = company.member_role !== 'admin' && company.project_access === 'selected' ? memberProjectIds(company.id, row.id) : null;
     } else if (row && pendingInvitations(row.id).length) {
       // Logged in, but only to accept an invitation: no company is open yet.
       req.user = { ...row, role: null };
       req.company = null;
       req.sessionHash = row.token_hash;
       req.managedProjectIds = [];
+      req.projectIds = [];
     }
   }
   next();
 }
+
+/** Projects a member with "selected projects" access was added to. */
+export const memberProjectIds = (companyId, userId) =>
+  db.prepare('SELECT mp.project_id FROM member_projects mp JOIN projects p ON p.id = mp.project_id WHERE mp.company_id = ? AND mp.user_id = ?').all(companyId, userId).map((r) => r.project_id);
+
+export { memberOnProject }; // defined in db.js so any module can use it
 
 /** Blocks state-changing requests coming from other websites. */
 export function sameOrigin(req, _res, next) {
@@ -337,9 +361,10 @@ export function activeManagedProjectIds() {
  * plus, for the platform team, projects it manages. `alias` is the projects table alias in the query.
  */
 export function projectScope(req, alias = 'p') {
+  const all = req.projectIds == null;
   return {
-    sql: `(${alias}.company_id = ? OR ${alias}.id IN (SELECT value FROM json_each(?))) AND ${alias}.deleted_at IS NULL`,
-    params: [req.company.id, JSON.stringify(req.managedProjectIds || [])],
+    sql: `((${alias}.company_id = ? AND (? = 1 OR ${alias}.id IN (SELECT value FROM json_each(?)))) OR ${alias}.id IN (SELECT value FROM json_each(?))) AND ${alias}.deleted_at IS NULL`,
+    params: [req.company.id, all ? 1 : 0, JSON.stringify(req.projectIds || []), JSON.stringify(req.managedProjectIds || [])],
   };
 }
 
@@ -414,6 +439,7 @@ authRouter.get('/me', (req, res) => {
       billing: billingSummary(id),
     },
     platform_admin: isPlatformAdmin(req.user),
+    project_access: req.projectIds == null ? 'all' : 'selected',
     companies: usableCompanies(req.user.id).map((c) => ({ id: c.id, name: c.name, role: c.member_role, current: c.id === req.company.id })),
     invitations: pendingInvitations(req.user.id),
   });
@@ -742,20 +768,49 @@ authRouter.get('/team', requireUser, requireCompany, (req, res) => {
   const allowed = allowedUserIds(req.company.id);
   const users = db
     .prepare(
-      `SELECT u.*, m.role AS member_role, m.created_at AS joined_at FROM company_members m JOIN users u ON u.id = m.user_id
+      `SELECT u.*, m.role AS member_role, m.project_access, m.created_at AS joined_at FROM company_members m JOIN users u ON u.id = m.user_id
        WHERE m.company_id = ? AND m.status = 'active' ORDER BY m.created_at, m.id`
     )
     .all(req.company.id)
-    .map((u) => ({ ...publicUser({ ...u, role: u.member_role }), paused: !allowed.has(u.id), other_companies: otherCompanyCount(u.id, req.company.id) }));
+    .map((u) => ({
+      ...publicUser({ ...u, role: u.member_role }),
+      paused: !allowed.has(u.id),
+      other_companies: otherCompanyCount(u.id, req.company.id),
+      ...accessOf(req.company.id, u.id, u.member_role, u.project_access),
+    }));
   const invitations = db
     .prepare(
-      `SELECT m.id, m.role, m.invited_by, m.created_at, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id
+      `SELECT m.id, m.user_id, m.role, m.project_access, m.invited_by, m.created_at, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id
        WHERE m.company_id = ? AND m.status = 'pending' ORDER BY m.created_at`
     )
     .all(req.company.id)
-    .map((r) => ({ ...r }));
-  res.json({ users, invitations, me: req.user.id, billing: billingSummary(req.company.id) });
+    .map((r) => ({ ...r, ...accessOf(req.company.id, r.user_id, r.role, r.project_access), user_id: undefined }));
+  const projects = db.prepare('SELECT id, name, code FROM projects WHERE company_id = ? AND deleted_at IS NULL ORDER BY lower(name)').all(req.company.id).map((p) => ({ ...p }));
+  res.json({ users, invitations, projects, me: req.user.id, billing: billingSummary(req.company.id) });
 });
+
+/** A member's project access for the Team page. Admins always have every project. */
+function accessOf(companyId, userId, role, access) {
+  const selected = role !== 'admin' && access === 'selected';
+  return { project_access: selected ? 'selected' : 'all', project_ids: selected ? memberProjectIds(companyId, userId) : [] };
+}
+
+/** Reads project access from a request body: 'all', or 'selected' with ids of this company's projects. */
+function accessFrom(req, b, role) {
+  if (role === 'admin' || b.project_access !== 'selected') return { access: 'all', ids: [] };
+  const ids = [...new Set((Array.isArray(b.project_ids) ? b.project_ids : []).map(Number))].filter((id) =>
+    db.prepare('SELECT 1 FROM projects WHERE id = ? AND company_id = ? AND deleted_at IS NULL').get(id, req.company.id)
+  );
+  return { access: 'selected', ids };
+}
+
+/** Saves a member's project access (replacing the projects they were added to). */
+function saveAccess(req, userId, { access, ids }) {
+  db.prepare('UPDATE company_members SET project_access = ? WHERE company_id = ? AND user_id = ?').run(access, req.company.id, userId);
+  db.prepare('DELETE FROM member_projects WHERE company_id = ? AND user_id = ?').run(req.company.id, userId);
+  const ins = db.prepare('INSERT OR IGNORE INTO member_projects (company_id, user_id, project_id, added_by) VALUES (?, ?, ?, ?)');
+  for (const id of ids) ins.run(req.company.id, userId, id, req.user.name);
+}
 
 /** Other companies (active or invited) a person belongs to, besides this one. */
 const otherCompanyCount = (userId, companyId) => db.prepare('SELECT COUNT(*) n FROM company_members WHERE user_id = ? AND company_id != ?').get(userId, companyId).n;
@@ -791,6 +846,8 @@ authRouter.post(
     const role = b.role === 'admin' ? 'admin' : 'member';
     if (!name) throw new AuthError(400, 'Enter a name.');
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
+    const access = accessFrom(req, b, role);
+    if (access.access === 'selected' && !access.ids.length) throw new AuthError(400, 'Choose at least one project, or give them access to all projects.');
     const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (existing) {
       // They already have an account (maybe with another company): invite them to join; they accept in the app.
@@ -798,7 +855,10 @@ authRouter.post(
       if (m?.status === 'active') throw new AuthError(409, `${existing.email} is already on your team.`);
       if (m?.status === 'pending') throw new AuthError(409, `${existing.email} has already been invited. Use Resend on the Team page.`);
       assertRoom(req);
-      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by) VALUES (?, ?, ?, 'pending', ?)").run(req.company.id, existing.id, role, req.user.name);
+      tx(() => {
+        db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by) VALUES (?, ?, ?, 'pending', ?)").run(req.company.id, existing.id, role, req.user.name);
+        saveAccess(req, existing.id, access);
+      });
       const emailed = await sendJoinInvite(req, existing);
       return res.status(201).json({ ok: true, existing: true, emailed });
     }
@@ -812,6 +872,7 @@ authRouter.post(
         .prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))")
         .run(req.company.id, name, email, hashPassword(manual ? b.password : crypto.randomBytes(24).toString('base64url')), role, manual ? 1 : 0).lastInsertRowid;
       db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by, accepted_at) VALUES (?, ?, ?, 'active', ?, datetime('now'))").run(req.company.id, id, role, req.user.name);
+      saveAccess(req, id, access);
       return id;
     });
     if (manual) return res.status(201).json({ ok: true, emailed: false });
@@ -841,6 +902,7 @@ authRouter.post(
 authRouter.delete('/team/invitations/:mid', requireUser, requireAdmin, (req, res) => {
   const m = pendingInvite(req, req.params.mid);
   db.prepare('DELETE FROM company_members WHERE id = ?').run(m.id);
+  db.prepare('DELETE FROM member_projects WHERE company_id = ? AND user_id = ?').run(req.company.id, m.user_id);
   res.json({ ok: true });
 });
 
@@ -879,6 +941,12 @@ authRouter.put(
       const role = b.role === 'admin' ? 'admin' : 'member';
       if (u.role === 'admin' && role === 'member' && adminCount(req.company.id) <= 1) throw new AuthError(400, 'The company needs at least one admin.');
       db.prepare('UPDATE company_members SET role = ? WHERE id = ?').run(role, u.member_id);
+      u.role = role;
+    }
+    if (b.project_access !== undefined) {
+      const access = accessFrom(req, b, u.role);
+      if (access.access === 'selected' && !access.ids.length) throw new AuthError(400, 'Choose at least one project, or give them access to all projects.');
+      saveAccess(req, u.id, access);
     }
     if (b.password) {
       // A temporary password changes the person's login everywhere, so only for people who belong to this company alone.
@@ -901,6 +969,7 @@ authRouter.delete(
     if (u.role === 'admin' && adminCount(req.company.id) <= 1) throw new AuthError(400, 'The company needs at least one admin.');
     tx(() => {
       db.prepare('DELETE FROM company_members WHERE id = ?').run(u.member_id);
+      db.prepare('DELETE FROM member_projects WHERE company_id = ? AND user_id = ?').run(req.company.id, u.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ? AND company_id = ?').run(u.id, req.company.id);
       const other = db.prepare("SELECT company_id FROM company_members WHERE user_id = ? AND status = 'active' ORDER BY created_at LIMIT 1").get(u.id);
       const any = db.prepare('SELECT 1 FROM company_members WHERE user_id = ? LIMIT 1').get(u.id);

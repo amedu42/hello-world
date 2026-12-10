@@ -4,7 +4,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { db, tx } from './db.js';
-import { brandingForProject, isPlatformAdmin, projectScope } from './auth.js';
+import { brandingForProject, isPlatformAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf } from './plans.js';
 import { notifyComms, notifyMember } from './notifications.js';
 import { appUrl, mailFrom, meetingInviteEmail, minutesEmail, sendMail } from './mail.js';
@@ -290,7 +290,7 @@ function readMeeting(b, cur = {}) {
 }
 function resolvePerson(p, x) {
   if (x.kind === 'team' || x.type === 'team') {
-    const u = db.prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ?").get(p.company_id, x.user_id ?? x.id);
+    const u = db.prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ? AND ${memberOnProject('m')}`).get(p.company_id, x.user_id ?? x.id, p.id);
     return u ? { kind: 'team', user_id: u.id, name: u.name, email: u.email, company: null } : null;
   }
   if (x.kind === 'client' || x.type === 'client') {
@@ -488,7 +488,7 @@ meetingsRouter.get('/meetings/:mid', (req, res) => {
       standing: Object.fromEntries(avail.map((k) => [k, STANDING[k]])),
       attendance: ATTENDANCE,
       ai: aiEnabled() && (isPlatformAdmin(req.user) || Boolean(planOf(p.company_id).features.notes)),
-      team: db.prepare("SELECT u.id, u.name, u.email FROM company_members cm JOIN users u ON u.id = cm.user_id WHERE cm.company_id = ? AND cm.status = 'active' ORDER BY lower(u.name)").all(p.company_id).map((u) => ({ ...u })),
+      team: db.prepare(`SELECT u.id, u.name, u.email FROM company_members cm JOIN users u ON u.id = cm.user_id WHERE cm.company_id = ? AND cm.status = 'active' AND ${memberOnProject('cm')} ORDER BY lower(u.name)`).all(p.company_id, p.id).map((u) => ({ ...u })),
       portal_people: db.prepare('SELECT cu.id, cu.name, cu.email, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? ORDER BY lower(cu.name)').all(p.id).map((c) => ({ ...c })),
     },
   });

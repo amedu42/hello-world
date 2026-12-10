@@ -103,6 +103,11 @@ project shares in the portal, sent as one notification a minute after someone's 
 - **Companies sign up themselves** at `/signup`, and the person who signs up becomes the company admin. Each company sees only its own data.
 - **Team:** admins invite people by email, change roles and remove users. *Admins* also manage billing and can delete projects;
   *members* do everything else. One person can belong to several companies with one login and switch between them.
+- **Project access:** admins always see every project. Each member works on *all projects* (the default, including new ones) or
+  *only the projects they choose* (`company_members.project_access` = `all` | `selected`, with the projects in `member_projects`).
+  A member on selected projects sees, opens and is notified about only those projects, appears only in those projects' team
+  pickers (RFIs, meetings, risk owners), and is added automatically to projects they create. Set it when adding someone or with
+  **Change** in the Projects column of the Team page.
 - **Email confirmation:** new users confirm their email address before using the app. If email isn't set up, they're confirmed
   automatically.
 - **Forgot password:** a one-time link that expires after 60 minutes and logs out the user's other sessions.

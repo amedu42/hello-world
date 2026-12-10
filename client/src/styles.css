@@ -423,6 +423,9 @@ input[type='checkbox'], input[type='radio'] { width: auto; min-height: 0; }
 /* ---------- password reset & legal */
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--ink-2); }
 .check input { margin-top: 3px; }
+.access-pick { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+.access-pick legend { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px; padding: 0; }
+.project-pick { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; padding: 10px 12px; margin-left: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, #f6f8fa); }
 .link-box { margin-top: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 .stack-note { align-items: flex-start; }
 .legal-footer { display: flex; gap: 10px; justify-content: center; font-size: 13px; color: var(--muted); padding: 28px 0 8px; }

@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { aiEnabled, describeAIError, suggestRisksWithAI } from './ai.js';
 import { notifyRisk } from './notifications.js';
@@ -111,16 +111,16 @@ function riskProject(req, id) {
   return p;
 }
 
-/** People who can own risks and actions: the project company's active members. */
-function teamOf(companyId) {
+/** People who can own risks and actions: the project company's active members who may open the project. */
+function teamOf(p) {
   return db
-    .prepare("SELECT u.id, u.name FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' ORDER BY lower(u.name)")
-    .all(companyId)
+    .prepare(`SELECT u.id, u.name FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND ${memberOnProject('m')} ORDER BY lower(u.name)`)
+    .all(p.company_id, p.id)
     .map((u) => ({ ...u }));
 }
-function ownerFrom(companyId, userId) {
+function ownerFrom(p, userId) {
   if (userId == null || userId === '') return { id: null, name: null };
-  const u = teamOf(companyId).find((x) => x.id === Number(userId));
+  const u = teamOf(p).find((x) => x.id === Number(userId));
   if (!u) throw new HttpError(400, 'Choose an owner from your team.');
   return u;
 }
@@ -198,7 +198,7 @@ risksRouter.get('/projects/:id/risks', (req, res) => {
     responses: RESPONSES,
     likelihood: LIKELIHOOD,
     impact: IMPACT,
-    team: teamOf(p.company_id),
+    team: teamOf(p),
     risks: riskList(p.id, admin),
     suggestions: db.prepare("SELECT id, data, created_at FROM risk_suggestions WHERE project_id = ? AND status = 'pending' ORDER BY id").all(p.id).map((s) => ({ id: s.id, created_at: s.created_at, ...JSON.parse(s.data) })),
     ai: aiEnabled(),
@@ -215,7 +215,7 @@ function readRisk(b, cur, p, admin) {
   const d = (k) => (b[k] === undefined ? cur[k] : b[k]);
   const title = line1(d('title'), 160);
   if (!title) throw new HttpError(400, 'Give the risk a short title.');
-  const owner = b.owner_user_id === undefined ? { id: cur.owner_user_id ?? null, name: cur.owner_name ?? null } : ownerFrom(p.company_id, b.owner_user_id);
+  const owner = b.owner_user_id === undefined ? { id: cur.owner_user_id ?? null, name: cur.owner_name ?? null } : ownerFrom(p, b.owner_user_id);
   const rl = d('residual_likelihood'), ri = d('residual_impact');
   const reviewDate = d('review_date') || null;
   if (reviewDate && !isDate(reviewDate)) throw new HttpError(400, 'Enter a valid review date.');
@@ -244,7 +244,7 @@ function saveActions(p, riskId, actions, req) {
   for (const a of actions.slice(0, 30)) {
     const t = line1(a.text, 300);
     if (!t) continue;
-    const owner = ownerFrom(p.company_id, a.owner_user_id ?? null);
+    const owner = ownerFrom(p, a.owner_user_id ?? null);
     const due = a.due_date && isDate(a.due_date) ? a.due_date : null;
     db.prepare('INSERT INTO risk_actions (risk_id, text, owner_user_id, owner_name, due_date) VALUES (?,?,?,?,?)').run(riskId, t, owner.id, owner.name, due);
   }
@@ -356,7 +356,7 @@ risksRouter.put('/risk-actions/:aid', (req, res) => {
   if (b.text !== undefined || b.due_date !== undefined || b.owner_user_id !== undefined) {
     const t = b.text === undefined ? a.text : line1(b.text, 300);
     if (!t) throw new HttpError(400, 'Describe the action.');
-    const owner = b.owner_user_id === undefined ? { id: a.owner_user_id, name: a.owner_name } : ownerFrom(p.company_id, b.owner_user_id);
+    const owner = b.owner_user_id === undefined ? { id: a.owner_user_id, name: a.owner_name } : ownerFrom(p, b.owner_user_id);
     const due = b.due_date === undefined ? a.due_date : b.due_date && isDate(b.due_date) ? b.due_date : null;
     db.prepare('UPDATE risk_actions SET text = ?, owner_user_id = ?, owner_name = ?, due_date = ? WHERE id = ?').run(t, owner.id, owner.name, due, a.id);
   }

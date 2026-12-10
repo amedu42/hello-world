@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, tx, UPLOAD_DIR } from './db.js';
-import { brandingForProject, companyProject, isPlatformAdmin, projectScope } from './auth.js';
+import { brandingForProject, companyProject, isPlatformAdmin, memberOnProject, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import { notifyComms } from './notifications.js';
 import { appUrl, sendMail, rfiSentEmail, transmittalEmail } from './mail.js';
@@ -258,7 +258,7 @@ commsRouter.get('/projects/:id/comms', (req, res) => {
       recipients: db.prepare('SELECT id, kind, name, email, company, emailed, opened_at FROM transmittal_recipients WHERE transmittal_id = ?').all(t.id).map((x) => ({ ...x })),
     })),
     activities: db.prepare('SELECT id, name FROM activities WHERE project_id = ? ORDER BY sort_order, id').all(p.id).map((a) => ({ ...a })),
-    team: db.prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' ORDER BY lower(u.name)").all(p.company_id).map((u) => ({ ...u })),
+    team: db.prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND ${memberOnProject('m')} ORDER BY lower(u.name)`).all(p.company_id, p.id).map((u) => ({ ...u })),
     portal_people: (() => {
       try {
         return db.prepare('SELECT cu.id, cu.name, cu.email, pc.role FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? ORDER BY lower(cu.name)').all(p.id).map((c) => ({ ...c }));
@@ -361,7 +361,7 @@ commsRouter.post('/projects/:id/transmittals', wrap(async (req, res) => {
   const people = [];
   for (const r of Array.isArray(b.recipients) ? b.recipients.slice(0, 60) : []) {
     if (r.type === 'team') {
-      const u = db.prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ?").get(p.company_id, r.id);
+      const u = db.prepare(`SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND u.id = ? AND ${memberOnProject('m')}`).get(p.company_id, r.id, p.id);
       if (u) people.push({ kind: 'team', user_id: u.id, name: u.name, email: u.email });
     } else if (r.type === 'client') {
       const c = db.prepare('SELECT cu.id, cu.name, cu.email FROM project_clients pc JOIN client_users cu ON cu.id = pc.client_user_id WHERE pc.project_id = ? AND cu.id = ?').get(p.id, r.id);

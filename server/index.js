@@ -32,7 +32,7 @@ import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
-import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject } from './auth.js';
+import { authRouter, loadSession, sameOrigin, requireUser, requireVerified, requireCompany, companyProject, assertActivityAccess, assertReportAccess, photoForCompany, brandingForProject, projectScope } from './auth.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -168,6 +168,7 @@ app.get('/api/status', (req, res) => {
 // ------------------------------------------------------------------ Projects
 
 app.get('/api/projects', (req, res) => {
+  const sc = projectScope(req, 'p');
   const rows = db
     .prepare(
       `SELECT p.*,
@@ -176,10 +177,10 @@ app.get('/api/projects', (req, res) => {
         (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report,
         c.name AS owner_company
        FROM projects p JOIN companies c ON c.id = p.company_id
-       WHERE (p.company_id = ? OR p.id IN (SELECT value FROM json_each(?))) AND p.deleted_at IS NULL
+       WHERE ${sc.sql}
        ORDER BY (p.company_id = ?) ASC, p.created_at DESC, p.id DESC`
     )
-    .all(req.company.id, JSON.stringify(req.managedProjectIds || []), req.company.id);
+    .all(...sc.params, req.company.id);
   // Projects the platform team manages for customers are marked with the customer's name.
   res.json(rows.map((p) => ({ ...p, managed_for: p.company_id === req.company.id ? null : p.owner_company, owner_company: undefined, overall_progress: computeOverall(p.id) })));
 });
@@ -198,6 +199,11 @@ app.post('/api/projects', (req, res) => {
   const r = db
     .prepare(`INSERT INTO projects (company_id, ${PROJECT_FIELDS.join(',')}) VALUES (?, ${PROJECT_FIELDS.map(() => '?').join(',')})`)
     .run(req.company.id, ...vals);
+  // A member who works only on selected projects is added to the projects they create.
+  if (req.projectIds != null) {
+    db.prepare('INSERT OR IGNORE INTO member_projects (company_id, user_id, project_id, added_by) VALUES (?, ?, ?, ?)').run(req.company.id, req.user.id, r.lastInsertRowid, req.user.name);
+    req.projectIds.push(Number(r.lastInsertRowid));
+  }
   res.status(201).json(getProject(req, r.lastInsertRowid));
 });
 
