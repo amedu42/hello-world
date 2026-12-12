@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import Papa from 'papaparse';
-import { db, tx, UPLOAD_DIR } from './db.js';
+import { db, tx, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
 import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
@@ -220,8 +220,7 @@ function allCosts(projectId, upTo = null) {
 function progressHistory(projectId, dates) {
   const items = db
     .prepare(
-      `SELECT r.report_date AS date, ri.activity_id, ri.progress FROM report_items ri JOIN reports r ON r.id = ri.report_id
-       WHERE r.project_id = ? AND ri.activity_id IS NOT NULL ORDER BY r.report_date, ri.id`
+      `SELECT date, activity_id, progress FROM progress_events WHERE project_id = ? ORDER BY ${PROGRESS_ORDER}` // daily reports and direct updates
     )
     .all(projectId);
   const state = new Map();

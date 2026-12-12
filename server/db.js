@@ -120,6 +120,37 @@ CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);
 // The monthly price of each PM team service's Paystack plan (the price depends on the company's plan).
 if (!db.prepare('PRAGMA table_info(pm_services)').all().some((c) => c.name === 'amount')) db.exec('ALTER TABLE pm_services ADD COLUMN amount REAL');
 
+// Progress updated straight from the task list (without a daily report).
+db.exec(`
+CREATE TABLE IF NOT EXISTS progress_updates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,            -- the day the progress applies to
+  progress REAL NOT NULL,        -- cumulative % complete, like a daily report entry
+  note TEXT,
+  user_id INTEGER,
+  user_name TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pu_project ON progress_updates(project_id, date);
+CREATE INDEX IF NOT EXISTS idx_pu_activity ON progress_updates(activity_id);
+`);
+// When a report was last saved, so that on the same day the most recent change (report or direct update) counts.
+if (!db.prepare('PRAGMA table_info(reports)').all().some((c) => c.name === 'updated_at')) db.exec('ALTER TABLE reports ADD COLUMN updated_at TEXT');
+// Every progress figure ever entered for a task, from daily reports and direct updates, in one list. Replay it in
+// PROGRESS_ORDER: by date, then the time it was entered; the last figure for a task is its progress at that point.
+db.exec(`
+DROP VIEW IF EXISTS progress_events;
+CREATE VIEW progress_events AS
+  SELECT r.project_id, ri.activity_id, r.report_date AS date, COALESCE(r.updated_at, r.created_at) AS at, 0 AS kind, ri.id AS seq,
+         ri.progress, 'report' AS source, r.id AS ref_id
+    FROM report_items ri JOIN reports r ON r.id = ri.report_id WHERE ri.activity_id IS NOT NULL
+  UNION ALL
+  SELECT project_id, activity_id, date, created_at, 1, id, progress, 'update', id FROM progress_updates;
+`);
+export const PROGRESS_ORDER = 'date, at, kind, seq';
+
 export const JSON_FIELDS = ['weather', 'labour', 'equipment', 'materials', 'visitors', 'issues'];
 
 export function tx(fn) {
@@ -158,43 +189,39 @@ export function computeOverall(projectId) {
   return Math.round((row.wp / row.w) * 10) / 10;
 }
 
-/**
- * Re-derive every activity's progress from the reports: an activity's progress is the value
- * entered in the most recent (by report date) daily report that mentions it.
- */
+/** Re-derive every activity's progress: the last figure entered for it (daily report or direct update). */
 export function recomputeActivityProgress(projectId) {
   db.prepare('UPDATE activities SET progress = 0 WHERE project_id = ?').run(projectId);
-  const latest = db
-    .prepare(
-      `SELECT ri.activity_id, ri.progress FROM report_items ri
-       JOIN reports r ON r.id = ri.report_id
-       WHERE r.project_id = ? AND ri.activity_id IS NOT NULL
-       ORDER BY r.report_date ASC, ri.id ASC`
-    )
-    .all(projectId);
+  const events = db.prepare(`SELECT activity_id, progress FROM progress_events WHERE project_id = ? ORDER BY ${PROGRESS_ORDER}`).all(projectId);
   const map = new Map();
-  for (const l of latest) map.set(l.activity_id, l.progress);
-  const upd = db.prepare('UPDATE activities SET progress = ? WHERE id = ?');
-  for (const [id, p] of map) upd.run(p, id);
+  for (const e of events) map.set(e.activity_id, e.progress);
+  const upd = db.prepare('UPDATE activities SET progress = ? WHERE id = ? AND project_id = ?');
+  for (const [id, p] of map) upd.run(p, id, projectId);
 }
 
-/** Overall progress as it stood at the end of each report date (for the progress curve). */
-export function recomputeReportSnapshots(projectId) {
+/** Overall progress at the end of each date anything was entered: [{date, actual}] (for the progress curve). */
+export function progressByDate(projectId) {
   const acts = db.prepare('SELECT id, weight FROM activities WHERE project_id = ?').all(projectId);
   const totalW = acts.reduce((s, a) => s + a.weight, 0);
   const weights = new Map(acts.map((a) => [a.id, a.weight]));
-  const reports = db
-    .prepare('SELECT id FROM reports WHERE project_id = ? ORDER BY report_date ASC')
-    .all(projectId);
-  const items = db.prepare('SELECT activity_id, progress FROM report_items WHERE report_id = ? AND activity_id IS NOT NULL');
-  const upd = db.prepare('UPDATE reports SET overall_progress = ? WHERE id = ?');
+  const events = db.prepare(`SELECT date, activity_id, progress FROM progress_events WHERE project_id = ? ORDER BY ${PROGRESS_ORDER}`).all(projectId);
   const state = new Map();
-  for (const r of reports) {
-    for (const it of items.all(r.id)) state.set(it.activity_id, it.progress);
+  const out = [];
+  for (let i = 0; i < events.length; i++) {
+    state.set(events[i].activity_id, events[i].progress);
+    if (i + 1 < events.length && events[i + 1].date === events[i].date) continue;
     let wp = 0;
     for (const [id, p] of state) wp += (weights.get(id) || 0) * p;
-    upd.run(totalW ? Math.round((wp / totalW) * 10) / 10 : 0, r.id);
+    out.push({ date: events[i].date, actual: totalW ? Math.round((wp / totalW) * 10) / 10 : 0 });
   }
+  return out;
+}
+
+/** Each report keeps the overall progress as it stood at the end of its date. */
+export function recomputeReportSnapshots(projectId) {
+  const byDate = new Map(progressByDate(projectId).map((d) => [d.date, d.actual]));
+  const upd = db.prepare('UPDATE reports SET overall_progress = ? WHERE id = ?');
+  for (const r of db.prepare('SELECT id, report_date FROM reports WHERE project_id = ?').all(projectId)) upd.run(byDate.get(r.report_date) ?? 0, r.id);
 }
 
 export function refreshProject(projectId) {
