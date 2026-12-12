@@ -230,12 +230,13 @@ function Insights({ projectId, hasReports }) {
   );
 }
 
-function ActivitiesPanel({ project, onChange, onUpload }) {
+function ActivitiesPanel({ project, onChange, reload, onUpload }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [manage, setManage] = useState(false);
   const [editing, setEditing] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [updating, setUpdating] = useState(null);
   const [error, setError] = useState(null);
 
   const listRef = useRef(null);
@@ -329,7 +330,9 @@ function ActivitiesPanel({ project, onChange, onUpload }) {
                         <ProgressBar value={a.progress} planned={a.planned} />
                         <span className={`status-dot ${st.key}`} title={st.label}>{st.label}</span>
                       </div>
-                      <div className="act-pct">{a.progress}%</div>
+                      <button type="button" className="act-pct act-pct-btn" onClick={() => setUpdating(a)} aria-label={`Update progress of ${a.name} (now ${a.progress}%)`}>
+                        {a.progress}%<span className="act-pct-edit">Update</span>
+                      </button>
                       {manage && (
                         <div className="act-actions">
                           <button className="icon-btn" onClick={() => setEditing(a)} aria-label={`Edit ${a.name}`}>✎</button>
@@ -350,8 +353,19 @@ function ActivitiesPanel({ project, onChange, onUpload }) {
           {taskScroll.overflowing && <div className="scroll-hint">Showing {taskScroll.visible} of {taskScroll.total} tasks · scroll the list for more</div>}
           <p className="muted small foot-note">
             Overall progress is the average of every task's progress, weighted by its programme duration{manage ? ' (or the weight you set)' : ''}. The marker on each bar shows planned progress for today.
+            Tap a task's % to update it, or record progress in a daily report.
           </p>
         </>
+      )}
+      {updating && (
+        <ProgressModal
+          activity={updating}
+          onClose={() => setUpdating(null)}
+          onSaved={(res) => {
+            onChange(res);
+            reload?.(); // the progress curve changes too
+          }}
+        />
       )}
       {(editing || adding) && (
         <ActivityModal
@@ -368,6 +382,127 @@ function ActivitiesPanel({ project, onChange, onUpload }) {
         />
       )}
     </section>
+  );
+}
+
+/** Update a task's progress straight from the task list, and see every figure entered for it. */
+function ProgressModal({ activity, onClose, onSaved }) {
+  const [pct, setPct] = useState(String(activity.progress));
+  const [date, setDate] = useState(todayISO());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [history, setHistory] = useState(null);
+  const loadHistory = useCallback(
+    () => api.get(`/api/activities/${activity.id}/progress`).then((r) => setHistory(r.events)).catch(() => setHistory([])),
+    [activity.id]
+  );
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  const n = pct === '' ? null : Number(pct);
+  const valid = n != null && !Number.isNaN(n) && n >= 0 && n <= 100 && date;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.post(`/api/activities/${activity.id}/progress`, { progress: n, date, note });
+      onSaved(res);
+      if (res.superseded) {
+        // A daily report dated after this update still sets the task's current progress.
+        setNotice(`Saved. A daily report dated after ${fmtDate(date)} still sets this task's current progress, so it hasn't changed.`);
+        setNote('');
+        loadHistory();
+      } else onClose();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (id) => {
+    if (!confirm('Remove this update? The task goes back to the figure recorded before it.')) return;
+    setError(null);
+    try {
+      onSaved(await api.del(`/api/progress-updates/${id}`));
+      loadHistory();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const before = activity.progress;
+  return (
+    <Modal
+      title="Update progress"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={onClose}>{notice ? 'Close' : 'Cancel'}</button>
+          <button className="btn primary" disabled={!valid || busy} onClick={save}>{busy ? <Spinner label="Saving…" /> : 'Save progress'}</button>
+        </>
+      }
+    >
+      <p className="progress-task">
+        {activity.code && <span className="code">{activity.code} · </span>}
+        <b>{activity.name}</b>
+        <span className="muted"> · now {before}%{activity.planned != null ? `, planned ${activity.planned}%` : ''}</span>
+      </p>
+      <ErrorNote error={error} onClose={() => setError(null)} />
+      {notice && <p className="note">{notice}</p>}
+      <label className="field">
+        <span className="field-label">Progress to date (%)</span>
+        <input type="number" inputMode="decimal" min="0" max="100" step="1" value={pct} onChange={(e) => setPct(e.target.value)} autoFocus />
+      </label>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        value={n ?? before}
+        onChange={(e) => setPct(e.target.value)}
+        aria-label="Progress slider"
+        className="slider progress-slider"
+        style={{ '--before': `${Math.min(before, n ?? before)}%`, '--val': `${n ?? before}%` }}
+      />
+      <p className="field-hint">The task's total % complete, not just today's work.</p>
+      <label className="field">
+        <span className="field-label">As of</span>
+        <input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
+      </label>
+      <label className="field progress-note">
+        <span className="field-label">Note (optional)</span>
+        <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Second-floor slab poured" />
+      </label>
+
+      <h3 className="progress-history-head">History</h3>
+      {history == null ? (
+        <p className="muted small">Loading…</p>
+      ) : history.length === 0 ? (
+        <p className="muted small">No progress recorded yet.</p>
+      ) : (
+        <ul className="progress-history">
+          {history.map((h) => (
+            <li key={`${h.source}-${h.id ?? h.report_id}`}>
+              <span className="ph-pct">{h.progress}%</span>
+              <span className="ph-what">
+                {fmtDate(h.date)} ·{' '}
+                {h.source === 'report' ? (
+                  <Link to={`/reports/${h.report_id}`}>Daily report</Link>
+                ) : (
+                  <>Updated{h.by ? ` by ${h.by}` : ''}</>
+                )}
+                {h.note && <span className="ph-note">{h.note}</span>}
+              </span>
+              {h.can_delete && (
+                <button className="icon-btn danger" aria-label={`Remove the ${h.progress}% update of ${fmtDate(h.date)}`} onClick={() => remove(h.id)}>🗑</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }
 

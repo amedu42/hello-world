@@ -6,7 +6,7 @@ import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, decodeReport, UPLOAD_DIR } from './db.js';
+import { db, decodeReport, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, isPlatformAdmin, isProjectAdmin, photoForCompany, projectScope } from './auth.js';
 import { aiEnabled, describeAIError, generateProgressNarrative } from './ai.js';
 import { planOf, planWith } from './plans.js';
@@ -114,8 +114,7 @@ const weighted = (acts, prog) => {
 function history(projectId, acts) {
   const items = db
     .prepare(
-      `SELECT r.report_date AS date, ri.activity_id, ri.progress FROM report_items ri JOIN reports r ON r.id = ri.report_id
-       WHERE r.project_id = ? AND ri.activity_id IS NOT NULL ORDER BY r.report_date, ri.id`
+      `SELECT date, activity_id, progress FROM progress_events WHERE project_id = ? ORDER BY ${PROGRESS_ORDER}` // daily reports and direct updates
     )
     .all(projectId);
   const dates = [...new Set(items.map((i) => i.date))];

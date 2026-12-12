@@ -23,7 +23,9 @@ else is on every plan, including Free. During the 14-day trial (30 days through 
   are read by AI.
 - **AI programme generator:** describe the project and upload drawings or a BOQ, and AI drafts a full work programme. You can edit it,
   then download it as a PDF or MS Project XML. Each plan has a daily limit: 5 on Starter, 20 on Professional and 50 on Business.
-- **Auto-calculated progress:** after each daily report, every task's progress comes from the latest report that mentions it.
+- **Auto-calculated progress:** every task's progress is the latest figure entered for it, from a daily report or an
+  update made straight from the task list (tap a task's %; shows the task's history, and the person who made an update or a
+  project admin can remove it). Figures go by their date; on the same date, the most recent change counts.
   Overall progress is the duration-weighted average, or weighted by a Weight/Value column or a weight you set per task.
 - **Project dashboard:** overall progress against the plan for today, an S-curve (actual vs planned), tasks by section with status
   (complete, on track, slipping, behind), the forecast completion date, and panels for attendance, materials, costs, risks and safety,

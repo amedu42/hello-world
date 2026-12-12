@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { db, tx, decodeReport, computeOverall, refreshProject, UPLOAD_DIR } from './db.js';
+import { db, tx, decodeReport, computeOverall, refreshProject, progressByDate, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { parseProgramme } from './programme.js';
 import { renderReportPdf } from './pdf.js';
 import { aiEnabled, describeAIError, parseSiteNotes, generateReportSummary, templateSummary, generateInsights } from './ai.js';
@@ -225,7 +225,7 @@ app.get('/api/projects/:id', (req, res) => {
       return { ...d, issue_count: d.issues.length, weather: d.weather?.condition || null, issues: undefined };
     });
   const overall = computeOverall(p.id);
-  const curve = [...reports].reverse().map((r) => ({ date: r.report_date, actual: r.overall_progress, planned: plannedOverall(activities, r.report_date) }));
+  const curve = progressByDate(p.id).map((d) => ({ ...d, planned: plannedOverall(activities, d.date) })); // daily reports and direct updates
   // Extensions of time agreed on approved variations move the completion date.
   const eot = completionDates(p, activities.map((a) => a.end_date).filter(Boolean).sort().pop() || null);
   res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' });
@@ -342,7 +342,7 @@ app.post('/api/projects/:id/activities/bulk', (req, res) => {
       // Remove programme activities no longer in the programme, unless progress was reported against them.
       for (const a of existing) {
         if (touched.has(a.id) || a.source === 'manual' || a.source === 'variation') continue; // variation tasks stay linked to their variation
-        const used = db.prepare('SELECT 1 FROM report_items WHERE activity_id = ? LIMIT 1').get(a.id);
+        const used = db.prepare('SELECT 1 FROM progress_events WHERE activity_id = ? LIMIT 1').get(a.id);
         if (!used) {
           db.prepare('DELETE FROM activities WHERE id = ?').run(a.id);
           removed++;
@@ -393,6 +393,69 @@ app.delete('/api/activities/:aid', (req, res) => {
   res.json({ activities: listActivities(a.project_id), overall_progress: computeOverall(a.project_id) });
 });
 
+// ------------------------------------------------------------------ Progress straight from the task list
+// Same rules as a daily report entry: the figure is the task's cumulative % complete on that date, and a task's
+// progress is the last figure entered for it (daily report or direct update; on the same day, the latest change).
+app.post('/api/activities/:aid/progress', (req, res) => {
+  const a = assertActivityAccess(req, req.params.aid);
+  const b = req.body || {};
+  const date = b.date || today();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new HttpError(400, 'Enter a valid date.');
+  // A day's leeway for time zones ahead of the server's.
+  if (date > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) throw new HttpError(400, 'Progress can’t be recorded for a future date.');
+  if (b.progress === undefined || b.progress === null || b.progress === '' || Number.isNaN(Number(b.progress))) throw new HttpError(400, 'Enter the progress %.');
+  const progress = clampPct(b.progress);
+  // Quality: on projects that require it, a task can't reach 100% until its inspection has passed.
+  const blocked = progress >= 100 ? inspectionBlock(a.project_id, a.id) : null;
+  if (blocked) throw new HttpError(400, `${a.name}: ${blocked}`);
+  const note = String(b.note || '').trim().slice(0, 500) || null;
+  db.prepare('INSERT INTO progress_updates (project_id, activity_id, date, progress, note, user_id, user_name) VALUES (?,?,?,?,?,?,?)').run(
+    a.project_id, a.id, date, progress, note, req.user.id, req.user.name || req.user.email
+  );
+  refreshProject(a.project_id);
+  const now = db.prepare('SELECT progress FROM activities WHERE id = ?').get(a.id).progress;
+  res.json({
+    activities: listActivities(a.project_id),
+    overall_progress: computeOverall(a.project_id),
+    // A later daily report for this task still decides its current progress.
+    superseded: now !== progress,
+  });
+});
+
+/** Every progress figure entered for a task, newest first, with where it came from. */
+app.get('/api/activities/:aid/progress', (req, res) => {
+  const a = assertActivityAccess(req, req.params.aid);
+  const admin = isProjectAdmin(req, a.project_id);
+  const events = db
+    .prepare(
+      `SELECT e.source, e.ref_id, e.date, e.progress, e.at,
+              r.supervisor, pu.note, pu.user_id, pu.user_name
+         FROM progress_events e
+         LEFT JOIN reports r ON e.source = 'report' AND r.id = e.ref_id
+         LEFT JOIN progress_updates pu ON e.source = 'update' AND pu.id = e.ref_id
+        WHERE e.activity_id = ? AND e.project_id = ?
+        ORDER BY e.date DESC, e.at DESC, e.kind DESC, e.seq DESC LIMIT 100`
+    )
+    .all(a.id, a.project_id)
+    .map((e) =>
+      e.source === 'report'
+        ? { source: 'report', report_id: e.ref_id, date: e.date, progress: e.progress, by: e.supervisor || null }
+        : { source: 'update', id: e.ref_id, date: e.date, progress: e.progress, at: e.at, by: e.user_name, note: e.note, can_delete: admin || e.user_id === req.user.id }
+    );
+  res.json({ activity: { id: a.id, name: a.name, progress: a.progress }, events });
+});
+
+/** Remove a direct update (its author or a project admin); the task falls back to the figure before it. */
+app.delete('/api/progress-updates/:id', (req, res) => {
+  const u = db.prepare('SELECT * FROM progress_updates WHERE id = ?').get(req.params.id);
+  if (!u) throw new HttpError(404, 'Update not found');
+  assertActivityAccess(req, u.activity_id);
+  if (u.user_id !== req.user.id && !isProjectAdmin(req, u.project_id)) throw new HttpError(403, 'Only the person who recorded it or a project admin can remove it.');
+  db.prepare('DELETE FROM progress_updates WHERE id = ?').run(u.id);
+  refreshProject(u.project_id);
+  res.json({ activities: listActivities(u.project_id), overall_progress: computeOverall(u.project_id) });
+});
+
 app.delete('/api/projects/:id/activities', (req, res) => {
   const p = getProject(req, req.params.id);
   db.prepare('DELETE FROM activities WHERE project_id = ?').run(p.id);
@@ -439,9 +502,9 @@ const keepRows = (rows, key) => arr(rows).filter((r) => r && String(r[key] ?? ''
 function progressBefore(activityId, projectId, date, excludeReportId) {
   const r = db
     .prepare(
-      `SELECT ri.progress FROM report_items ri JOIN reports r ON r.id = ri.report_id
-       WHERE ri.activity_id = ? AND r.project_id = ? AND r.report_date < ? AND r.id != ?
-       ORDER BY r.report_date DESC, ri.id DESC LIMIT 1`
+      `SELECT progress FROM progress_events
+       WHERE activity_id = ? AND project_id = ? AND date < ? AND NOT (source = 'report' AND ref_id = ?)
+       ORDER BY date DESC, at DESC, kind DESC, seq DESC LIMIT 1`
     )
     .get(activityId, projectId, date, excludeReportId ?? -1);
   return r ? r.progress : 0;
@@ -489,7 +552,7 @@ async function saveReport(req, res, existingId) {
     let rid = existingId;
     const enc = (v) => JSON.stringify(v);
     if (rid) {
-      db.prepare('UPDATE reports SET report_date=?, supervisor=?, weather=?, labour=?, equipment=?, materials=?, visitors=?, issues=?, notes=? WHERE id=?').run(
+      db.prepare("UPDATE reports SET report_date=?, supervisor=?, weather=?, labour=?, equipment=?, materials=?, visitors=?, issues=?, notes=?, updated_at=datetime('now') WHERE id=?").run(
         date, fields.supervisor, enc(fields.weather), enc(fields.labour), enc(fields.equipment), enc(fields.materials), enc(fields.visitors), enc(fields.issues), fields.notes, rid
       );
       db.prepare('DELETE FROM report_items WHERE report_id = ?').run(rid);

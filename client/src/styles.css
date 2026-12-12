@@ -242,6 +242,20 @@ input[type='checkbox'], input[type='radio'] { width: auto; min-height: 0; }
 .act-progress { display: flex; flex-direction: column; gap: 5px; }
 .act-pct { font-weight: 800; font-size: 17px; text-align: right; font-variant-numeric: tabular-nums; }
 .act-actions { display: flex; }
+/* The % on each task opens "Update progress" */
+.act-pct-btn { display: flex; flex-direction: column; align-items: flex-end; background: none; border: 0; padding: 2px 0; margin: 0; color: inherit; font: inherit; font-weight: 800; cursor: pointer; line-height: 1.15; min-height: 0; }
+.act-pct-btn .act-pct-edit { font-size: 11px; font-weight: 600; color: var(--accent); }
+.act-pct-btn:hover .act-pct-edit, .act-pct-btn:focus-visible .act-pct-edit { text-decoration: underline; }
+.progress-task { margin: 0 0 12px; }
+.progress-task .code { color: var(--muted); }
+.progress-slider { width: 100%; margin: 12px 0 4px; }
+.progress-slider + .field-hint { margin: 0 0 12px; }
+.progress-note { margin-top: 12px; }
+.progress-history-head { font-size: 14px; margin: 18px 0 6px; }
+.progress-history { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; border-top: 1px solid var(--line); }
+.progress-history li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.progress-history .ph-pct { font-weight: 800; font-variant-numeric: tabular-nums; }
+.progress-history .ph-note { display: block; color: var(--muted); }
 .status-dot { font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
 .status-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
 .status-dot.done { color: var(--good); } .status-dot.done::before { background: var(--good); }
