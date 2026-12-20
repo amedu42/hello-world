@@ -27,6 +27,10 @@ const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
   updown: <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />,
   down: <path d="m6 9 6 6 6-6" />,
+  left: <path d="m15 6-6 6 6 6" />,
+  right: <path d="m9 6 6 6-6 6" />,
+  edit: <path d="M4 20h4L19 9l-4-4L4 16v4z" />,
+  download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   dots: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   sparkle: <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
@@ -70,8 +74,24 @@ const SECTION_LABELS = {
 const PAGE_LABELS = { '/': 'Projects', '/team': 'Team', '/settings': 'Company settings', '/billing': 'Plan & billing', '/account': 'Your account', '/notifications': 'Notifications', '/invitations': 'Invitations', '/admin': 'Platform admin' };
 const LAST_KEY = 'p4d:lastProject';
 
+/** Pages opened by their own address (a report) call this so the sidebar and tab bar show their project. */
+export function rememberProject(id) {
+  if (!id) return;
+  try {
+    if (sessionStorage.getItem(LAST_KEY) === String(id)) return;
+    sessionStorage.setItem(LAST_KEY, String(id));
+  } catch { /* private mode */ }
+  window.dispatchEvent(new Event('p4d:project'));
+}
+
 function useProjectContext() {
   const { pathname } = useLocation();
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const f = () => bump((n) => n + 1);
+    window.addEventListener('p4d:project', f);
+    return () => window.removeEventListener('p4d:project', f);
+  }, []);
   const m = pathname.match(/^\/projects\/(\d+)(?:\/([^/]+))?/);
   const inReport = /^\/(reports|progress-reports)\//.test(pathname);
   let id = m ? Number(m[1]) : null;
