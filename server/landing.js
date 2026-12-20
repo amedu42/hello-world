@@ -38,61 +38,70 @@ const ICONS = {
   meeting: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 9h10M7 12.5h6"/>',
   risk: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   variation: '<path d="M4 7h11l-3-3M20 17H9l3 3"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  hat: '<path d="M3 17h18"/><path d="M5 17v-3a7 7 0 0 1 14 0v3"/><path d="M10 7.5V5h4v2.5"/>',
 };
 const icon = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const ticks = (items) => `<ul class="ticks">${items.map((t) => `<li>${icon('check')}<span>${t}</span></li>`).join('')}</ul>`;
 
+// The six stages of a project, shown as tabs on the homepage. Each has a screenshot and the plan it needs.
 const STAGES = [
-  ['gantt', 'Plan', 'AI drafts the work programme from your drawings and BOQ, or upload the one you have.', '#plan'],
-  ['report', 'Track', 'Daily site reports, attendance and materials registers, filed from any phone.', '#track'],
-  ['money', 'Control', 'Budget, cost to date, valuations, payment certificates and variations.', '#cost'],
-  ['quality', 'Assure', 'Inspections, hold points, snags, NCRs, risks and safety incidents.', '#quality'],
-  ['rfi', 'Communicate', 'RFIs, site instructions, drawings, meetings, minutes and actions.', '#comms'],
-  ['pdf', 'Report', 'Signed reports and a client portal where clients approve, certify and comment.', '#report'],
+  {
+    key: 'plan', icon: 'gantt', name: 'Plan', plan: 'Upload on every plan · AI from Starter',
+    title: 'Your work programme, ready in minutes',
+    text: 'Let AI draft a phased, linked programme from your drawings and bill of quantities, or upload the one you already have. Then track every task against it.',
+    points: ['AI programme from drawings, BOQ and your dates', 'Import Excel, CSV, MS Project, or a PDF read with AI', 'Gantt PDF and MS Project XML to share'],
+    media: { kind: 'frame', src: '/home/programme-gantt.webp', w: 1489, h: 652, alt: 'A work programme as a Gantt chart with phases, linked tasks and the critical path' },
+  },
+  {
+    key: 'track', icon: 'report', name: 'Track', plan: 'Every plan',
+    title: 'Know what happened on site today, every day',
+    text: 'Supervisors file the daily report, take the morning register and log deliveries from their phone. You see progress against plan the moment they submit.',
+    points: ['Progress, crew, plant, weather and photos in one report', 'Attendance by trade and stock on hand with low-stock alerts', 'Write it from plain notes with AI, or step by step'],
+    media: { kind: 'frame', src: '/home/track-attendance.webp', w: 1800, h: 1125, alt: 'The attendance register with present, late and absent for each worker' },
+  },
+  {
+    key: 'control', icon: 'money', name: 'Control', plan: 'Professional and Business',
+    title: 'See where the money is going, before it’s gone',
+    text: 'Import the budget from your BOQ and record costs as they come in. Proj4D compares them with the value of the work done and warns you when cost runs ahead.',
+    points: ['Budget, value of work done, cost to date and forecast', 'Valuations and payment certificates, certified in the portal', 'Priced variations and extensions of time with client approval'],
+    media: { kind: 'frame', src: '/home/control-costs.webp', w: 1800, h: 1125, alt: 'Cost control with budget, value of work done, cost to date and forecast final cost' },
+  },
+  {
+    key: 'assure', icon: 'quality', name: 'Assure', plan: 'Business',
+    title: 'Inspect the work and close out every snag',
+    text: 'Checklists for every trade, hold points the consultant releases before work continues, and defects tracked with photos until they are closed.',
+    points: ['Inspections, checklists and hold points', 'Snags, NCRs and test results with before-and-after photos', 'Risk register and safety incidents'],
+    media: { kind: 'phone', src: '/home/phone-quality.webp', w: 600, h: 1022, alt: 'A passed inspection with a hold point approved by the architect' },
+  },
+  {
+    key: 'communicate', icon: 'rfi', name: 'Communicate', plan: 'Professional and Business',
+    title: 'Every question, instruction and decision on record',
+    text: 'Raise RFIs with the date you need an answer, confirm site instructions in writing, keep the drawing register current and minute every meeting.',
+    points: ['RFIs answered by consultants in the portal', 'Site instructions, drawings and transmittals', 'Meeting agendas, AI minutes and an action log'],
+    media: { kind: 'frame', src: '/home/meeting-minutes.webp', w: 1600, h: 448, alt: 'Meeting minutes with RFIs, site instructions and quality items' },
+  },
+  {
+    key: 'report', icon: 'pdf', name: 'Report', plan: 'Weekly reports and client portal from Starter',
+    title: 'Signed reports your client actually reads',
+    text: 'Weekly and monthly reports fill themselves from your records, with a summary drafted by AI. Publish them signed to a client portal in your branding.',
+    points: ['Weekly, monthly, status and milestone reports', 'Electronic signatures and comments on reports', 'Client portal in your branding; sign-off from Professional'],
+    media: { kind: 'paper', src: '/home/progress-report.webp', w: 900, h: 1273, alt: 'A weekly progress report PDF with progress figures and an executive summary' },
+  },
 ];
 
-const FEATURE_GROUPS = [
-  ['gantt', 'Plan and track', 'Every plan', [
-    ['AI work programme generator', 'Drawings, BOQ and dates in; a phased, linked programme out, as a Gantt PDF or MS Project XML.'],
-    ['Programme import', 'Excel, CSV, MS Project XML, or a PDF programme read with AI.'],
-    ['Daily site reports', 'Progress, crew, plant, weather, deliveries, issues and photos, filed from site, or written from plain notes by AI.'],
-    ['Attendance and materials', 'The morning register, headcount by trade, stock on hand and low-stock alerts.'],
-  ]],
-  ['money', 'Cost and contracts', 'Professional and Business', [
-    ['Budget and cost control', 'Budget lines from your BOQ, value of work done, cost to date and forecast final cost.'],
-    ['Valuations and payment certificates', 'Interim payment applications, certified by the QS in the portal, with retention and payments.'],
-    ['Variations and extensions of time', 'Priced quotations, client approval, added tasks and the new completion date.'],
-  ]],
-  ['quality', 'Quality and safety', 'Business', [
-    ['Inspections and hold points', 'Checklists for every trade; hold points released by the consultant before work continues.'],
-    ['Snags, NCRs and tests', 'Defects with before-and-after photos, non-conformances and test results, tracked to close-out.'],
-    ['Risk register and incidents', 'Scored risks with actions and reviews, safety incidents and days since a lost-time injury.'],
-  ]],
-  ['rfi', 'Communication', 'Professional and Business', [
-    ['RFIs', 'Questions to the consultants with a date needed, answered in the portal, with an RFI register.'],
-    ['Site instructions', 'Issued by the client in the portal, or verbal instructions confirmed in writing.'],
-    ['Drawings and transmittals', 'A document register with revisions, and transmittals that record who got what.'],
-    ['Meetings and actions', 'Agendas that fill themselves from the project, minutes, and an action log that follows up.'],
-  ]],
-  ['portal', 'Clients and reporting', 'Weekly reports and a client portal from Starter', [
-    ['Weekly, monthly, status and milestone reports', 'Figures from your records, a narrative from AI, edited and approved by you.'],
-    ['Client portal', 'Progress, reports and photos in your branding, plus approvals, certificates and instructions.'],
-    ['Electronic signatures', 'Sign reports, certificates, variations, inspections and minutes with a saved signature.'],
-    ['Comments on reports', 'Clients ask questions on a report; your team replies and marks them accepted or noted.'],
-  ]],
-  ['team', 'Your team and platform', 'Every plan', [
-    ['Teams across companies', 'One login for consultants and subcontractors who work with several companies.'],
-    ['Remote PM team', 'On Professional and Business, our project managers run a project with your site team.'],
-    ['Reminders and alerts', 'Push notifications for reports, serious issues, low stock, budget overruns and slippage.'],
-    ['Any device, private and secure', 'Install it on Android, iPhone or desktop. Each company’s data stays private.'],
-  ]],
+const AUDIENCES = [
+  ['hat', 'Site supervisors', 'Report the day in minutes from the phone, without paperwork at night.', ['Daily report and register', 'Deliveries and usage', 'Photos and issues']],
+  ['progress', 'Project managers', 'See every project at a glance and act on what’s slipping.', ['Progress against plan', 'Costs, variations and RFIs', 'Weekly reports drafted by AI']],
+  ['portal', 'Directors and clients', 'Signed reports and a client portal instead of chasing updates.', ['Every project in one view', 'Approve and certify online', 'Comments on reports']],
 ];
 
 const STEPS = [
-  ['Set up the project', 'Generate the programme with AI or upload your own, import the budget from your BOQ and invite your team and client.'],
-  ['Report from site every day', 'The supervisor takes the morning register and files the daily report from their phone each evening.'],
-  ['Run the contract', 'Record costs, value the work, price variations, inspect the work, raise RFIs and minute every meeting.'],
-  ['Publish, sign and agree', 'Publish signed reports to the portal, where your client certifies, approves, instructs and comments.'],
+  ['Set up the project', 'Generate the programme with AI or upload yours, import the budget and invite the team.'],
+  ['Report from site', 'The supervisor takes the register and files the daily report from their phone.'],
+  ['Run the contract', 'Record costs, price variations, inspect the work, raise RFIs and minute meetings.'],
+  ['Publish and sign', 'Signed reports go to the client portal, where your client approves and comments.'],
 ];
 
 const FAQ = [
@@ -121,331 +130,308 @@ const FAQ = [
 
 // ------------------------------------------------------------------ shared by the homepage and the pricing page
 
-export const CSS = `:root { --navy: #16324f; --navy-2: #224b74; --navy-3: #0f2338; --amber: #f2a900; --amber-2: #ffb81a; --ink: #1c2430; --ink-2: #44505f; --muted: #687384; --line: #e1e5eb; --bg: #f4f6f9; --white: #fff; --good: #1f8a4c; --red: #d64545; }
+// ------------------------------------------------------------------ shared by the homepage and the pricing page
+
+// Navy is the brand colour; amber is kept for the one main action on a page; links are blue.
+export const CSS = `:root { --navy: #16324f; --navy-2: #224b74; --navy-3: #0f2338; --amber: #f2a900; --amber-2: #ffb81a; --ink: #1c2430; --ink-2: #44505f; --muted: #687384; --line: #e1e5eb; --line-2: #cfd5de; --bg: #f4f6f9; --tint: #eaf1f8; --white: #fff; --good: #1f8a4c; --link: #1d5fa8; }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; }
 body { margin: 0; color: var(--ink); background: var(--white); font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
 img { max-width: 100%; height: auto; display: block; }
-a { color: var(--navy-2); }
-.wrap { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { color: var(--navy); letter-spacing: -.015em; margin: 0; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 .ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 24px; border-radius: 10px; font-weight: 700; font-size: 16px; text-decoration: none; border: 2px solid transparent; transition: background .15s, border-color .15s, transform .15s; cursor: pointer; font-family: inherit; text-align: center; }
-.btn:hover { transform: translateY(-1px); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 10px; font-weight: 700; font-size: 16px; text-decoration: none !important; border: 1px solid var(--line-2); background: #fff; color: var(--ink); transition: background .15s, border-color .15s; cursor: pointer; font-family: inherit; text-align: center; white-space: nowrap; }
+.btn:hover { border-color: var(--navy); }
 .btn .ico { width: 20px; height: 20px; }
-.btn-primary { background: var(--amber); color: #1c1600; }
-.btn-primary:hover { background: var(--amber-2); }
-.btn-ghost { background: transparent; color: var(--white); border-color: rgba(255,255,255,.45); }
-.btn-ghost:hover { border-color: var(--white); background: rgba(255,255,255,.06); }
-.btn-navy { background: var(--navy); color: #fff; }
-.btn-navy:hover { background: var(--navy-2); }
-.btn-wa { background: #1f8a4c; color: #fff; }
-.btn-wa:hover { background: #18733f; }
-:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
-.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--amber); margin-bottom: 14px; }
-.eyebrow.dark { color: var(--navy-2); }
-.eyebrow .ico { width: 18px; height: 18px; }
-.pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px; background: rgba(242,169,0,.14); color: var(--amber); font-size: 13px; font-weight: 700; }
+.btn-primary { background: var(--amber); border-color: var(--amber); color: #1c1600; }
+.btn-primary:hover { background: var(--amber-2); border-color: var(--amber-2); }
+.btn-navy { background: var(--navy); border-color: var(--navy); color: #fff; }
+.btn-navy:hover { background: var(--navy-2); border-color: var(--navy-2); }
+.btn-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.45); }
+.btn-ghost:hover { border-color: #fff; background: rgba(255,255,255,.06); }
+.btn-wa { background: #1f8a4c; border-color: #1f8a4c; color: #fff; }
+.btn-sm { min-height: 40px; padding: 0 16px; font-size: 15px; }
+.btn-lg { min-height: 52px; padding: 0 26px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.eyebrow { display: block; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--navy-2); margin-bottom: 10px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border-radius: 99px; background: var(--tint); color: var(--navy-2); font-size: 13px; font-weight: 700; }
+.pill .ico { width: 16px; height: 16px; }
+.chip { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 11px; border-radius: 13px; background: #eef1f4; color: var(--ink-2); font-size: 12.5px; font-weight: 700; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; color: var(--muted); }
+.more-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.more-link .ico { width: 18px; height: 18px; }
+.ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.ticks li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-2); }
+.ticks .ico { width: 18px; height: 18px; color: var(--good); margin-top: 3px; stroke-width: 2.6; }
+section { padding: 96px 0 0; }
+.section-head { max-width: 760px; margin: 0 auto 40px; text-align: center; }
+.section-head h2, h2.big { font-size: clamp(30px, 3.4vw, 40px); line-height: 1.15; }
+.section-head p { color: var(--ink-2); font-size: 18px; margin: 14px 0 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* nav */
-.nav { position: sticky; top: 0; z-index: 50; background: rgba(22,50,79,.97); backdrop-filter: blur(8px); color: #fff; border-bottom: 3px solid var(--amber); }
-.nav .wrap { display: flex; align-items: center; gap: 24px; min-height: 66px; }
-.brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 800; font-size: 20px; }
-.brand img { width: 32px; height: 32px; border-radius: 7px; }
-.nav-links { display: flex; gap: 22px; margin-left: 8px; }
-.nav-links a { color: #c9d4e2; text-decoration: none; font-weight: 600; font-size: 15px; }
-.nav-links a:hover { color: #fff; }
-.nav-cta { margin-left: auto; display: flex; gap: 10px; align-items: center; }
-.nav-cta .btn { min-height: 42px; padding: 0 18px; font-size: 15px; }
-.nav-login { color: #fff; text-decoration: none; font-weight: 700; padding: 8px 10px; }
-.menu-btn { display: none; margin-left: auto; background: none; border: 0; color: #fff; padding: 8px; cursor: pointer; }
+/* header */
+.nav { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,.97); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; align-items: center; gap: 36px; min-height: 68px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--navy); text-decoration: none !important; font-weight: 800; font-size: 20px; }
+.brand img { width: 34px; height: 34px; border-radius: 9px; }
+.nav-links { display: flex; gap: 28px; }
+.nav-links a { color: var(--ink-2); font-weight: 600; font-size: 15px; }
+.nav-links a:hover, .nav-links a[aria-current] { color: var(--navy); text-decoration: none; }
+.nav-links a[aria-current] { font-weight: 700; }
+.nav-cta { margin-left: auto; display: flex; gap: 18px; align-items: center; }
+.nav-login { color: var(--navy); font-weight: 700; font-size: 15px; }
+.menu-btn { display: none; margin-left: 4px; width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 10px; background: #fff; color: var(--navy); cursor: pointer; align-items: center; justify-content: center; }
 .mobile-menu { display: none; }
 
 /* hero */
-.hero { position: relative; background: radial-gradient(900px 480px at 88% -5%, #2a5a8a 0, transparent 62%), radial-gradient(700px 400px at -10% 110%, #1d4168 0, transparent 60%), var(--navy); color: #fff; padding: 72px 0 0; overflow: hidden; }
-.hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 52px; align-items: center; }
-h1 { font-size: clamp(38px, 5.2vw, 62px); line-height: 1.05; margin: 14px 0 20px; letter-spacing: -.025em; }
-h1 em { font-style: normal; color: var(--amber); }
-.lead { font-size: 19px; color: #d5deea; margin: 0 0 30px; max-width: 34em; }
-.cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.hero-points { display: flex; gap: 8px 20px; flex-wrap: wrap; margin: 22px 0 0; font-size: 14px; color: #c9d4e2; padding: 0; list-style: none; }
+.hero { padding: 72px 0 0; background: linear-gradient(180deg, #f4f7fb 0, #fff 100%); overflow: hidden; text-align: center; }
+.hero h1 { font-size: clamp(36px, 5vw, 58px); line-height: 1.08; letter-spacing: -.025em; margin: 22px auto 0; max-width: 15em; }
+.hero .lead { font-size: 20px; line-height: 1.55; color: var(--ink-2); max-width: 36em; margin: 20px auto 0; }
+.cta-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 32px; }
+.hero-points { display: flex; gap: 6px 24px; flex-wrap: wrap; justify-content: center; margin: 18px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
 .hero-points li { display: flex; align-items: center; gap: 6px; }
-.hero-points .ico { width: 18px; height: 18px; color: var(--amber); stroke-width: 2.4; }
-.shots { position: relative; padding-bottom: 56px; }
-.browser { background: #fff; border-radius: 12px; box-shadow: 0 40px 80px -24px rgba(5,14,26,.7); overflow: hidden; border: 1px solid rgba(255,255,255,.15); }
-.browser-bar { display: flex; gap: 6px; align-items: center; padding: 10px 12px; background: #e9edf2; }
-.browser-bar i { width: 10px; height: 10px; border-radius: 50%; background: #c7ced8; }
-.phone { position: absolute; right: -12px; bottom: 0; width: 32%; max-width: 210px; border: 7px solid #0e1621; border-radius: 26px; overflow: hidden; background: #0e1621; box-shadow: 0 25px 50px -15px rgba(5,14,26,.7); }
-.phone img { border-radius: 18px; }
-.float-card { position: absolute; left: -26px; bottom: 26px; background: #fff; color: var(--ink); border-radius: 12px; padding: 12px 14px; box-shadow: 0 18px 40px -12px rgba(5,14,26,.55); display: flex; gap: 10px; align-items: center; font-size: 14px; max-width: 250px; }
-.float-card .ico { color: var(--amber); width: 28px; height: 28px; }
-.float-card b { display: block; font-size: 15px; }
-.float-card span { color: var(--muted); font-size: 13px; }
+.hero-points .ico { width: 16px; height: 16px; color: var(--good); stroke-width: 2.6; }
+.hero-shot { position: relative; max-width: 1060px; margin: 56px auto 0; padding-bottom: 40px; }
+.frame { border-radius: 12px; overflow: hidden; border: 1px solid #d5dbe3; box-shadow: 0 24px 60px -20px rgba(22,50,79,.35); background: #fff; }
+.frame-bar { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #eef1f4; border-bottom: 1px solid var(--line); }
+.frame-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); }
+.phone { border-radius: 34px; padding: 9px; background: #0f2338; box-shadow: 0 30px 60px -20px rgba(15,35,56,.55); }
+.phone img { border-radius: 26px; }
+.hero-shot .phone { position: absolute; right: -56px; bottom: 0; width: 230px; }
+.hero-phone { display: none; }
 
-/* lifecycle */
-.stages { position: relative; z-index: 2; margin-top: 56px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); background: #fff; color: var(--ink); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px -20px rgba(5,14,26,.5); }
-.stage { padding: 24px 20px 22px; text-decoration: none; color: inherit; border-right: 1px solid var(--line); transition: background .15s; position: relative; }
-.stage:last-child { border-right: 0; }
-.stage:hover { background: #f8fafc; }
-.stage .num { font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: .08em; }
-.stage h3 { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; font-size: 19px; }
-.stage h3 .ico { color: var(--navy-2); }
-.stage p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
-.stage .go { position: absolute; right: 20px; top: 26px; width: 20px; height: 20px; color: var(--amber); opacity: 0; transition: opacity .15s, transform .15s; }
-.stage:hover .go { opacity: 1; transform: translateX(3px); }
+/* benefits strip */
+.benefits { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.benefit { display: flex; gap: 14px; }
+.benefit b { display: block; color: var(--navy); }
+.benefit span { display: block; font-size: 14px; line-height: 1.5; color: var(--muted); margin-top: 4px; }
+.ic { width: 44px; height: 44px; border-radius: 11px; background: var(--tint); color: var(--navy-2); display: flex; align-items: center; justify-content: center; flex: none; }
+.ic .ico { width: 22px; height: 22px; }
 
-/* sections */
-section { padding: 92px 0; }
-.section-head { max-width: 760px; margin: 0 auto 48px; text-align: center; }
-h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; margin: 0 0 14px; letter-spacing: -.015em; }
-.section-head p { color: var(--ink-2); font-size: 18px; margin: 0; }
-.tinted { background: var(--bg); }
+/* stage tabs */
+.tabs { display: flex; gap: 6px; padding: 5px; border-radius: 12px; background: #eef1f4; }
+.tabs button { flex: 1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; white-space: nowrap; padding: 0 12px; }
+.tabs button .ico { width: 18px; height: 18px; }
+.tabs button:hover { color: var(--navy); }
+.tabs button[aria-selected="true"] { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(16,24,40,.14); }
+.panel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 56px; align-items: center; margin-top: 44px; }
+.panel[hidden] { display: none; }
+.panel h3 { font-size: 28px; line-height: 1.25; margin-top: 14px; }
+.panel p { color: var(--ink-2); font-size: 16px; margin: 12px 0 20px; }
+.media-soft { border-radius: 16px; background: var(--bg); border: 1px solid var(--line); padding: 36px; display: flex; justify-content: center; }
+.media-soft .phone { width: 260px; }
+.paper { max-width: 420px; box-shadow: 0 24px 50px -20px rgba(8,20,35,.4); border: 1px solid var(--line); background: #fff; }
 
-.showcase { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 64px; align-items: center; }
-.showcase + .showcase { margin-top: 104px; }
-.showcase.flip .show-text { order: 2; }
-.show-text h3 { font-size: clamp(26px, 2.8vw, 34px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -.01em; }
-.show-text > p { color: var(--ink-2); font-size: 17px; margin: 0; }
-.ticks { list-style: none; padding: 0; margin: 20px 0 0; }
-.ticks li { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 11px; color: var(--ink); }
-.ticks .ico { width: 20px; height: 20px; color: var(--good); margin-top: 3px; stroke-width: 2.4; }
-.show-media { display: flex; justify-content: center; gap: 16px; align-items: flex-end; position: relative; }
-.phone-solo { width: 46%; max-width: 270px; border: 8px solid #0e1621; border-radius: 30px; overflow: hidden; background: #0e1621; box-shadow: 0 30px 60px -24px rgba(8,20,35,.5); }
-.phone-solo img { border-radius: 21px; }
-.card-shot { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 24px 48px -24px rgba(8,20,35,.4); background: #fff; }
-.stackv { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+/* highlights */
+.highlights { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; }
+.hl-ai { border-radius: 18px; background: var(--navy); color: #fff; padding: 40px; display: flex; flex-direction: column; gap: 18px; }
+.hl-ai h3 { color: #fff; font-size: 30px; line-height: 1.2; }
+.hl-ai p { color: #c9d6e4; margin: 0; }
+.hl-ai .chip { align-self: flex-start; background: rgba(242,169,0,.16); color: #f2c14e; gap: 6px; }
+.hl-ai .chip .ico { width: 14px; height: 14px; }
+.hl-ai a { color: #fff; }
+.flow { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.flow .in { flex: 1; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700; }
+.flow .in .ico { width: 20px; height: 20px; color: #f2c14e; }
+.flow > .ico { color: #9fb3c8; }
+.flow .out { flex: 1.3; background: #fff; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.flow .out i { display: block; height: 9px; border-radius: 3px; background: var(--navy-2); }
+.flow .out i.crit { background: #d64545; }
+.flow .out b { font-size: 12px; color: var(--navy); margin-top: 2px; }
+.hl-site { border-radius: 18px; background: var(--bg); border: 1px solid var(--line); padding: 40px 40px 0; display: flex; gap: 24px; overflow: hidden; }
+.hl-site > div:first-child { flex: 1; display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; }
+.hl-site .chip { align-self: flex-start; gap: 6px; }
+.hl-site .chip .ico { width: 14px; height: 14px; }
+.hl-site h3 { font-size: 26px; line-height: 1.25; }
+.hl-site p { color: var(--ink-2); margin: 0; font-size: 15px; }
+.hl-site .phone { width: 200px; align-self: flex-end; border-radius: 30px 30px 0 0; padding-bottom: 0; flex: none; }
+.hl-site .phone img { border-radius: 22px 22px 0 0; height: 340px; object-fit: cover; object-position: top; }
 
-/* AI programme spotlight */
-.plan { background: linear-gradient(180deg, var(--navy) 0, var(--navy-3) 100%); color: #fff; overflow: hidden; }
-.plan .section-head p { color: #c9d4e2; }
-.flow { display: grid; grid-template-columns: minmax(0, .9fr) auto minmax(0, 2.1fr); gap: 22px; align-items: center; }
-.inputs { display: flex; flex-direction: column; gap: 12px; }
-.input-chip { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
-.input-chip .ico { color: var(--amber); }
-.input-chip b { display: block; font-size: 15px; }
-.input-chip span { font-size: 13px; color: #b8c5d6; }
-.flow-arrow { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: var(--amber); color: #1c1600; box-shadow: 0 0 0 8px rgba(242,169,0,.15); }
-.flow-arrow .ico { width: 28px; height: 28px; }
-.gantt-shot { border-radius: 12px; overflow: hidden; box-shadow: 0 40px 80px -30px rgba(0,0,0,.7); border: 1px solid rgba(255,255,255,.18); background: #fff; }
-.outputs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
-.output { padding: 18px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); }
-.output .ico { color: var(--amber); margin-bottom: 8px; }
-.output b { display: block; margin-bottom: 4px; }
-.output span { color: #c9d4e2; font-size: 14px; }
+/* audiences */
+.cards3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; }
+.card h3 { font-size: 20px; margin-top: 18px; }
+.card p { color: var(--ink-2); font-size: 15px; margin: 8px 0 16px; }
 
-/* report types */
-.report-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 22px 0 0; }
-.kind { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.kind b { display: flex; align-items: center; gap: 8px; font-size: 15px; }
-.kind b .ico { width: 18px; height: 18px; color: var(--navy-2); }
-.kind span { display: block; font-size: 13.5px; color: var(--ink-2); margin-top: 2px; }
-.report-media { position: relative; width: 100%; padding: 0 0 40px 0; }
-.report-media .card-shot { width: 88%; }
-.paper { position: absolute; right: 0; bottom: 0; width: 44%; max-width: 300px; box-shadow: 0 30px 60px -20px rgba(8,20,35,.5); border: 1px solid var(--line); transform: rotate(2deg); background: #fff; }
+/* remote PM band */
+.pm-band { border-radius: 18px; background: linear-gradient(160deg, var(--navy-2), var(--navy)); color: #fff; padding: 44px 48px; display: flex; align-items: center; gap: 40px; }
+.pm-band .ic { width: 64px; height: 64px; background: rgba(255,255,255,.1); color: #fff; }
+.pm-band .ic .ico { width: 30px; height: 30px; }
+.pm-band .eyebrow { color: #9fc1e6; margin-bottom: 8px; }
+.pm-band h2 { color: #fff; font-size: 26px; line-height: 1.25; }
+.pm-band p { color: #c9d6e4; margin: 8px 0 0; }
+.pm-band > div { flex: 1; }
 
-/* client portal */
-.portal-media { position: relative; width: 100%; padding: 0 0 36px 0; }
-.portal-media .card-shot { width: 86%; }
-.phone-float { position: absolute; right: 0; bottom: 0; width: 30%; max-width: 190px; }
-.teams-media { position: relative; width: 100%; padding-bottom: 30%; }
-.teams-media .teams-phone { position: absolute; left: 8%; bottom: 0; width: 17%; max-width: none; border-width: 5px; border-radius: 18px; }
-.teams-media .teams-phone img { border-radius: 13px; }
-.teams-switch { position: absolute; right: 4%; bottom: 0; width: 36%; }
-/* remote PM team band */
-.pm-band { background: linear-gradient(170deg, var(--navy-2), var(--navy)); color: #fff; }
-.pm-band .lead { color: #d5deea; }
-.pm-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 52px; align-items: center; }
-.pm-list { list-style: none; margin: 0; padding: 26px; display: grid; gap: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; }
-.pm-list li { display: flex; gap: 12px; align-items: flex-start; color: #d5deea; }
-.pm-list b { color: #fff; }
-.pm-list .ico { color: var(--amber); width: 22px; height: 22px; margin-top: 2px; stroke-width: 2.4; }
+/* how it works */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; position: relative; }
+.steps::before { content: ''; position: absolute; top: 23px; left: 12%; right: 12%; height: 2px; background: var(--line); }
+.steps li { position: relative; text-align: center; padding: 0 8px; }
+.steps .n { width: 46px; height: 46px; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 800; font-size: 18px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 8px #fff; }
+.steps h3 { font-size: 18px; margin-top: 18px; }
+.steps p { color: var(--ink-2); font-size: 15px; margin: 8px 0 0; }
 
-/* cost and communication media: wide screenshot on top, document or phone overlapping below */
-.cost-media { padding-bottom: 150px; }
-.report-media.cost-media .card-shot { width: 100%; }
-.cost-media .paper { width: 34%; right: 5%; }
-.comms-media { padding-bottom: 120px; }
-.portal-media.comms-media > .card-shot:first-child { width: 100%; }
-.comms-media .actions-shot { width: 66%; margin-top: 16px; }
-.comms-media .phone-float { width: 28%; right: 2%; }
-
-/* plan tag, sign-off media */
-.plan-tag { display: inline-flex; margin-top: 10px; padding: 5px 12px; border-radius: 99px; background: #eef3f9; color: var(--navy-2); font-size: 13px; font-weight: 700; }
-.sign-media { position: relative; width: 100%; padding-bottom: 70px; }
-.sign-media > .card-shot:first-child { width: 94%; margin-left: auto; }
-.sig-card { position: absolute; left: 0; bottom: 0; width: 50%; transform: rotate(-1.5deg); box-shadow: 0 26px 50px -22px rgba(8,20,35,.55); }
-
-/* feature groups */
-.groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.group { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: border-color .15s, box-shadow .15s; }
-.group:hover { border-color: #c8d3e0; box-shadow: 0 12px 30px -20px rgba(8,20,35,.35); }
-.group h3 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 19px; }
-.group .ico-wrap { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: #eef3f9; color: var(--navy-2); flex-shrink: 0; }
-.gplan { display: block; margin: 8px 0 16px 52px; font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.group li { padding-left: 14px; border-left: 3px solid #e3e9f1; }
-.group li b { display: block; font-size: 15px; }
-.group li span { display: block; font-size: 14px; color: var(--ink-2); line-height: 1.5; }
-.groups-more { text-align: center; margin: 28px 0 0; font-weight: 700; }
-.groups-more a { text-decoration: none; }
-
-/* features grid */
-.feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.feature { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; transition: border-color .15s, box-shadow .15s; }
-.feature:hover { border-color: #c8d3e0; box-shadow: 0 12px 30px -20px rgba(8,20,35,.35); }
-.feature .ico-wrap { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: #eef3f9; color: var(--navy-2); margin-bottom: 14px; }
-.feature h3 { margin: 0 0 6px; font-size: 17px; }
-.feature p { margin: 0; color: var(--ink-2); font-size: 14.5px; }
-
-/* how */
-.how { background: var(--navy); color: #fff; }
-.how .section-head p { color: #c9d4e2; }
-.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; counter-reset: step; }
-.step { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 24px; }
-.step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--amber); color: #1c1600; font-weight: 800; margin-bottom: 14px; }
-.step h3 { margin: 0 0 6px; font-size: 18px; }
-.step p { margin: 0; color: #c9d4e2; font-size: 15px; }
-
-/* start free */
-.start { padding: 0; }
-.start-card { margin-top: -46px; position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 36px 40px; box-shadow: 0 30px 60px -30px rgba(8,20,35,.35); }
-.start-card h2 { font-size: clamp(26px, 3vw, 34px); margin-bottom: 8px; }
-.start-card p { margin: 0; color: var(--ink-2); }
-.offers { display: grid; gap: 12px; }
-.offer { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: var(--bg); }
-.offer .ico { color: var(--good); stroke-width: 2.2; margin-top: 2px; }
-.offer b { display: block; }
-.offer span { font-size: 14px; color: var(--ink-2); }
-.start-cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
-
-.install-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 52px; align-items: center; }
-.platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
-.platform { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; font-size: 14px; color: var(--ink-2); }
-.platform b { display: block; color: var(--ink); margin-bottom: 2px; }
-
-.faq-list { max-width: 840px; margin: 0 auto; }
-details { border-bottom: 1px solid var(--line); padding: 4px 0; }
-summary { cursor: pointer; list-style: none; font-weight: 700; font-size: 18px; padding: 16px 36px 16px 0; position: relative; }
+/* FAQ */
+.faq-grid { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 64px; }
+.faq-grid .intro p { color: var(--ink-2); margin: 12px 0 20px; }
+.faq-list { border-top: 1px solid var(--line); }
+details { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; list-style: none; font-weight: 700; font-size: 17px; padding: 18px 40px 18px 0; position: relative; color: var(--ink); }
 summary::-webkit-details-marker { display: none; }
-summary::after { content: '+'; position: absolute; right: 6px; top: 12px; font-size: 26px; font-weight: 400; color: var(--navy-2); }
-details[open] summary::after { content: '–'; }
+summary::after { content: ''; position: absolute; right: 8px; top: 24px; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+details[open] summary::after { transform: rotate(-135deg); top: 28px; }
 details p { margin: 0 0 18px; color: var(--ink-2); }
+.faq-more[hidden] { display: none; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--link); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.linkish .ico { width: 18px; height: 18px; }
 
-.demo { background: linear-gradient(170deg, var(--navy), var(--navy-3)); color: #fff; }
-.demo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 52px; align-items: start; }
-.demo p.lead { color: #d5deea; }
-.demo-alt { margin-top: 26px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-form.demo-form { background: #fff; color: var(--ink); border-radius: 16px; padding: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; box-shadow: 0 30px 60px -25px rgba(0,0,0,.5); }
+/* closing block and demo form */
+.closing { margin-bottom: 96px; border-radius: 20px; background: var(--bg); border: 1px solid var(--line); padding: 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 500px); gap: 56px; align-items: center; }
+.closing h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.15; }
+.closing .lead { font-size: 18px; color: var(--ink-2); margin: 14px 0 28px; }
+.closing .alt { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+form.demo-form { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; box-shadow: 0 10px 30px -12px rgba(22,50,79,.18); }
+form.demo-form h3 { grid-column: 1 / -1; font-size: 20px; }
+form.demo-form .sub { grid-column: 1 / -1; margin: -6px 0 6px; font-size: 14px; color: var(--muted); }
 .f { display: flex; flex-direction: column; gap: 5px; }
 .f.full { grid-column: 1 / -1; }
 .f label { font-size: 13px; font-weight: 700; color: var(--ink-2); }
-.f input, .f select, .f textarea { font: inherit; font-size: 16px; padding: 11px 12px; border: 1px solid #cfd5de; border-radius: 9px; background: #fff; color: var(--ink); width: 100%; }
-.f textarea { resize: vertical; min-height: 96px; }
+.f input, .f select, .f textarea { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 9px; background: #fff; color: var(--ink); width: 100%; }
+.f textarea { resize: vertical; min-height: 72px; }
+.f .btn { width: 100%; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .form-msg { grid-column: 1 / -1; border-radius: 9px; padding: 12px 14px; font-size: 15px; display: none; }
 .form-msg.ok { display: block; background: #e7f5ec; color: #1f6b3e; }
 .form-msg.err { display: block; background: #fdecea; color: #b42318; }
-.small { font-size: 13px; color: var(--muted); }
 
-footer { background: #0e1621; color: #9aa7b6; padding: 44px 0; font-size: 14px; }
-footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-footer a { color: #c9d4e2; text-decoration: none; margin-right: 18px; }
+/* footer */
+footer { background: var(--navy-3); color: #9fb3c8; font-size: 14px; }
+.foot-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 32px; padding: 48px 24px; }
+footer .brand { color: #fff; font-size: 18px; }
+footer .brand img { width: 30px; height: 30px; }
+footer p { margin: 14px 0 0; max-width: 300px; }
+footer nav { display: flex; flex-direction: column; gap: 10px; }
+footer nav b { color: #fff; }
+footer a { color: #c9d6e4; }
 footer a:hover { color: #fff; }
+.foot-bottom { border-top: 1px solid #1f3a57; padding: 18px 24px; font-size: 13px; }
 
-@media (max-width: 1180px) {
+@media (max-width: 1100px) {
   .nav-links { display: none; }
-  .menu-btn { display: block; margin-left: 4px; }
-  .mobile-menu.open { display: flex; flex-direction: column; gap: 4px; padding: 8px 20px 18px; background: var(--navy); max-height: calc(100vh - 69px); overflow-y: auto; }
-  .mobile-menu a { color: #fff; text-decoration: none; font-weight: 600; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
-  .mobile-menu .btn { margin-top: 10px; }
+  .menu-btn { display: inline-flex; }
+  .mobile-menu.open { display: flex; flex-direction: column; padding: 4px 24px 18px; border-top: 1px solid var(--line); background: #fff; max-height: calc(100vh - 69px); overflow-y: auto; }
+  .mobile-menu a { color: var(--ink); font-weight: 600; padding: 12px 0; border-bottom: 1px solid var(--line); text-decoration: none; }
+  .mobile-menu .btn { margin-top: 14px; border-bottom: 0; }
+  .hero-shot .phone { right: 0; width: 200px; }
+  .benefits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { grid-template-columns: 1fr; gap: 28px; }
+  .highlights, .closing, .faq-grid { grid-template-columns: 1fr; }
+  .faq-grid { gap: 24px; }
+  .cards3 { grid-template-columns: 1fr; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; }
 }
 @media (min-width: 761px) { .mobile-menu .m-only { display: none; } }
-@media (max-width: 1080px) {
-  .feature-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stage:nth-child(3n) { border-right: 0; }
-  .stage:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
-  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .outputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .nav-links { gap: 16px; }
-}
-@media (max-width: 960px) {
-  .hero-grid, .showcase, .install-grid, .demo-grid, .start-card, .pm-grid { grid-template-columns: 1fr; }
-  .showcase.flip .show-text { order: 0; }
-  .feature-grid { grid-template-columns: 1fr 1fr; }
-  .stages { grid-template-columns: 1fr 1fr; }
-  .stage:nth-child(n) { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .stage:nth-child(2n) { border-right: 0; }
-  .stage:nth-last-child(-n+2) { border-bottom: 0; }
-  .flow { grid-template-columns: 1fr; }
-  .flow-arrow { transform: rotate(90deg); margin: 0 auto; }
-  .float-card { left: 8px; }
-}
-@media (max-width: 860px) { .nav-links { display: none; } }
 @media (max-width: 760px) {
-  .nav-cta { display: none; }
-  .menu-btn { display: block; margin-left: auto; }
-  .mobile-menu.open { display: flex; flex-direction: column; gap: 4px; padding: 8px 20px 18px; background: var(--navy); }
-  .mobile-menu a { color: #fff; text-decoration: none; font-weight: 600; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
-  .mobile-menu .btn { margin-top: 10px; }
-  section { padding: 64px 0; }
-  .hero { padding: 40px 0 0; }
-  .lead { font-size: 17px; }
-  .cta-row .btn { flex: 1 1 100%; }
-  .feature-grid, .platforms, .steps, .outputs, .report-kinds, form.demo-form, .groups { grid-template-columns: 1fr; }
-  .sig-card { width: 70%; }
-  .sign-media > .card-shot:first-child { width: 100%; }
-  .stages { grid-template-columns: 1fr; border-radius: 14px 14px 0 0; }
-  .stage, .stage:nth-child(n) { border-right: 0; border-bottom: 1px solid var(--line); padding: 18px 20px; }
-  .stage .go { opacity: 1; }
-  form.demo-form { padding: 20px; }
-  .phone { width: 36%; right: 0; }
-  .float-card { display: none; }
-  .showcase + .showcase { margin-top: 72px; }
-  .phone-solo { width: 62%; }
-  .start-card { padding: 24px 20px; margin-top: -30px; }
-  .paper { width: 48%; }
-  .report-media .card-shot { width: 100%; }
-  .portal-media .card-shot { width: 100%; }
-  .comms-media .actions-shot { width: 64%; }
-  .cost-media { padding-bottom: 110px; }
-  .phone-float { width: 34%; }
+  .wrap { padding: 0 20px; }
+  .nav .wrap { min-height: 60px; gap: 12px; }
+  .nav-login { display: none; }
+  .nav-cta { gap: 8px; }
+  .nav-cta .btn { min-height: 40px; padding: 0 14px; font-size: 14px; }
+  .nav-cta .long { display: none; }
+  section { padding-top: 56px; }
+  .hero { padding-top: 36px; text-align: left; }
+  .hero h1 { font-size: 34px; margin-top: 16px; }
+  .hero .lead { font-size: 17px; margin-top: 14px; }
+  .cta-row { flex-direction: column; margin-top: 24px; }
+  .hero-points { justify-content: center; font-size: 13px; gap: 6px 16px; }
+  .hero-shot { display: none; }
+  .hero-phone { display: flex; justify-content: center; margin-top: 32px; }
+  .hero-phone .phone { width: 260px; border-radius: 32px 32px 0 0; padding-bottom: 0; }
+  .hero-phone .phone img { border-radius: 24px 24px 0 0; height: 420px; object-fit: cover; object-position: top; }
+  .benefits { gap: 20px 14px; }
+  .benefit { flex-direction: column; gap: 10px; }
+  .benefit .ic { width: 38px; height: 38px; }
+  .benefit span { font-size: 13px; margin-top: 2px; }
+  .section-head { text-align: left; margin-bottom: 20px; }
+  .section-head h2, h2.big { font-size: 28px; }
+  .section-head p { font-size: 16px; }
+  .tabs { background: none; padding: 0; gap: 8px; margin: 0 -20px; padding: 0 20px; }
+  .tabs button { min-height: 40px; border: 1px solid var(--line-2); background: #fff; border-radius: 20px; font-size: 14px; padding: 0 14px; }
+  .tabs button[aria-selected="true"] { background: var(--navy); border-color: var(--navy); color: #fff; box-shadow: none; }
+  .panel { margin-top: 22px; }
+  .panel h3 { font-size: 21px; margin-top: 10px; }
+  .panel p { font-size: 15px; margin: 8px 0 14px; }
+  .media-soft { padding: 20px; }
+  .media-soft .phone { width: 220px; }
+  .hl-ai, .hl-site { padding: 26px; }
+  .hl-ai h3 { font-size: 22px; }
+  .flow { display: none; }
+  .hl-site { padding-bottom: 0; flex-direction: column; }
+  .hl-site > div:first-child { padding-bottom: 0; }
+  .hl-site h3 { font-size: 21px; }
+  .hl-site .phone { align-self: center; }
+  .hl-site .phone img { height: 280px; }
+  .card { padding: 20px; }
+  .pm-band { flex-direction: column; align-items: stretch; gap: 16px; padding: 26px; }
+  .pm-band .ic { display: none; }
+  .pm-band h2 { font-size: 21px; }
+  .steps { grid-template-columns: 1fr; gap: 18px; }
+  .steps::before { display: none; }
+  .steps li { text-align: left; display: grid; grid-template-columns: 34px 1fr; column-gap: 14px; padding: 0; }
+  .steps .n { width: 34px; height: 34px; font-size: 15px; box-shadow: none; grid-row: span 2; }
+  .steps h3 { margin: 4px 0 0; font-size: 16px; }
+  .steps p { margin: 2px 0 0; font-size: 14px; }
+  summary { font-size: 16px; }
+  .closing { padding: 26px 20px; gap: 28px; margin-bottom: 56px; }
+  .closing .btn-primary { width: 100%; }
+  form.demo-form { grid-template-columns: 1fr; padding: 20px; box-shadow: none; }
+  .foot-grid { grid-template-columns: 1fr 1fr; padding: 32px 20px; gap: 24px; }
+  .foot-grid > div:first-child { grid-column: 1 / -1; }
+  .foot-bottom { padding: 16px 20px; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn:hover, .stage:hover .go { transform: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 `;
 
 /** Site header. On the homepage the section links are in-page anchors; elsewhere they go to /home. */
-const navHtml = (app, onHome = true) => {
-  const h = onHome ? '' : '/home';
+const navHtml = (app, page = 'home') => {
+  const h = page === 'home' ? '' : '/home';
+  const cur = (p) => (p === page ? ' aria-current="page"' : '');
   return `<header class="nav">
   <div class="wrap">
-    <a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="32" height="32" />Proj4D</a>
+    <a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="34" height="34" />Proj4D</a>
     <nav class="nav-links" aria-label="Main">
-      <a href="${h}#plan">Programmes</a><a href="${h}#track">Site reports</a><a href="${h}#cost">Costs</a><a href="${h}#quality">Quality</a><a href="${h}#comms">Communication</a><a href="${h}#portal">Client portal</a><a href="/pricing">Pricing</a>
+      <a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing"${cur('pricing')}>Pricing</a><a href="${h}#faq">FAQ</a>
     </nav>
     <div class="nav-cta">
       <a class="nav-login" href="${app('/login')}">Log in</a>
-      <a class="btn btn-primary" href="${app('/signup')}">Start free trial</a>
+      <a class="btn btn-primary btn-sm" href="${app('/signup')}"><span>Start <span class="long">free </span>trial</span></a>
+      <button class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">${icon('menu')}</button>
     </div>
-    <button class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
   </div>
   <div class="mobile-menu" id="mobile-menu">
-    <a href="${h}#plan">AI programmes</a><a href="${h}#track">Site reporting</a><a href="${h}#cost">Costs and payments</a><a href="${h}#quality">Quality and safety</a><a href="${h}#comms">RFIs, instructions and meetings</a><a href="${h}#report">Client reports</a><a href="${h}#portal">Client portal</a><a href="${h}#sign">Signatures and comments</a><a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a class="m-only" href="${app('/login')}">Log in</a>
-    <a class="btn btn-primary m-only" href="${app('/signup')}">Start free trial</a>
+    <a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a class="m-only" href="${app('/login')}">Log in</a>
   </div>
 </header>`;
 };
 
 const footerHtml = (app, businessName) => `<footer>
-  <div class="wrap">
-    <div><a class="brand" href="/home" style="font-size:17px;margin-bottom:6px"><img src="/icons/icon-192.png" alt="" width="26" height="26" />Proj4D</a>© ${new Date().getFullYear()} ${esc(businessName)}</div>
-    <nav aria-label="Footer"><a href="${app('/login')}">Log in</a><a href="${app('/signup')}">Start free trial</a><a href="/pricing">Pricing</a><a href="/home#demo">Book a demo</a><a href="${app('/terms')}">Terms</a><a href="${app('/privacy')}">Privacy</a></nav>
+  <div class="wrap foot-grid">
+    <div><a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="30" height="30" />Proj4D</a><p>Construction project management for contractors, from drawings to handover.</p></div>
+    <nav aria-label="Product"><b>Product</b><a href="/home#features">Features</a><a href="/pricing">Pricing</a><a href="/home#pm-team">Remote PM team</a><a href="${app('/signup')}">Start free trial</a></nav>
+    <nav aria-label="Company"><b>Company</b><a href="/home#demo">Book a demo</a><a href="${app('/login')}">Log in</a><a href="/home#faq">FAQ</a></nav>
+    <nav aria-label="Legal"><b>Legal</b><a href="${app('/terms')}">Terms of Service</a><a href="${app('/privacy')}">Privacy Policy</a></nav>
   </div>
+  <div class="wrap foot-bottom">© ${new Date().getFullYear()} ${esc(businessName)}</div>
 </footer>`;
 
 const MENU_JS = `var btn = document.querySelector('.menu-btn'), menu = document.getElementById('mobile-menu');
   btn.addEventListener('click', function () { var o = menu.classList.toggle('open'); btn.setAttribute('aria-expanded', o); });
-  menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });`;
+  menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
+  document.querySelectorAll('[data-show-more]').forEach(function (b) { b.addEventListener('click', function () { var t = document.getElementById(b.getAttribute('data-show-more')); t.hidden = false; b.hidden = true; var f = t.querySelector('summary'); if (f) f.focus(); }); });`;
 
 const headTags = ({ title, desc, canonical, path = '/', og }) => `<meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -463,11 +449,31 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}${path}" />` : ''}
 ${canonical ? `<meta property="og:url" content="${esc(canonical)}${path}" />` : ''}
 <meta name="twitter:card" content="summary_large_image" />`;
 
+/** A list of questions: the first `shown` are visible, the rest open with a "See all" button. */
+const faqHtml = (items, shown, id, label) => {
+  const item = ([q, a, qid]) => `<details${qid ? ` id="${qid}"` : ''}><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`;
+  const rest = items.slice(shown);
+  return `<div class="faq-list">
+      ${items.slice(0, shown).map(item).join('\n      ')}
+      ${rest.length ? `<div class="faq-more" id="${id}" hidden>${rest.map(item).join('')}</div>` : ''}
+    </div>
+    ${rest.length ? `<p style="margin:18px 0 0"><button type="button" class="linkish" data-show-more="${id}">${esc(label)} ${icon('down')}</button></p>` : ''}`;
+};
+
+const media = (m) => {
+  const img = `<img src="${m.src}" width="${m.w}" height="${m.h}" alt="${esc(m.alt)}" loading="lazy" />`;
+  if (m.kind === 'phone') return `<div class="media-soft"><div class="phone">${img}</div></div>`;
+  if (m.kind === 'paper') return `<div class="media-soft"><div class="paper">${img}</div></div>`;
+  return `<div class="frame"><div class="frame-bar"><i></i><i></i><i></i></div>${img}</div>`;
+};
+
+// The questions shown first on the homepage; the rest open with "See all".
+const TOP_FAQ = ['How much does Proj4D cost?', 'Can AI really create our work programme?', 'Which reports can Proj4D produce?', 'Do I need to install anything?', 'Is our data private?', 'Can our clients follow the project?'];
+
 export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'Proj4D', contactEmail = '', canonical = '' } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const wa = String(whatsapp).replace(/[^\d]/g, '');
   const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent("Hi, I'd like to know more about Proj4D.")}` : '';
-  const year = new Date().getFullYear();
   const title = 'Proj4D – AI construction project management: programmes, site reports, costs and quality';
   const desc =
     `Proj4D drafts your work programme with AI, records daily site progress from any phone, controls costs, valuations and variations, tracks quality, RFIs, site instructions and meetings, and gives your clients a portal where they certify, approve, sign and comment. Free ${TRIAL_DAYS}-day trial.`;
@@ -481,26 +487,17 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
     description: desc,
     ...(canonical ? { url: canonical } : {}),
   };
+  const faqItems = [...TOP_FAQ.map((q) => FAQ.find((f) => f[0] === q)).filter(Boolean), ...FAQ.filter((f) => !TOP_FAQ.includes(f[0]))].map(([q, a]) => [
+    q,
+    a,
+    q === 'Can AI really create our work programme?' ? 'faq-ai' : '',
+  ]);
 
   return `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(title)}</title>
-<meta name="description" content="${esc(desc)}" />
-${canonical ? `<link rel="canonical" href="${esc(canonical)}/" />` : ''}
-<meta name="theme-color" content="#16324f" />
-<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-<link rel="manifest" href="/manifest.webmanifest" />
-<meta property="og:type" content="website" />
-<meta property="og:title" content="${esc(title)}" />
-<meta property="og:description" content="${esc(desc)}" />
-<meta property="og:image" content="${esc(og)}" />
-${canonical ? `<meta property="og:url" content="${esc(canonical)}/" />` : ''}
-<meta name="twitter:card" content="summary_large_image" />
-<link rel="preload" as="image" href="/home/dashboard.webp" fetchpriority="high" />
+${headTags({ title, desc, canonical, path: '/', og })}
+<link rel="preload" as="image" href="/home/hero-dashboard.webp" fetchpriority="high" />
 <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
 <style>
 ${CSS}
@@ -512,403 +509,161 @@ ${navHtml(app)}
 <main>
 <section class="hero">
   <div class="wrap">
-    <div class="hero-grid">
-      <div>
-        <span class="pill">${icon('ai')} AI-powered construction project management</span>
-        <h1>From drawings to handover, <em>every project on track.</em></h1>
-        <p class="lead">Draft the programme with AI, report from site every day, control costs and quality, keep every RFI and instruction on record, and give your clients a portal where they approve, certify and sign. One app, on any phone.</p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="${app('/signup')}">Start your ${TRIAL_DAYS}-day free trial</a>
-          <a class="btn btn-ghost" href="#demo">Book a demo</a>
-        </div>
-        <ul class="hero-points">
-          <li>${icon('check')} No card needed</li>
-          <li>${icon('check')} Free plan for small teams</li>
-          <li>${icon('check')} Installs on any phone</li>
-        </ul>
-      </div>
-      <div class="shots">
-        <div class="browser"><div class="browser-bar"><i></i><i></i><i></i></div>
-          <img src="/home/dashboard.webp" width="1600" height="689" alt="Proj4D project dashboard showing overall progress against plan with an actual versus planned progress chart" fetchpriority="high" />
-        </div>
-        <div class="float-card">${icon('gantt')}<div><b>Programme ready</b><span>38 days · 41 tasks · critical path found</span></div></div>
-        <div class="phone"><img src="/home/phone-projects.webp" width="600" height="1022" alt="Proj4D project list on a phone" loading="lazy" /></div>
-      </div>
+    <span class="pill">${icon('ai')} AI-powered construction project management</span>
+    <h1>From drawings to handover, every project on track.</h1>
+    <p class="lead">Plan the programme with AI, report from site every day, control costs and quality, and give your client a portal to approve and sign. One app, on any phone.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary btn-lg" href="${app('/signup')}">Start your ${TRIAL_DAYS}-day free trial</a>
+      <a class="btn btn-lg" href="#demo">Book a demo</a>
     </div>
-    <nav class="stages" aria-label="What Proj4D does">
-      ${STAGES.map(([ic, t, d, href], i) => `<a class="stage" href="${href}"><span class="num">0${i + 1}</span><h3>${icon(ic)}${esc(t)}</h3><p>${esc(d)}</p>${icon('arrow', 'go')}</a>`).join('\n      ')}
-    </nav>
-  </div>
-</section>
-
-<section class="plan" id="plan">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">${icon('ai')} 01 · Plan</span>
-      <h2>Your work programme, drafted by AI in minutes</h2>
-      <p>Upload the working drawings and bill of quantities, set your dates and working days, and get a phased, logically linked programme you can edit, download and track against. No more building it from scratch in another tool.</p>
-    </div>
-    <div class="flow">
-      <div class="inputs">
-        <div class="input-chip">${icon('drawing')}<div><b>Working drawings</b><span>PDF or photos of plans, sections, elevations</span></div></div>
-        <div class="input-chip">${icon('sheet')}<div><b>Bill of quantities</b><span>Excel, CSV or PDF</span></div></div>
-        <div class="input-chip">${icon('calendar')}<div><b>Dates and calendar</b><span>Start, target completion, working days, holidays</span></div></div>
-        <div class="input-chip">${icon('edit')}<div><b>Your notes</b><span>Method, phasing, access, client milestones</span></div></div>
-      </div>
-      <div class="flow-arrow" aria-hidden="true">${icon('arrow')}</div>
-      <div class="gantt-shot"><img src="/home/programme-gantt.webp" width="1489" height="652" alt="AI-generated work programme as a Gantt chart with phases, linked tasks and the critical path in red" loading="lazy" /></div>
-    </div>
-    <div class="outputs">
-      <div class="output">${icon('gantt')}<b>Phases, tasks and links</b><span>Durations sized from your BOQ quantities, with realistic sequencing and overlaps.</span></div>
-      <div class="output">${icon('flag')}<b>Dates and critical path</b><span>Calculated on your working calendar, with a warning if it overruns the target date.</span></div>
-      <div class="output">${icon('download')}<b>Gantt PDF and MS Project XML</b><span>A3 Gantt chart for the client, or open and refine it in MS Project.</span></div>
-      <div class="output">${icon('check')}<b>Becomes your task list</b><span>One click turns it into the project’s activities for daily reporting.</span></div>
-    </div>
-  </div>
-</section>
-
-<section id="track">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('report')} 02 · Track</span>
-        <h3>The day’s report, done before the supervisor leaves site</h3>
-        <p>Activities come straight from the programme, so reporting progress is a few taps. Or the supervisor writes the day in plain words and AI fills in the form.</p>
-        ${ticks([
-          'Progress per activity, with previous and planned figures alongside',
-          'Crew counts, plant, weather and hours lost, deliveries, visitors and site issues',
-          'Photos from the camera or gallery, printed large in the PDF',
-          'An AI summary at the top of every report',
-        ])}
-      </div>
-      <div class="show-media"><div class="phone-solo"><img src="/home/phone-report.webp" width="600" height="1022" alt="Daily report form on a phone with activity progress and remarks" loading="lazy" /></div></div>
-    </div>
-
-    <div class="showcase flip">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('attendance')} Registers</span>
-        <h3>Know who is on site and what is in stock</h3>
-        <p>The morning register takes a minute: mark the exceptions, the rest are present. Deliveries and usage keep stock levels honest, with warnings before you run out.</p>
-        ${ticks(['Late arrivals and absences with reasons, headcount by trade', 'Monthly attendance sheets for payroll and subcontractors', 'Stock on hand, low-stock alerts and usage by activity'])}
-      </div>
-      <div class="show-media"><div class="phone-solo"><img src="/home/phone-attendance.webp" width="600" height="1022" alt="Attendance register on a phone with present, late and absent buttons" loading="lazy" /></div></div>
-    </div>
-  </div>
-</section>
-
-<section class="tinted" id="cost">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('money')} 03 · Control</span>
-        <h3>Know where the money is, every day</h3>
-        <p>The budget comes from your BOQ and follows the programme. Site progress values the work, costs come in as they’re spent, and you see the forecast final cost long before the final account.</p>
-        ${ticks([
-          'Value of work done, cost to date and forecast final cost, by budget line',
-          'Interim payment applications built from site progress',
-          'Certified by your client’s quantity surveyor in the portal, with retention and payments',
-          'Variations priced, approved by the client and added to the programme, with extensions of time',
-          'Alerts when a line goes over budget or cost runs ahead of the work',
-        ])}
-        <span class="plan-tag">Professional and Business plans</span>
-      </div>
-      <div class="show-media">
-        <div class="report-media cost-media">
-          <div class="card-shot"><img src="/home/cost-control.webp" width="1600" height="831" alt="Cost control overview with budget, value of work done, cost to date, forecast final cost and the payments certified and paid" loading="lazy" /></div>
-          <img class="paper" src="/home/payment-certificate.webp" width="900" height="1273" alt="Interim payment certificate PDF certified by the quantity surveyor" loading="lazy" />
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="quality">
-  <div class="wrap">
-    <div class="showcase flip">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('quality')} 04 · Assure</span>
-        <h3>Get it right first time, and prove it</h3>
-        <p>Inspect the work against a checklist for each trade, from a phone on site. Work behind a hold point waits until the consultant releases it, and every defect is tracked until someone has checked the fix.</p>
-        ${ticks([
-          'Checklists with pass, fail and photos; signed off on site',
-          'Hold points released and signed by the consultant in the portal',
-          'Snag lists by trade and subcontractor, with before-and-after photos',
-          'Non-conformance reports and test results, tracked to close-out',
-          'A risk register with scores, actions and reviews, and a safety incident log',
-        ])}
-        <span class="plan-tag">Business plan</span>
-      </div>
-      <div class="show-media"><div class="phone-solo"><img src="/home/phone-quality.webp" width="600" height="1022" alt="An excavation inspection on a phone, with its hold point approved and signed by the project architect" loading="lazy" /></div></div>
-    </div>
-  </div>
-</section>
-
-<section class="tinted" id="comms">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('rfi')} 05 · Communicate</span>
-        <h3>Every question, instruction and decision on record</h3>
-        <p>No more answers lost in WhatsApp threads. Questions, instructions, drawings and meetings live with the project, with dates, owners and a clear trail when it comes to a claim.</p>
-        ${ticks([
-          'RFIs to the consultants with the date you need an answer, replied to in the portal',
-          'Site instructions issued by the client in the portal; verbal ones confirmed in writing',
-          'A drawing register with revisions, and transmittals that record who got what',
-          'Meeting agendas that fill themselves from the project; minutes, actions and follow-up',
-          'Turn an instruction or an answer into a priced variation in one click',
-        ])}
-        <span class="plan-tag">Professional and Business plans</span>
-      </div>
-      <div class="show-media">
-        <div class="portal-media comms-media">
-          <div class="card-shot"><img src="/home/meeting-minutes.webp" width="1600" height="448" alt="Meeting minutes with RFIs, site instructions and quality filled in automatically from the project" loading="lazy" /></div>
-          <div class="card-shot actions-shot"><img src="/home/meeting-actions.webp" width="1438" height="259" alt="The meeting's action log, with an owner and a due date for each action" loading="lazy" /></div>
-          <div class="phone-solo phone-float"><img src="/home/phone-instructions.webp" width="600" height="1022" alt="A site instruction issued by the client in the portal on a phone, acknowledged by the contractor" loading="lazy" /></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="report">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('pdf')} 06 · Report</span>
-        <h3>Client reports that write themselves, and that you approve</h3>
-        <p>Proj4D calculates the numbers from your programme and site records. AI writes the narrative. You edit anything, choose what to include, then publish a branded PDF.</p>
-        <div class="report-kinds">
-          <div class="kind"><b>${icon('calendar')} Weekly and monthly</b><span>Completed work, planned vs actual, look-ahead, challenges</span></div>
-          <div class="kind"><b>${icon('progress')} Project status (WIP)</b><span>Completion by phase, schedule variance, forecast finish</span></div>
-          <div class="kind"><b>${icon('flag')} Milestone tracking</b><span>Target vs actual completion for key phases</span></div>
-          <div class="kind"><b>${icon('report')} Daily progress</b><span>The day’s work, crew, plant, weather and issues</span></div>
-        </div>
-        ${ticks(['Planned vs actual S-curve, KPIs and tables included automatically', 'Add notes and photos; refresh the figures any time', 'Drafts are watermarked until you publish'])}
-      </div>
-      <div class="show-media">
-        <div class="report-media">
-          <div class="card-shot"><img src="/home/report-editor.webp" width="1600" height="950" alt="Weekly progress report editor showing KPIs and an editable executive summary" loading="lazy" /></div>
-          <img class="paper" src="/home/progress-report.webp" width="900" height="1273" alt="Published weekly progress report PDF with KPIs, summary and progress curve" loading="lazy" />
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="tinted" id="portal">
-  <div class="wrap">
-    <div class="showcase flip">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('portal')} Client portal</span>
-        <h3>Your client’s side of the project, in your branding</h3>
-        <p>Invite the client, their quantity surveyor and the consultants. Each logs in to a portal in your logo and colours, sees what you choose to share for that project only, and does their part without a single email attachment.</p>
-        ${ticks([
-          'Progress, milestones and published reports, with an email when each is ready',
-          'Certifiers certify payment applications and approve variations',
-          'Consultants answer RFIs and release hold points',
-          'Clients issue site instructions and confirm verbal ones',
-          'Optional: daily reports, site issues, quality, risks, attendance and materials',
-          'Drafts, internal costs and your other projects stay private',
-        ])}
-      </div>
-      <div class="show-media">
-        <div class="portal-media">
-          <div class="card-shot"><img src="/home/client-portal.webp" width="1400" height="926" alt="Client portal in the contractor's branding showing overall progress, planned versus actual and the progress curve" loading="lazy" /></div>
-          <div class="phone-solo phone-float"><img src="/home/phone-portal.webp" width="600" height="1022" alt="The client portal on a client's phone" loading="lazy" /></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="sign">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('sign')} Sign-off and feedback</span>
-        <h3>Signed, discussed and agreed in one place</h3>
-        <p>Everyone draws their signature once. From then on, reports, certificates and approvals are signed in a tap, and your client’s questions on a report get answered where everyone can see them.</p>
-        ${ticks([
-          'Sign reports, payment certificates, variations, inspections, instructions and minutes',
-          'Name, position, company, date and time printed on the PDF',
-          'Reopen a signed document and its signatures are cancelled, so a signature always matches what was signed',
-          'Clients and consultants comment on daily and progress reports',
-          'Your team replies and marks each comment accepted or noted; both sides get an email',
-        ])}
-      </div>
-      <div class="show-media">
-        <div class="sign-media">
-          <div class="card-shot"><img src="/home/report-comments.webp" width="1490" height="700" alt="Comments from the client and the architect on a weekly progress report, with the contractor's reply marked accepted" loading="lazy" /></div>
-          <div class="card-shot sig-card"><img src="/home/signature-block.webp" width="920" height="305" alt="A payment certificate signed electronically by the quantity surveyor" loading="lazy" /></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="tinted" id="decide">
-  <div class="wrap">
-    <div class="showcase flip">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('progress')} Dashboard</span>
-        <h3>Spot trouble while there is still time to act</h3>
-        <p>The project dashboard brings everything together: progress against plan, open client comments, RFIs and actions, quality, risks, attendance and stock, so the next problem is on screen before it’s on site.</p>
-        ${ticks(['Actual vs planned progress, updated after every report', 'Tasks flagged as on track, slipping or behind', 'What’s waiting: comments, RFIs, instructions, hold points, overdue actions', 'AI insights and push alerts for serious issues, low stock and overruns'])}
-      </div>
-      <div class="show-media stackv">
-        <div class="card-shot"><img src="/home/attendance-panel.webp" width="1200" height="302" alt="Attendance panel with a 14-day attendance chart" loading="lazy" /></div>
-        <div class="card-shot"><img src="/home/materials-panel.webp" width="1200" height="242" alt="Materials panel showing deliveries, usage and low stock" loading="lazy" /></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="teams">
-  <div class="wrap">
-    <div class="showcase">
-      <div class="show-text">
-        <span class="eyebrow dark">${icon('team')} Teams across companies</span>
-        <h3>One login for people who work with several companies</h3>
-        <p>Quantity surveyors, consultants and subcontractors often work with more than one contractor. In Proj4D they keep a single account and join each company’s team by invitation.</p>
-        ${ticks([
-          'Invite anyone by email; people who already use Proj4D join once they accept',
-          'Switch between companies from the menu in one tap',
-          'A role in each company: admin in one, member in another',
-          'Each company’s projects stay private to its own team',
-          'Each company’s plan counts only its own members',
-        ])}
-      </div>
-      <div class="show-media">
-        <div class="teams-media">
-          <div class="card-shot"><img src="/home/team-invite.webp" width="1400" height="635" alt="Team page with an invitation waiting for someone who already uses Proj4D to accept" loading="lazy" /></div>
-          <div class="phone-solo teams-phone"><img src="/home/phone-invite.webp" width="600" height="1022" alt="Accepting an invitation to join another company on a phone" loading="lazy" /></div>
-          <div class="card-shot teams-switch"><img src="/home/company-switcher.webp" width="560" height="510" alt="Switching company from the user menu" loading="lazy" /></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="pm-band" id="pm-team">
-  <div class="wrap pm-grid">
-    <div>
-      <span class="eyebrow">${icon('pm')} Remote PM team · Professional and Business</span>
-      <h2>Short on project managers? We’ll run it with you</h2>
-      <p class="lead">Add our experienced remote project managers to any project on the Professional or Business plan. They work inside Proj4D with your site team, on that project only, for as long as you need them.</p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="#demo">Talk to us</a>
-        <a class="btn btn-ghost" href="/pricing">See the plans</a>
-      </div>
-    </div>
-    <ul class="pm-list">
-      <li>${icon('check')}<span><b>A dedicated project manager</b> for the project</span></li>
-      <li>${icon('check')}<span><b>Programme set-up and updates</b>, including AI-generated programmes</span></li>
-      <li>${icon('check')}<span><b>Daily report review</b> and follow-up with your site team</span></li>
-      <li>${icon('check')}<span><b>Weekly and monthly client reports</b>, prepared and published</span></li>
-      <li>${icon('check')}<span><b>Milestone tracking</b>, early warnings and recovery plans</span></li>
-      <li>${icon('check')}<span><b>A weekly progress call</b> with your team</span></li>
+    <ul class="hero-points">
+      <li>${icon('check')} No card needed</li>
+      <li>${icon('check')} Free plan for small teams</li>
+      <li>${icon('check')} Works on any phone</li>
     </ul>
+    <div class="hero-shot">
+      <div class="frame"><div class="frame-bar"><i></i><i></i><i></i></div><img src="/home/hero-dashboard.webp" width="1800" height="1125" alt="A Proj4D project dashboard: progress against plan, workers on site and the latest daily reports" fetchpriority="high" /></div>
+      <div class="phone"><img src="/home/phone-daily-report.webp" width="600" height="1299" alt="The daily report form on a phone" loading="lazy" /></div>
+    </div>
+    <div class="hero-phone"><div class="phone"><img src="/home/phone-dashboard.webp" width="600" height="1299" alt="A Proj4D project dashboard on a phone" loading="lazy" /></div></div>
   </div>
 </section>
 
-<section class="tinted" id="features">
+<section aria-label="Why Proj4D">
+  <div class="wrap benefits">
+    <div class="benefit"><span class="ic">${icon('ai')}</span><div><b>Programme in minutes</b><span>Drawings and BOQ in, a linked Gantt programme out.</span></div></div>
+    <div class="benefit"><span class="ic">${icon('phone')}</span><div><b>Daily report from site</b><span>Filed from a phone in a few minutes, even on a weak signal.</span></div></div>
+    <div class="benefit"><span class="ic">${icon('sign')}</span><div><b>Signed PDF reports</b><span>Your logo, your colours, signed by the right people.</span></div></div>
+    <div class="benefit"><span class="ic">${icon('portal')}</span><div><b>Client portal</b><span>Clients follow progress, approve and certify online.</span></div></div>
+  </div>
+</section>
+
+<section id="features">
   <div class="wrap">
     <div class="section-head">
-      <h2>Everything you need to run the project, in one place</h2>
-      <p>From the first drawing to the final certificate, the office, the site, the consultants and the client work from the same up-to-date picture.</p>
+      <span class="eyebrow">Features</span>
+      <h2>One app, from the first drawing to handover</h2>
+      <p>Six stages of a project in one place, so nothing lives in a spreadsheet or a WhatsApp group.</p>
     </div>
-    <div class="groups">
-      ${FEATURE_GROUPS.map(([ic, t, plan, items]) => `<article class="group"><h3><span class="ico-wrap">${icon(ic)}</span>${esc(t)}</h3><span class="gplan">${esc(plan)}</span><ul>${items.map(([n, d]) => `<li><b>${esc(n)}</b><span>${esc(d)}</span></li>`).join('')}</ul></article>`).join('\n      ')}
+    <div class="tabs" role="tablist" aria-label="Stages of a project">
+      ${STAGES.map((s, i) => `<button type="button" role="tab" id="tab-${s.key}" aria-controls="panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${icon(s.icon)}${esc(s.name)}</button>`).join('\n      ')}
     </div>
-    <p class="groups-more"><a href="/pricing">Compare what each plan includes →</a></p>
-  </div>
-</section>
-
-<section class="how" id="how">
-  <div class="wrap">
-    <div class="section-head">
-      <h2>How it works</h2>
-      <p>No long rollout. Most teams file their first report on day one.</p>
-    </div>
-    <div class="steps">
-      ${STEPS.map(([t, d]) => `<div class="step"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('\n      ')}
-    </div>
-  </div>
-</section>
-
-<section class="start">
-  <div class="wrap">
-    <div class="start-card">
+    ${STAGES.map(
+      (s, i) => `<div class="panel" role="tabpanel" id="panel-${s.key}" aria-labelledby="tab-${s.key}"${i === 0 ? '' : ' hidden'}>
       <div>
-        <h2>Try everything free for ${TRIAL_DAYS} days</h2>
-        <p>Create your company account and use every feature, AI included, with your own projects and team. No card needed.</p>
-        <div class="start-cta">
-          <a class="btn btn-primary" href="${app('/signup')}">Start your free trial</a>
-          <a class="btn btn-navy" href="/pricing">See plans and pricing</a>
+        <span class="chip">${esc(s.plan)}</span>
+        <h3>${esc(s.title)}</h3>
+        <p>${esc(s.text)}</p>
+        ${ticks(s.points.map(esc))}
+      </div>
+      ${media(s.media)}
+    </div>`
+    ).join('\n    ')}
+  </div>
+</section>
+
+<section>
+  <div class="wrap highlights">
+    <div class="hl-ai">
+      <span class="chip">${icon('ai')} AI work programme</span>
+      <h3>Your programme, drafted by AI in minutes</h3>
+      <p>Upload the drawings and bill of quantities, set your dates and working days, and get a phased, linked programme with the critical path. Edit it, download it, track against it.</p>
+      <div class="flow" aria-hidden="true">
+        <div class="in">${icon('drawing')}Drawings</div><div class="in">${icon('sheet')}BOQ</div><div class="in">${icon('calendar')}Dates</div>
+        ${icon('arrow')}
+        <div class="out"><i style="width:40%"></i><i style="width:35%;margin-left:25%"></i><i class="crit" style="width:45%;margin-left:40%"></i><i style="width:30%;margin-left:55%"></i><i class="crit" style="width:35%;margin-left:65%"></i><b>Linked tasks · critical path</b></div>
+      </div>
+      <a class="more-link" href="#faq-ai" data-open="faq-ai">How the AI programme works ${icon('arrow')}</a>
+    </div>
+    <div class="hl-site">
+      <div>
+        <span class="chip">${icon('phone')} On site</span>
+        <h3>Made for the phone in the supervisor’s pocket</h3>
+        <p>Big buttons, one-tap progress, and the draft is kept on the phone if the signal drops. Install it like an app on Android or iPhone.</p>
+      </div>
+      <div class="phone"><img src="/home/phone-dashboard.webp" width="600" height="1299" alt="A project dashboard on a phone" loading="lazy" /></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="section-head"><span class="eyebrow">Who it’s for</span><h2>Everyone on the project, on the same page</h2></div>
+    <div class="cards3">
+      ${AUDIENCES.map(([ic, t, d, pts]) => `<div class="card"><span class="ic">${icon(ic)}</span><h3>${esc(t)}</h3><p>${esc(d)}</p>${ticks(pts.map(esc))}</div>`).join('\n      ')}
+    </div>
+  </div>
+</section>
+
+<section id="pm-team">
+  <div class="wrap">
+    <div class="pm-band">
+      <span class="ic">${icon('pm')}</span>
+      <div>
+        <span class="eyebrow">Remote PM team · Professional and Business</span>
+        <h2>Short on project managers? We’ll run it with you.</h2>
+        <p>Our experienced project managers work inside Proj4D with your site team, on one project, for as long as you need them: programme updates, report review, client reports and a weekly call.</p>
+      </div>
+      <a class="btn btn-ghost" href="?interest=pm_team#demo">Talk to us</a>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head"><span class="eyebrow">How it works</span><h2>Up and running this week</h2></div>
+    <ol class="steps">
+      ${STEPS.map(([t, d], i) => `<li><span class="n">${i + 1}</span><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`).join('\n      ')}
+    </ol>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap faq-grid">
+    <div class="intro">
+      <span class="eyebrow">FAQ</span>
+      <h2 class="big">Questions, answered</h2>
+      <p>The ones we hear most. Billing questions are on the <a href="/pricing#faq">pricing page</a>.</p>
+    </div>
+    <div>
+    ${faqHtml(faqItems, TOP_FAQ.length, 'faq-rest', `See all ${faqItems.length} questions`)}
+    </div>
+  </div>
+</section>
+
+<section id="demo">
+  <div class="wrap">
+    <div class="closing">
+      <div>
+        <h2>Try it on your next project</h2>
+        <p class="lead">${TRIAL_DAYS} days of every feature, AI included. No card needed. Stay on the Free plan afterwards if it’s enough.</p>
+        <a class="btn btn-primary btn-lg" href="${app('/signup')}">Start your ${TRIAL_DAYS}-day free trial</a>
+        <div class="alt">
+          <span class="small">Already have an account? <a href="${app('/login')}">Log in</a></span>
+          ${waLink ? `<a class="btn btn-wa btn-sm" href="${esc(waLink)}" target="_blank" rel="noopener"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 2.8 2.7 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/></svg>Chat on WhatsApp</a>` : ''}
+          ${contactEmail ? `<span class="small">Email: <a href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a></span>` : ''}
         </div>
       </div>
-      <div class="offers">
-        <div class="offer">${icon('check')}<div><b>${TRIAL_DAYS}-day free trial</b><span>Every feature, including AI programmes and client reports.</span></div></div>
-        <div class="offer">${icon('check')}<div><b>Free plan, forever</b><span>Daily reports, registers and PDFs for teams of up to 3.</span></div></div>
-        <div class="offer">${icon('shield')}<div><b>Your data stays yours</b><span>Private to your company, encrypted in transit.</span></div></div>
-      </div>
+      <form class="demo-form" id="demo-form" novalidate>
+        <h3>Prefer a walkthrough?</h3>
+        <p class="sub">Book a short demo on your own project. We reply within one working day.</p>
+        <div class="f"><label for="d-name">Your name *</label><input id="d-name" name="name" autocomplete="name" required maxlength="120" /></div>
+        <div class="f"><label for="d-company">Company *</label><input id="d-company" name="company" autocomplete="organization" required maxlength="120" /></div>
+        <div class="f"><label for="d-email">Work email *</label><input id="d-email" name="email" type="email" autocomplete="email" required maxlength="160" /></div>
+        <div class="f"><label for="d-phone">Phone / WhatsApp</label><input id="d-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" /></div>
+        <div class="f"><label for="d-size">Team size</label>
+          <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
+        </div>
+        <div class="f"><label for="d-interest">Interested in</label>
+          <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Remote PM team</option></select>
+        </div>
+        <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" rows="2" placeholder="e.g. AI programmes, daily reports and monthly client reports for 4 sites."></textarea></div>
+        <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
+        <div class="form-msg" id="form-msg" role="status" aria-live="polite"></div>
+        <div class="f full"><button class="btn btn-navy" type="submit">Request a demo</button>
+          <span class="small">We’ll only use your details to contact you about Proj4D. See our <a href="${app('/privacy')}">Privacy Policy</a>.</span></div>
+      </form>
     </div>
-  </div>
-</section>
-
-<section class="install">
-  <div class="wrap install-grid">
-    <div>
-      <span class="eyebrow dark">${icon('phone')} On every device</span>
-      <h2>Install Proj4D like an app</h2>
-      <p style="color:var(--ink-2);font-size:18px">No app store needed. Install Proj4D on your phone or computer, open it from its own icon and get reminders and alerts as notifications.</p>
-      <div class="platforms">
-        <div class="platform"><b>Android</b>Chrome → ⋮ → Install app</div>
-        <div class="platform"><b>iPhone / iPad</b>Safari → Share → Add to Home Screen</div>
-        <div class="platform"><b>Computer</b>Chrome or Edge → install icon in the address bar</div>
-      </div>
-    </div>
-    <div class="show-media"><div class="phone-solo"><img src="/home/phone-projects.webp" width="600" height="1022" alt="Proj4D running as an installed app on a phone" loading="lazy" /></div></div>
-  </div>
-</section>
-
-<section class="tinted" id="faq">
-  <div class="wrap">
-    <div class="section-head"><h2>Questions</h2></div>
-    <div class="faq-list">
-      ${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n      ')}
-    </div>
-  </div>
-</section>
-
-<section class="demo" id="demo">
-  <div class="wrap demo-grid">
-    <div>
-      <h2>See Proj4D on your own project</h2>
-      <p class="lead">Book a short demo. Bring your drawings, BOQ or current programme and we’ll show you the programme, daily reporting, cost control and the client portal on your own job, and help you choose the right plan.</p>
-      <div class="demo-alt">
-        ${waLink ? `<a class="btn btn-wa" href="${esc(waLink)}" target="_blank" rel="noopener"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 2.8 2.7 5.5 5.5 5.5l1-1.5-2-1-1 1c-1-.5-2-1.5-2.5-2.5l1-1-1-2z"/></svg>Chat on WhatsApp</a>` : ''}
-        <a class="btn btn-ghost" href="${app('/signup')}">Or start your free trial now</a>
-        ${contactEmail ? `<span class="small" style="color:#c9d4e2">Email: <a style="color:#fff" href="mailto:${esc(contactEmail)}">${esc(contactEmail)}</a></span>` : ''}
-      </div>
-    </div>
-    <form class="demo-form" id="demo-form" novalidate>
-      <div class="f"><label for="d-name">Your name *</label><input id="d-name" name="name" autocomplete="name" required maxlength="120" /></div>
-      <div class="f"><label for="d-company">Company *</label><input id="d-company" name="company" autocomplete="organization" required maxlength="120" /></div>
-      <div class="f"><label for="d-email">Work email *</label><input id="d-email" name="email" type="email" autocomplete="email" required maxlength="160" /></div>
-      <div class="f"><label for="d-phone">Phone / WhatsApp</label><input id="d-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" /></div>
-      <div class="f"><label for="d-size">Team size</label>
-        <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
-      </div>
-      <div class="f"><label for="d-interest">Interested in</label>
-        <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Remote PM team</option></select>
-      </div>
-      <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" placeholder="e.g. We run 4 sites and want AI programmes, daily reports, cost control and monthly client reports."></textarea></div>
-      <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
-      <div class="form-msg" id="form-msg" role="status" aria-live="polite"></div>
-      <div class="f full"><button class="btn btn-primary" type="submit">Request a demo</button>
-        <span class="small">We’ll only use your details to contact you about Proj4D. See our <a href="${app('/privacy')}">Privacy Policy</a>.</span></div>
-    </form>
   </div>
 </section>
 </main>
@@ -918,6 +673,22 @@ ${footerHtml(app, businessName)}
 <script>
 (function () {
   ${MENU_JS}
+  // Stage tabs (arrow keys move between them).
+  var tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
+  function pick(t, focus) {
+    tabs.forEach(function (x) { var on = x === t; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1; document.getElementById(x.getAttribute('aria-controls')).hidden = !on; });
+    if (focus) t.focus();
+    if (t.scrollIntoView && t.parentNode.scrollWidth > t.parentNode.clientWidth) t.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { pick(t); });
+    t.addEventListener('keydown', function (e) {
+      var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+  // Links to a question open it.
+  document.querySelectorAll('[data-open]').forEach(function (a) { a.addEventListener('click', function () { var d = document.getElementById(a.getAttribute('data-open')); if (d) d.open = true; }); });
   var form = document.getElementById('demo-form'), msg = document.getElementById('form-msg');
   // Links such as /?interest=enterprise#demo choose the topic.
   var want = new URLSearchParams(location.search).get('interest');
@@ -946,12 +717,12 @@ const money = (amount, cur) =>
   (cur === 'NGN' ? '₦' : '$') + Number(amount).toLocaleString('en-US', Number.isInteger(amount) || cur === 'NGN' ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const perMonthOfYear = (amount, cur) => money(Math.round((amount / 12) * (cur === 'NGN' ? 1 : 100)) / (cur === 'NGN' ? 1 : 100), cur);
 
-const ENTERPRISE_FEATURES = ['Everything in Business', 'Pay by invoice (bank transfer), monthly or yearly', 'A contract that fits your procurement', 'Service level agreement (SLA)', 'Onboarding and training for your teams', 'A named account manager'];
-const PLAN_CARD_FEATURES = {
-  free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
-  starter: ['Everything in Free', 'AI report summaries', 'AI work programme generator (PDF and MS Project)', 'Read PDF programmes with AI', 'Weekly client progress reports with AI (Proj4D footer)', 'Client portal (1 client per project)'],
-  professional: ['Everything in Starter', 'Cost control, variations and payment certificates', 'RFIs, site instructions, drawing register and transmittals', 'Meetings with AI minutes and action tracking', 'Monthly, status and milestone reports with AI', 'Fill reports from site notes and AI project insights', 'Client portal with certifiers and consultants (up to 10 per project)', 'Reports without Proj4D branding (your logo only)', 'Optional remote PM team (per project)'],
-  business: ['Everything in Professional', 'Inspections, hold points, snags, NCRs and tests', 'Risk register with AI suggestions', 'Safety incidents and days since a lost-time injury', 'Client portal with unlimited clients', 'Priority support', 'Optional remote PM team (per project)'],
+// What each plan adds over the one below it, in a few lines; the full list is in the comparison table.
+const PLAN_HEADLINES = {
+  free: ['Daily site reports with photos', 'Attendance and materials registers', 'Programme upload and progress tracking', 'Signed PDF reports with your logo'],
+  starter: ['AI report summaries and PDF programmes read by AI', 'Weekly client progress reports with AI'],
+  professional: ['Cost control, valuations and variations', 'RFIs, instructions, drawings and meetings', 'Monthly, status and milestone reports', 'No Proj4D branding on reports'],
+  business: ['Inspections, snags, NCRs and tests', 'Risk register and safety incidents', 'Priority support'],
 };
 
 const PRICING_FAQ = [
@@ -1032,27 +803,30 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
         .join(' or ')}. ${founding.places.left} ${founding.places.left === 1 ? 'place' : 'places'} left.</span></p>`
     : '';
 
+  const team = (p) => (p.members == null ? 'Unlimited members and projects' : `${limit(p.members, 'members')} · ${p.projects === 1 ? '1 project' : `${p.projects} projects`}`);
+  const portal = (p) => (!p.features.client_portal ? '' : p.client_seats == null ? 'Unlimited client portal users' : p.client_seats === 1 ? 'Client portal: 1 client per project' : `Client portal: up to ${p.client_seats} per project`);
   const cards = plans
-    .map((p) => {
+    .map((p, i) => {
       const free = p.key === 'free';
       const featured = p.key === 'professional';
-      return `<article class="tier ${featured ? 'featured' : ''}">
+      const lines = [
+        team(p),
+        p.programmes_per_month ? (p.fair_use ? `${p.programmes_per_month} AI programmes a month (fair use)` : `${p.programmes_per_month} AI programmes a month`) : '',
+        ...(PLAN_HEADLINES[p.key] || []),
+        portal(p),
+      ].filter(Boolean);
+      return `<article class="tier${featured ? ' featured' : ''}">
         ${featured ? '<div class="flag">Most popular</div>' : ''}
         <h2>${esc(p.name)}</h2>
         <p class="blurb">${esc(p.blurb)}</p>
         <div class="price" ${free ? '' : priceAttrs(p.key)}>
-          <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? ' forever' : '/month'}</span>
+          <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? 'forever' : 'a month'}</span>
         </div>
         <div class="price-note">${free ? 'No card, no time limit' : '<span class="pm"></span>'}</div>
         ${foundingNote(p.key)}
-        <a class="btn ${featured ? 'btn-primary' : 'btn-outline'}" href="${app('/signup')}">${free ? 'Start free' : `Start ${trialDays}-day free trial`}</a>
-        <ul class="ticks">
-          <li>${icon('check')}<span><b>${esc(limit(p.members, 'members'))}</b></span></li>
-          <li>${icon('check')}<span><b>${esc(limit(p.projects, 'projects'))}</b></span></li>
-          ${p.programmes_per_month ? `<li>${icon('check')}<span><b>${p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></span></li>` : ''}
-          ${(PLAN_CARD_FEATURES[p.key] || []).map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
-          ${free ? `<li class="no"><span>No AI features</span></li>` : ''}
-        </ul>
+        <a class="btn${featured ? ' btn-primary' : ''}" href="${app('/signup')}">${free ? 'Start free' : 'Start free trial'}</a>
+        <div class="incl">${i === 0 ? 'Includes' : `Everything in ${esc(plans[i - 1].name)}, plus`}</div>
+        ${ticks(lines.map(esc))}
       </article>`;
     })
     .join('\n');
@@ -1122,17 +896,34 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['Remote project management team (optional add-on)', (p) => (PM_PRICE_KEYS[p.key] ? `${pmPrice(p.key)} / project / month` : no)],
     ]],
   ];
+  // The table opens on a few headline rows; "Show all features" swaps them for the full list.
+  const keyRows = [
+    ['Team members', (p) => (p.members == null ? 'Unlimited' : p.members)],
+    ['Projects', (p) => (p.projects == null ? 'Unlimited' : p.projects)],
+    ['AI programmes a month', (p) => (p.features.programmes ? p.programmes_per_month : no)],
+    ['Daily reports, attendance and materials', () => yes],
+    ['Weekly client reports with AI', (p) => has(p, 'weekly_reports')],
+    ['Cost control and payment certificates', (p) => has(p, 'costs')],
+    ['Quality, safety and risks', (p) => has(p, 'quality')],
+  ];
+  const cells = (f) => plans.map((p, i) => `<td class="c${i}">${f(p)}</td>`).join('');
   const table = `<table class="compare">
-    <thead><tr><th scope="col"><span class="sr">Feature</span></th>${plans.map((p) => `<th scope="col">${esc(p.name)}</th>`).join('')}</tr></thead>
+    <thead><tr><th scope="col"><span class="sr">Feature</span></th>${plans.map((p, i) => `<th scope="col" class="c${i}">${esc(p.name)}</th>`).join('')}</tr></thead>
+    <tbody class="key">${keyRows.map(([label, f]) => `<tr><th scope="row">${esc(label)}</th>${cells(f)}</tr>`).join('')}</tbody>
     ${rows
       .map(
         ([group, items]) =>
-          `<tbody><tr class="group"><th colspan="${plans.length + 1}" scope="colgroup">${esc(group)}</th></tr>${items
-            .map(([label, f]) => `<tr><th scope="row">${esc(label)}</th>${plans.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`)
+          `<tbody class="full"><tr class="group"><th colspan="${plans.length + 1}" scope="colgroup">${esc(group)}</th></tr>${items
+            .map(([label, f]) => `<tr><th scope="row">${esc(label)}</th>${cells(f)}</tr>`)
             .join('')}</tbody>`
       )
       .join('')}
   </table>`;
+  const featuredIndex = Math.max(0, plans.findIndex((p) => p.key === 'professional'));
+  // On a phone the table shows one plan at a time.
+  const planColumnCss = plans.map((_, i) => `.compare-wrap[data-plan="${i}"] .compare .c${i}`).join(', ');
+  const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
+  const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => PRICING_FAQ.find((f) => f[0] === q)).filter(Boolean), ...PRICING_FAQ.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
 
   return `<!doctype html>
 <html lang="en">
@@ -1140,95 +931,116 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
 ${headTags({ title, desc, canonical, path: '/pricing', og })}
 <style>
 ${CSS}
-.p-hero { background: radial-gradient(900px 420px at 85% -10%, #2a5a8a 0, transparent 62%), var(--navy); color: #fff; padding: 64px 0 120px; text-align: center; }
-.p-hero h1 { margin: 10px auto 14px; max-width: 16em; }
-.p-hero .lead { margin: 0 auto 26px; }
+.p-hero { background: linear-gradient(180deg, #f4f7fb, #fff); padding: 64px 0 40px; text-align: center; }
+.p-hero h1 { font-size: clamp(32px, 4.2vw, 48px); line-height: 1.1; margin: 0 auto; max-width: 16em; }
+.p-hero .lead { font-size: 18px; color: var(--ink-2); margin: 14px auto 28px; }
 .toggles { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.seg { display: inline-flex; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
-.seg button { font: inherit; font-weight: 700; font-size: 15px; color: #d5deea; background: none; border: 0; padding: 9px 16px; border-radius: 9px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: #fff; color: var(--navy); }
-.seg .save { font-size: 12px; color: var(--amber); margin-left: 4px; }
-.seg button[aria-pressed="true"] .save { color: var(--good); }
-.plans { margin-top: -84px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; position: relative; z-index: 2; align-items: stretch; }
-.tier { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 26px 22px; display: flex; flex-direction: column; box-shadow: 0 24px 48px -30px rgba(8,20,35,.4); }
-.tier.featured { border: 2px solid var(--amber); box-shadow: 0 30px 60px -28px rgba(242,169,0,.45); }
-.tier .flag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: var(--amber); color: #1c1600; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: 3px 12px; border-radius: 99px; white-space: nowrap; }
-.tier h2 { font-size: 22px; margin: 0; }
-.tier .blurb { color: var(--muted); font-size: 14px; margin: 4px 0 16px; min-height: 2.8em; }
-.tier .price { display: flex; align-items: baseline; flex-wrap: wrap; }
-.tier .amount { font-size: 36px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.tier .per { color: var(--muted); font-weight: 600; margin-left: 3px; }
-.tier .price-note { min-height: 22px; font-size: 13px; color: var(--muted); margin: 2px 0 16px; }
-.tier .founding { margin: -8px 0 16px; padding: 6px 10px; border-radius: 8px; background: #fff7e0; color: #8a5a00; font-size: 13px; font-weight: 600; }
-.founding-banner { display: flex; gap: 10px; align-items: flex-start; max-width: 860px; margin: 26px auto 0; padding: 12px 16px; border-radius: 12px; background: #fff7e0; border: 1px solid #f2d27a; color: var(--ink); font-size: 15px; }
+.seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 10px; background: #eef1f4; }
+.seg button { font: inherit; font-weight: 700; font-size: 14px; color: var(--ink-2); background: none; border: 0; min-height: 36px; padding: 0 16px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--navy); box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+.seg .save { font-size: 12px; color: var(--good); margin-left: 4px; }
+section.p-plans { padding-top: 0; }
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.tier { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; display: flex; flex-direction: column; }
+.tier.featured { border: 2px solid var(--navy); box-shadow: 0 16px 40px -16px rgba(22,50,79,.35); }
+.tier .flag { position: absolute; top: -13px; left: 24px; background: var(--navy); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 11px; border-radius: 13px; white-space: nowrap; }
+.tier h2 { font-size: 20px; }
+.tier .blurb { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 6px 0 18px; min-height: 2.9em; }
+.tier .price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.tier .amount { font-size: 38px; font-weight: 800; color: var(--navy); letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tier .per { color: var(--muted); font-weight: 600; font-size: 15px; }
+.tier .price-note { min-height: 20px; font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+.tier .founding { margin: 10px 0 0; padding: 6px 10px; border-radius: 8px; background: #fff7e0; color: #8a5a00; font-size: 13px; font-weight: 600; }
+.tier .founding[hidden] { display: none; }
+.tier .btn { width: 100%; margin: 20px 0 22px; }
+.tier .incl { font-size: 13px; font-weight: 700; color: var(--navy); margin-bottom: 10px; }
+.tier .ticks { font-size: 14px; gap: 9px; }
+.tier .ticks .ico { width: 16px; height: 16px; }
+.founding-banner { display: flex; gap: 10px; align-items: flex-start; max-width: 860px; margin: 24px auto 0; padding: 12px 16px; border-radius: 12px; background: #fff7e0; border: 1px solid #f2d27a; color: var(--ink); font-size: 15px; }
 .founding-banner[hidden] { display: none; }
 .founding-banner svg { flex: none; width: 20px; height: 20px; margin-top: 2px; color: #b07a00; }
-.tier .btn { width: 100%; }
-.btn-outline { background: #fff; color: var(--navy); border-color: #cfd5de; }
-.btn-outline:hover { border-color: var(--navy); }
-.tier .ticks { margin-top: 20px; font-size: 14.5px; }
-.tier .ticks li { margin-bottom: 9px; }
-.tier .ticks .no { color: var(--muted); padding-left: 30px; }
-.enterprise { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 26px; padding: 26px 28px; background: var(--navy); color: #fff; border-radius: 18px; }
-.enterprise h2 { margin: 0; font-size: 24px; color: #fff; }
-.enterprise .blurb { margin: 4px 0 14px; color: #c9d4e2; }
-.enterprise .ticks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
-.enterprise .ticks li { display: flex; gap: 8px; align-items: flex-start; color: #e3e9f2; font-size: 15px; }
-.enterprise .ticks .ico { flex: none; color: var(--amber); width: 18px; height: 18px; margin-top: 2px; }
-.enterprise-cta { text-align: center; padding: 20px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
-.enterprise-cta .amount { font-size: 26px; font-weight: 800; }
-.enterprise-cta p { margin: 4px 0 14px; color: #c9d4e2; font-size: 14px; }
-.enterprise-cta .btn { width: 100%; justify-content: center; }
-@media (max-width: 760px) { .enterprise { grid-template-columns: 1fr; padding: 22px 18px; } .enterprise .ticks { grid-template-columns: 1fr; } }
-.addons { margin-top: 40px; }
-.addons h2 { text-align: center; margin: 0 0 18px; }
-.addon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.addon { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
-.addon h3 { margin: 0; font-size: 19px; }
-.addon p { margin: 0; color: var(--ink-2); font-size: 15px; }
-.addon-prices { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 6px; }
-.addon-prices li { display: flex; justify-content: space-between; gap: 12px; border-top: 1px dashed var(--line); padding-top: 6px; font-size: 15px; }
-.addon-prices b { white-space: nowrap; }
-.addon .btn { margin-top: auto; justify-content: center; }
-[data-only-currency][hidden] { display: none; }
-@media (max-width: 900px) { .addon-grid { grid-template-columns: 1fr; } }
-.trial-line { text-align: center; margin: 26px 0 0; color: var(--ink-2); }
-.trial-line b { color: var(--ink); }
-.pay-logos { display: flex; gap: 10px 22px; justify-content: center; flex-wrap: wrap; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.enterprise { margin-top: 24px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); padding: 22px 28px; display: flex; align-items: center; gap: 24px; }
+.enterprise .ic { background: #fff; }
+.enterprise > div { flex: 1; }
+.enterprise h2 { font-size: 18px; }
+.enterprise p { margin: 2px 0 0; color: var(--ink-2); font-size: 15px; }
+.pay-logos { display: flex; gap: 10px 28px; justify-content: center; flex-wrap: wrap; margin-top: 22px; font-size: 14px; color: var(--muted); }
 .pay-logos span { display: inline-flex; align-items: center; gap: 6px; }
-.pay-logos .ico { width: 18px; height: 18px; color: var(--good); }
-.compare-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
-table.compare { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 15px; }
-.compare th, .compare td { padding: 12px 16px; border-bottom: 1px solid var(--line); text-align: center; }
-.compare thead th { position: sticky; top: 0; background: #fff; font-size: 16px; padding-top: 18px; padding-bottom: 14px; }
-.compare tbody th[scope=row] { text-align: left; font-weight: 500; color: var(--ink); }
-.compare tr.group th { text-align: left; background: var(--bg); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--navy-2); padding: 10px 16px; }
+.pay-logos .ico { width: 16px; height: 16px; }
+.sec-title { font-size: 30px; }
+.sec-sub { color: var(--muted); font-size: 16px; margin: 6px 0 24px; }
+.addon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.addon { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; }
+.addon .head { display: flex; gap: 12px; align-items: center; }
+.addon h3 { font-size: 18px; }
+.addon p { margin: 14px 0 16px; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
+.addon-prices { list-style: none; margin: auto 0 0; padding: 0; }
+.addon-prices li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #eef1f4; font-size: 14px; color: var(--muted); }
+.addon-prices b { white-space: nowrap; color: var(--ink); }
+.addon .more-link { margin-top: 14px; }
+[data-only-currency][hidden] { display: none; }
+.compare-card { margin-top: 24px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+table.compare { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; table-layout: fixed; }
+#compare-toggle[aria-expanded="true"] .ico { transform: rotate(180deg); }
+.compare th, .compare td { padding: 12px 16px; border-bottom: 1px solid #eef1f4; text-align: center; }
+.compare thead th { position: sticky; top: 69px; z-index: 2; background: var(--bg); font-size: 15px; color: var(--navy); border-bottom: 1px solid var(--line); }
+.compare thead th:first-child { border-top-left-radius: 14px; width: 34%; }
+.compare thead th:last-child { border-top-right-radius: 14px; }
+.compare tbody th[scope=row] { text-align: left; font-weight: 500; color: var(--ink-2); width: 34%; }
+.compare tr.group th { text-align: left; background: #fafbfc; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--navy-2); padding: 10px 16px; }
 .compare td { font-weight: 600; color: var(--ink); }
-.compare .yes .ico { width: 20px; height: 20px; color: var(--good); stroke-width: 2.6; vertical-align: middle; }
-.compare .no-mark { color: #b5bdc8; }
-.compare tbody tr:last-child td, .compare tbody tr:last-child th { border-bottom-color: var(--line); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.cta-band { background: var(--navy); color: #fff; text-align: center; }
-.cta-band p { color: #c9d4e2; font-size: 18px; margin: 0 auto 26px; max-width: 40em; }
-.cta-band .cta-row { justify-content: center; }
-@media (max-width: 1080px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; } }
+.compare .yes .ico { width: 18px; height: 18px; color: var(--good); stroke-width: 2.6; vertical-align: middle; }
+.compare .no-mark { color: #b8c0cc; }
+.compare tbody.full { display: none; }
+.compare-wrap.open tbody.full { display: table-row-group; }
+.compare-wrap.open tbody.key { display: none; }
+.compare-foot { padding: 16px; text-align: center; }
+.plan-pick { display: none; }
+.cta-band { margin-bottom: 96px; border-radius: 20px; background: var(--navy); padding: 44px 48px; display: flex; align-items: center; gap: 16px; }
+.cta-band > div { flex: 1; }
+.cta-band h2 { color: #fff; font-size: 32px; }
+.cta-band p { color: #c9d6e4; font-size: 17px; margin: 10px 0 0; }
+@media (max-width: 1100px) {
+  .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
+  .addon-grid { grid-template-columns: 1fr; }
+  .cta-band { flex-wrap: wrap; }
+  .cta-band > div { flex-basis: 100%; }
+}
 @media (max-width: 760px) {
-  .p-hero { padding: 40px 0 100px; }
+  .p-hero { padding: 32px 0 24px; text-align: left; }
+  .p-hero h1 { font-size: 32px; }
+  .p-hero .lead { font-size: 16px; margin: 10px 0 20px; }
+  .toggles { justify-content: flex-start; }
   .plans { grid-template-columns: 1fr; gap: 24px; }
-  .seg { width: 100%; }
-  .seg button { flex: 1; padding: 9px 8px; }
+  .tier.featured { order: -1; }
+  .tier:first-child { order: 1; }
   .tier .blurb { min-height: 0; }
+  .enterprise { flex-direction: column; align-items: stretch; gap: 12px; padding: 20px; }
+  .enterprise .ic { display: none; }
+  .sec-title { font-size: 24px; }
+  .plan-pick { display: flex; margin-top: 14px; }
+  .plan-pick button { flex: 1; padding: 0 6px; }
+  .compare-card { margin-top: 12px; }
+  .compare thead { display: none; }
+  .compare th, .compare td { padding: 12px 14px; }
+  .compare tbody th[scope=row] { width: auto; }
+  table.compare { table-layout: auto; }
+  .compare td { display: none; text-align: right; }
+  ${planColumnCss} { display: table-cell; }
+  .cta-band { padding: 26px; margin-bottom: 56px; }
+  .cta-band h2 { font-size: 24px; }
+  .cta-band .btn { width: 100%; }
 }
 </style>
 </head>
 <body>
-${navHtml(app, false)}
+${navHtml(app, 'pricing')}
 <main>
 <section class="p-hero">
   <div class="wrap">
-    <span class="pill">${icon('check')} ${trialDays}-day free trial on every plan · no card needed</span>
+    <span class="eyebrow">Pricing</span>
     <h1>Simple plans that grow with your projects</h1>
-    <p class="lead">Start free, then add AI, cost control, quality and safety, client reports and bigger teams when you need them. Pay in naira or US dollars, monthly or yearly.</p>
+    <p class="lead">Every plan starts with a ${trialDays}-day free trial of every feature. No card needed.</p>
     <div class="toggles">
       <div class="seg" role="group" aria-label="Billing period">
         <button type="button" data-interval="monthly" aria-pressed="true">Monthly</button>
@@ -1242,77 +1054,85 @@ ${navHtml(app, false)}
   </div>
 </section>
 
-<section style="padding-top:0">
+<section class="p-plans">
   <div class="wrap">
     <div class="plans">
       ${cards}
     </div>
     ${foundingBanner}
     <article class="enterprise" id="enterprise">
+      <span class="ic">${icon('shield')}</span>
       <div>
         <h2>Enterprise</h2>
-        <p class="blurb">For large contractors, developers and government agencies (MDAs).</p>
-        <ul class="ticks">
-          ${ENTERPRISE_FEATURES.map((f) => `<li>${icon('check')}<span>${esc(f)}</span></li>`).join('')}
-        </ul>
+        <p>For large contractors, developers and government agencies (MDAs): pay by invoice, a contract that fits your procurement, an SLA, onboarding for your teams and a named account manager. Custom pricing.</p>
       </div>
-      <div class="enterprise-cta">
-        <div class="amount">Custom pricing</div>
-        <p>Priced for your number of projects and users.</p>
-        <a class="btn btn-primary" href="/?interest=enterprise#demo">Contact us</a>
-      </div>
+      <a class="btn" href="/?interest=enterprise#demo">Contact us</a>
     </article>
-    <div class="addons" id="addons">
-      <h2>Add-ons</h2>
-      <div class="addon-grid">
-        <article class="addon">
-          <h3>AI programme credits</h3>
-          <p>Pay per AI work programme, on any plan including Free. Used once your plan’s monthly allowance runs out; they never expire.</p>
-          <ul class="addon-prices">${[1, 5, 10].map((n) => `<li><span>${n} ${n === 1 ? 'programme' : 'programmes'}</span><b>${both(`credits_${n}`, 'once')}</b></li>`).join('')}</ul>
-          <a class="btn btn-outline" href="${app('/billing#credits')}">Buy credits</a>
-        </article>
-        <article class="addon">
-          <h3>Set-up package</h3>
-          <p>We set a project up for you: programme, budget from your BOQ, client portal, and an online training session for your team.</p>
-          <ul class="addon-prices"><li><span>Per project, one-off</span><b>${both('setup', 'once')}</b></li></ul>
-          <a class="btn btn-outline" href="${app('/signup')}">Start, then buy from a project</a>
-        </article>
-        <article class="addon">
-          <h3>Remote PM team</h3>
-          <p>Our project managers run a project with your site team: programme updates, report review, client reports and a weekly call.</p>
-          <ul class="addon-prices">${['professional', 'business'].map((k) => `<li><span>${PLANS[k].name}, per project / month</span><b>${both(PM_PRICE_KEYS[k], 'monthly')}</b></li>`).join('')}</ul>
-          <a class="btn btn-outline" href="/?interest=pm_team#demo">Talk to us</a>
-        </article>
-      </div>
-    </div>
-    <p class="trial-line"><b>Every new company starts with ${trialDays} days of every feature.</b> After the trial, keep going on the Free plan or choose the plan that fits.</p>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
   </div>
 </section>
 
-<section class="tinted" id="compare">
+<section id="addons">
   <div class="wrap">
-    <div class="section-head"><h2>Compare plans</h2><p>Everything included in each plan.</p></div>
-    <div class="compare-wrap">${table}</div>
-  </div>
-</section>
-
-<section id="faq">
-  <div class="wrap">
-    <div class="section-head"><h2>Billing questions</h2></div>
-    <div class="faq-list">
-      ${PRICING_FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n      ')}
+    <h2 class="sec-title">Add-ons</h2>
+    <p class="sec-sub">Buy only when you need them.</p>
+    <div class="addon-grid">
+      <article class="addon">
+        <div class="head"><span class="ic">${icon('ai')}</span><h3>AI programme credits</h3></div>
+        <p>Pay per AI work programme, on any plan including Free. Used once your plan’s monthly allowance runs out; they never expire.</p>
+        <ul class="addon-prices">${[1, 5, 10].map((n) => `<li><span>${n} ${n === 1 ? 'programme' : 'programmes'}</span><b>${both(`credits_${n}`, 'once')}</b></li>`).join('')}</ul>
+        <a class="more-link" href="${app('/billing#credits')}">Buy credits ${icon('arrow')}</a>
+      </article>
+      <article class="addon">
+        <div class="head"><span class="ic">${icon('gantt')}</span><h3>Set-up package</h3></div>
+        <p>We set a project up for you: programme, budget from your BOQ, client portal, and an online training session for your team.</p>
+        <ul class="addon-prices"><li><span>Per project, one-off</span><b>${both('setup', 'once')}</b></li></ul>
+        <a class="more-link" href="${app('/signup')}">Start, then buy from a project ${icon('arrow')}</a>
+      </article>
+      <article class="addon">
+        <div class="head"><span class="ic">${icon('pm')}</span><h3>Remote PM team</h3></div>
+        <p>Our project managers run a project with your site team: programme updates, report review, client reports and a weekly call.</p>
+        <ul class="addon-prices">${['professional', 'business'].map((k) => `<li><span>${PLANS[k].name}, per project / month</span><b>${both(PM_PRICE_KEYS[k], 'monthly')}</b></li>`).join('')}</ul>
+        <a class="more-link" href="/?interest=pm_team#demo">Talk to us ${icon('arrow')}</a>
+      </article>
     </div>
   </div>
 </section>
 
-<section class="cta-band">
+<section id="compare">
   <div class="wrap">
-    <h2>Not sure which plan fits?</h2>
-    <p>Start the free trial with your own project, or book a short demo and we’ll help you choose.</p>
-    <div class="cta-row">
-      <a class="btn btn-primary" href="${app('/signup')}">Start your free trial</a>
-      <a class="btn btn-ghost" href="/home#demo">Book a demo</a>
+    <h2 class="sec-title">Compare plans</h2>
+    <p class="sec-sub" style="margin-bottom:0">The headline differences. Open the full list for everything in each plan.</p>
+    <div class="seg plan-pick" role="group" aria-label="Plan to compare">
+      ${plans.map((p, i) => `<button type="button" data-plan="${i}" aria-pressed="${i === featuredIndex}">${esc(p.name === 'Professional' ? 'Pro' : p.name)}</button>`).join('')}
+    </div>
+    <div class="compare-wrap" data-plan="${featuredIndex}">
+      <div class="compare-card">
+        ${table}
+        <div class="compare-foot"><button type="button" class="btn btn-sm" id="compare-toggle" aria-expanded="false">Show all features ${icon('down')}</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap faq-grid">
+    <div class="intro">
+      <h2 class="sec-title">Billing questions</h2>
+      <p>Can’t find your answer? <a href="/home#demo">Talk to us</a>.</p>
+    </div>
+    <div>
+    ${faqHtml(pricingFaq, PRICING_FAQ_SHOWN.length, 'pfaq-rest', `See all ${pricingFaq.length} questions`)}
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="cta-band">
+      <div><h2>Start free. Choose a plan later.</h2><p>${trialDays} days of every feature, then stay on Free or upgrade.</p></div>
+      <a class="btn btn-primary btn-lg" href="${app('/signup')}">Start your free trial</a>
+      <a class="btn btn-ghost btn-lg" href="/home#demo">Book a demo</a>
     </div>
   </div>
 </section>
@@ -1321,6 +1141,20 @@ ${footerHtml(app, businessName)}
 <script>
 (function () {
   ${MENU_JS}
+  var wrap = document.querySelector('.compare-wrap'), toggle = document.getElementById('compare-toggle');
+  toggle.addEventListener('click', function () {
+    var open = wrap.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', open);
+    toggle.firstChild.textContent = open ? 'Show fewer features ' : 'Show all features ';
+    if (!open) wrap.scrollIntoView({ block: 'start' });
+  });
+  document.querySelectorAll('[data-plan]').forEach(function (b) {
+    if (b === wrap) return;
+    b.addEventListener('click', function () {
+      wrap.setAttribute('data-plan', b.dataset.plan);
+      document.querySelectorAll('button[data-plan]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+    });
+  });
   var state = { interval: 'monthly', currency: 'ngn' };
   try { if (Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Africa/Lagos') state.currency = 'usd'; } catch (e) {}
   try { var saved = JSON.parse(localStorage.getItem('p4d_pricing') || 'null'); if (saved) state = saved; } catch (e) {}
@@ -1333,8 +1167,8 @@ ${footerHtml(app, businessName)}
       var key = 'data-' + state.currency + '-' + state.interval;
       if (!price.hasAttribute(key)) { amount.textContent = state.currency === 'ngn' ? '₦0' : '$0'; return; }
       amount.textContent = price.getAttribute(key);
-      per.textContent = yearly ? '/year' : '/month';
-      if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly';
+      per.textContent = yearly ? 'a year' : 'a month';
+      if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly · cancel any time';
       var f = card.querySelector('.founding');
       if (f) { var ft = f.getAttribute(key); f.textContent = ft || ''; f.hidden = !ft; }
     });
