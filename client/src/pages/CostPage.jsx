@@ -5,6 +5,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
+import { Icon } from '../components/AppShell.jsx';
+import { PageHead, UTabs } from '../components/SectionPage.jsx';
 import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/PaymentApplication.jsx';
 import VariationsPanel from './VariationsPanel.jsx';
 import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
@@ -45,11 +47,11 @@ export default function CostPage() {
   if (blocked) {
     return (
       <div className="cost-page">
-        <nav className="crumbs"><Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>Project</Link> / <span>Cost control</span></nav>
-        <section className="card upgrade-card">
-          <h1 className="no-margin">Cost control <span className="premium-tag">Pro</span></h1>
-          <p>Set a budget from your BOQ, record costs from site, and see the value of work done, cost to date and forecast final cost for every project.</p>
-          <p className="muted">{blocked}</p>
+        <PageHead title={<>Cost control <span className="premium-tag">Pro</span></>} sub="Budget, value of work done, cost to date and forecast final cost for every project." />
+        <section className="sp-empty">
+          <h2>Cost control is part of the Pro plan</h2>
+          <p className="muted">Set a budget from your BOQ, record costs from site, and see the value of work done, cost to date and forecast final cost for every project.</p>
+          <p className="muted small">{blocked}</p>
           <Link className="btn primary" to="/billing">See plans</Link>
         </section>
       </div>
@@ -59,6 +61,7 @@ export default function CostPage() {
   if (!data) return <Spinner label="Loading costs…" />;
   const cur = data.currency;
   const admin = data.role === 'admin';
+  const variations = admin ? data.lines.filter((l) => l.kind === 'variation').length : 0;
 
   const removeCost = async (c) => {
     if (!confirm(`Delete “${c.description}” (${fmtMoney(c.amount, cur)})?`)) return;
@@ -71,36 +74,29 @@ export default function CostPage() {
     }
   };
 
+  const sub = !admin
+    ? 'Record costs from site with a photo of the receipt. Your admins see the budget and totals.'
+    : data.lines.length
+      ? `Budget ${fmtShort(data.totals.budget, cur)}${variations ? ` · ${variations} approved variation${variations === 1 ? '' : 's'}` : ''} · ${data.costs.length} cost${data.costs.length === 1 ? '' : 's'} recorded`
+      : 'No budget yet';
+
   return (
     <div className="cost-page">
-      <nav className="crumbs">
-        <Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>{data.project.name}</Link> / <span>Cost control</span>
-      </nav>
-      <div className="page-head">
-        <div>
-          <h1>Cost control</h1>
-          <p className="muted">
-            {admin
-              ? 'Budget, value of work done, costs and forecast final cost for this project.'
-              : 'Record costs from site with a photo of the receipt. Your admins see the budget and totals.'}
-          </p>
-        </div>
-        <button className="btn primary" onClick={() => setEdit({})}>+ Add cost</button>
-      </div>
+      <PageHead title={admin ? 'Cost control' : 'Costs & variations'} sub={sub}>
+        <button className="btn primary sp-soft" onClick={() => setEdit({})}>+ Add cost</button>
+      </PageHead>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success"><span>{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
 
       {admin && (
-        <div className="segmented" role="tablist">
-          {[['overview', 'Overview'], ['costs', `Costs (${data.costs.length})`], ['variations', 'Variations'], ['payments', `Payments (${data.applications.length})`], ['budget', 'Budget']].map(([k, label]) => (
-            <label key={k} className={tab === k ? 'on' : ''}>
-              <input type="radio" name="tab" checked={tab === k} onChange={() => setTab(k)} /> {label}
-            </label>
-          ))}
-        </div>
+        <UTabs
+          tabs={[['overview', 'Overview'], ['costs', 'Costs', data.costs.length], ['variations', 'Variations', variations || null], ['payments', 'Payments', data.applications.length || null], ['budget', 'Budget']]}
+          value={tab}
+          onChange={setTab}
+        />
       )}
 
-      {admin && tab === 'overview' && <Overview data={data} onSetup={() => setTab('budget')} />}
+      {admin && tab === 'overview' && <Overview data={data} onSetup={() => setTab('budget')} onTab={setTab} />}
       {admin && tab === 'variations' && <VariationsPanel projectId={id} admin setNotice={(m) => { setNotice(m); load(); }} />}
       {admin && tab === 'payments' && <Applications data={data} reload={load} setNotice={setNotice} />}
       {admin && tab === 'budget' && <BudgetEditor data={data} onSaved={(msg) => { setNotice(msg); load(); }} />}
@@ -122,12 +118,12 @@ export default function CostPage() {
 
 // ------------------------------------------------------------------ overview
 
-function Overview({ data, onSetup }) {
+function Overview({ data, onSetup, onTab }) {
   const cur = data.currency;
   const t = data.totals;
   if (!data.lines.length) {
     return (
-      <section className="card empty-state">
+      <section className="sp-empty">
         <h2>Set up the budget</h2>
         <p className="muted">Start from your programme's sections, import your BOQ from Excel, or type the amounts. Then record costs from site and Proj4D compares them with the value of work done.</p>
         <button className="btn primary" onClick={onSetup}>Set up the budget</button>
@@ -135,26 +131,47 @@ function Overview({ data, onSetup }) {
     );
   }
   const over = t.variance < 0;
+  const ahead = t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01;
+  const worst = [...data.lines].filter((l) => l.status !== 'ok' && l.kind !== 'contingency').sort((a, b) => a.variance - b.variance || b.cost - b.value - (a.cost - a.value))[0];
+  const lineName = (lid) => data.lines.find((l) => l.id === lid)?.name;
+  const recent = data.costs.slice(0, 5);
   return (
     <>
-      <div className="kpi-row">
-        <div className="stat"><div className="stat-label">Budget</div><div className="stat-value">{fmtShort(t.budget, cur)}</div><div className="stat-sub">{t.variations ? `${fmtShort(t.original_budget, cur)} + ${fmtShort(t.variations, cur)} variations` : t.contingency ? `incl. ${fmtShort(t.contingency, cur)} contingency` : 'no contingency'}</div></div>
-        <div className="stat"><div className="stat-label">Value of work done</div><div className="stat-value">{fmtShort(t.value, cur)}</div><div className="stat-sub">{pct(t.progress)} of the work · planned {fmtShort(t.planned_value, cur)}</div></div>
-        <div className="stat"><div className="stat-label">Cost to date</div><div className={`stat-value ${t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 ? 'bad' : ''}`}>{fmtShort(t.cost, cur)}</div><div className="stat-sub">{pct(t.spent_pct)} of the budget</div></div>
-        <div className="stat"><div className="stat-label">Forecast final cost</div><div className={`stat-value ${over ? 'bad' : ''}`}>{fmtShort(t.forecast, cur)}</div><div className="stat-sub">{over ? `${fmtShort(-t.variance, cur)} over budget` : t.variance > 0 ? `${fmtShort(t.variance, cur)} under budget` : 'on budget'}</div></div>
-      </div>
-      {data.applications.length > 0 && <PaymentStrip data={data} />}
-      {t.cost > t.value * 1.05 && t.cost - t.value > t.budget * 0.01 && (
-        <div className="note warn"><span><b>Cost is running ahead of the work done:</b> {fmtMoney(t.cost, cur)} spent for {fmtMoney(t.value, cur)} of work. Check the lines marked below.</span></div>
-      )}
-      <section className="card">
-        <h2 className="no-margin">Planned value, value of work done and cost</h2>
-        <p className="muted small">Planned value follows the programme dates. Value of work done is each line's budget × its progress from the daily reports.</p>
-        <CostChart data={data.curve} cur={cur} asOf={data.as_of} />
+      <section className="card sp-figs" aria-label="Key figures">
+        <div className="sp-fig"><span className="lbl">Budget</span><b>{fmtShort(t.budget, cur)}</b><span className="sub">{t.variations ? `${fmtShort(t.original_budget, cur)} + ${fmtShort(t.variations, cur)} variations` : t.contingency ? `incl. ${fmtShort(t.contingency, cur)} contingency` : 'no contingency'}</span></div>
+        <div className="sp-fig"><span className="lbl">Value of work done</span><b>{fmtShort(t.value, cur)}</b><span className="sub">{pct(t.progress)} of the work · planned {fmtShort(t.planned_value, cur)}</span></div>
+        <div className="sp-fig"><span className="lbl">Cost to date</span><b className={ahead ? 'bad' : ''}>{fmtShort(t.cost, cur)}</b><span className="sub">{pct(t.spent_pct)} of the budget</span></div>
+        <div className="sp-fig"><span className="lbl">Forecast final cost</span><b className={over ? 'bad' : ''}>{fmtShort(t.forecast, cur)}</b><span className={`sub ${over ? 'bad' : ''}`}>{over ? `${fmtShort(-t.variance, cur)} over budget` : t.variance > 0 ? `${fmtShort(t.variance, cur)} under budget` : 'on budget'}</span></div>
       </section>
-      <section className="card">
-        <h2 className="no-margin">By budget line</h2>
-        <LineCards data={data} />
+      {data.applications.length > 0 && <PaymentStrip data={data} />}
+      {ahead && (
+        <div className="sp-warn">
+          <span className="dot" aria-hidden="true" />
+          <span><b>Cost is running ahead of the work done.</b> <span className="sp-warn-more">{fmtShort(t.cost, cur)} spent for {fmtShort(t.value, cur)} of work{worst ? `, mostly on ${worst.name}` : ''}.</span></span>
+          <a href="#cost-lines">See the lines</a>
+        </div>
+      )}
+      <div className="sp-grid">
+        <section className="card">
+          <div className="sp-card-head"><h2>Planned value, value of work done and cost</h2></div>
+          <CostChart data={data.curve} cur={cur} asOf={data.as_of} />
+          <p className="muted small no-margin">Planned value follows the programme dates. Value of work done is each line's budget × its progress from the daily reports.</p>
+        </section>
+        <section className="card">
+          <div className="sp-card-head"><h2>Latest costs</h2>{data.costs.length > 0 && <button className="linkish" onClick={() => onTab('costs')}>All {data.costs.length}</button>}</div>
+          {recent.length === 0 && <p className="muted no-margin">No costs recorded yet. Use “+ Add cost” for invoices, plant hire, labour and materials bought on site.</p>}
+          {recent.map((c) => (
+            <div key={c.id} className="sp-li">
+              <span className="sp-ico"><Icon name="receipt" size={16} /></span>
+              <div className="t"><div>{c.description}</div><div className="muted">{lineName(c.line_id) || 'No budget line'} · {fmtDate(c.date, { weekday: 'short', day: 'numeric', month: 'short' })}</div></div>
+              <span className="v">{fmtShort(c.amount, cur)}</span>
+            </div>
+          ))}
+        </section>
+      </div>
+      <section className="card sp-flush" id="cost-lines">
+        <div className="sp-card-head"><h2>By budget line</h2><span className="muted desk-only-inline">Forecast = cost to date + the budget for the work still to do</span></div>
+        <div className="cost-cards-wrap"><LineCards data={data} /></div>
         <div className="table-scroll cost-lines-wide">
           <table className="table cost-lines">
             <thead>
@@ -194,7 +211,7 @@ function Overview({ data, onSetup }) {
             </tbody>
           </table>
         </div>
-        <p className="muted small">Forecast = cost to date + the budget for the work still to do. A line only shows a saving once its work is complete.</p>
+        <p className="muted small sp-foot">A line only shows a saving once its work is complete.</p>
       </section>
     </>
   );

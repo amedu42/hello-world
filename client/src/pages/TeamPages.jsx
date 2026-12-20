@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { SignatureCard } from '../components/Signature.jsx';
+import { MoreMenu, PageHead, SearchBox, Seg, SettingsTabs } from '../components/SectionPage.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -12,6 +13,8 @@ const genPassword = () => {
   return [...a].map((n) => chars[n % chars.length]).join('');
 };
 const fmtDateTime = (s) => (s ? fmtDate(s.slice(0, 10)) : 'Never');
+const initials = (n) => (n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const hue = (n) => [...(n || '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
 // ------------------------------------------------------------------ Team
 
@@ -22,6 +25,8 @@ export function TeamPage() {
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [filter, setFilter] = useState('all');
+  const [q, setQ] = useState('');
 
   const load = useCallback(() => api.get('/api/auth/team').then(setData).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -39,106 +44,112 @@ export function TeamPage() {
     }
   };
 
+  const users = data?.users || [];
+  const invites = data?.invitations || [];
+  const s = q.trim().toLowerCase();
+  const shown = users.filter((u) => (filter === 'all' || (filter === 'admin' ? u.role === 'admin' : u.role !== 'admin')) && (!s || `${u.name} ${u.email}`.toLowerCase().includes(s)));
+  const nAdmins = users.filter((u) => u.role === 'admin').length;
+  const resend = (u) => act(async () => setNotice(inviteResult(await api.post(`/api/auth/team/${u.id}/invite`), u.email)), null);
+  const setRole = (u, role) => act(() => api.put(`/api/auth/team/${u.id}`, { role }), `${u.name} is now ${role === 'admin' ? 'a global admin' : 'a member'}.`);
+  const remove = (u) =>
+    confirm(u.other_companies ? `Remove ${u.name} from ${me.company.name}? They keep their Proj4D account for their other companies.` : `Remove ${u.name}? They will no longer be able to log in.`) &&
+    act(() => api.del(`/api/auth/team/${u.id}`), `${u.name} was removed.`);
+
   return (
-    <>
-      <nav className="crumbs"><Link to="/">Projects</Link> / <span>Team</span></nav>
-      <div className="page-head">
-        <div>
-          <h1>Team</h1>
-          <p className="muted">People at {me.company.name} who can log in. Global admins run the company and every project; members work on the projects you choose, as project admin or project member.</p>
-        </div>
-        {isAdmin && <button className="btn primary" onClick={() => setModal({ type: 'add' })}>+ Add person</button>}
-      </div>
+    <div className="team-page">
+      <PageHead
+        title="Team"
+        sub={data ? `${users.length} ${users.length === 1 ? 'person' : 'people'}${invites.length ? ` · ${invites.length} invitation${invites.length === 1 ? '' : 's'} waiting` : ''} · ${me.company.name}` : me.company.name}
+      >
+        {isAdmin && <button className="btn primary" onClick={() => setModal({ type: 'add' })}>+ Add<span className="desk-only-inline"> person</span></button>}
+      </PageHead>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success stack-note"><span className="break">{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       {data?.billing && <SeatNote billing={data.billing} users={data.users} isAdmin={isAdmin} />}
       {!data ? <Spinner label="Loading…" /> : (
-        <section className="card">
-          <div className="table-scroll">
-            <table className="table stack-mobile">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Projects</th><th>Last login</th>{isAdmin && <th />}</tr></thead>
-              <tbody>
-                {data.users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="cell-title"><b>{u.name}</b>{u.id === data.me && <span className="badge sm">you</span>}{u.must_change_password && <span className="badge sm">temporary password</span>}{!u.last_login && !u.must_change_password && <span className="badge sm">invited</span>}{u.paused && <span className="badge sm warn-badge" title="Over the plan's member limit: can't log in until the plan is upgraded">paused</span>}</td>
-                    <td data-label="Email" className="break">{u.email}</td>
-                    <td data-label="Role">
-                      {isAdmin && u.id !== data.me ? (
-                        <select className="inline-select" value={u.role} onChange={(e) => act(() => api.put(`/api/auth/team/${u.id}`, { role: e.target.value }), `${u.name} is now ${e.target.value === 'admin' ? 'a global admin' : 'a member'}.`)}>
-                          <option value="member">Member</option>
-                          <option value="admin">Global admin</option>
-                        </select>
-                      ) : u.role === 'admin' ? 'Global admin' : 'Member'}
-                    </td>
-                    <td data-label="Projects">
-                      <AccessSummary person={u} projects={data.projects} />
-                      {isAdmin && u.role !== 'admin' && (
-                        <>
-                          {' '}
-                          <button className="btn ghost sm" onClick={() => setModal({ type: 'access', user: u })}>Change</button>
-                        </>
-                      )}
-                    </td>
-                    <td className="muted" data-label="Last login">{fmtDateTime(u.last_login)}</td>
-                    {isAdmin && (
-                      <td className="nowrap right">
-                        {u.id !== data.me && (
-                          <>
-                            {!u.last_login && !u.must_change_password ? (
-                              <button className="btn ghost sm" onClick={() => act(async () => setNotice(inviteResult(await api.post(`/api/auth/team/${u.id}/invite`), u.email)), null)}>Resend invite</button>
-                            ) : (
-                              <button className="btn ghost sm" onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>
-                            )}{' '}
-                            <button className="btn ghost sm danger-text" onClick={() => confirm(u.other_companies ? `Remove ${u.name} from ${me.company.name}? They keep their Proj4D account for their other companies.` : `Remove ${u.name}? They will no longer be able to log in.`) && act(() => api.del(`/api/auth/team/${u.id}`), `${u.name} was removed.`)}>Remove</button>
-                          </>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {data.invitations?.length > 0 && (
-            <>
-              <h3 className="team-pending-head">Waiting to accept</h3>
-              <p className="muted small">These people already use Proj4D with another company. They join your team once they accept your invitation.</p>
-              <div className="table-scroll">
-                <table className="table stack-mobile team-pending">
-                  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Projects</th><th>Invited</th>{isAdmin && <th />}</tr></thead>
-                  <tbody>
-                    {data.invitations.map((i) => (
-                      <tr key={i.id}>
-                        <td className="cell-title"><b>{i.name}</b><span className="badge sm">pending</span></td>
-                        <td data-label="Email" className="break">{i.email}</td>
-                        <td data-label="Role">{i.role === 'admin' ? 'Global admin' : 'Member'}</td>
-                        <td data-label="Projects"><AccessSummary person={i} projects={data.projects} /></td>
-                        <td data-label="Invited">{fmtDateTime(i.created_at)}{i.invited_by ? ` by ${i.invited_by}` : ''}</td>
-                        {isAdmin && (
-                          <td className="nowrap right">
-                            <button className="btn ghost sm" onClick={() => act(async () => { const r = await api.post(`/api/auth/team/invitations/${i.id}/resend`); setNotice(r.emailed ? `We've emailed ${i.email} the invitation again.` : `Email couldn't be sent. Ask ${i.name} to log in to Proj4D, where the invitation is waiting.`); })}>Resend</button>{' '}
-                            <button className="btn ghost sm danger-text" onClick={() => confirm(`Cancel the invitation to ${i.name}?`) && act(() => api.del(`/api/auth/team/invitations/${i.id}`), 'Invitation cancelled.')}>Cancel</button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        <div className="sp-grid">
+          <div className="team-main">
+            <section className="card sp-flush">
+              <div className="sp-tools">
+                <Seg options={[['all', 'All', users.length], ['admin', 'Global admins', nAdmins], ['member', 'Members', users.length - nAdmins]]} value={filter} onChange={setFilter} className="desk-only-flex" />
+                <SearchBox value={q} onChange={setQ} placeholder="Search name or email" />
               </div>
-            </>
-          )}
-          <p className="muted small">
-            <b>Global admins</b> create and delete projects, manage the team, billing and company settings, and have full access to every project.{' '}
-            <b>Project admins</b> have full access to their projects, including cost control, approvals and sign-offs, but not to company settings.{' '}
-            <b>Project members</b> file daily reports and site records on their projects; budgets and cost totals, sending RFIs, issuing minutes and
-            approvals are for admins.
-          </p>
-        </section>
+              <div className="tm-row sp-th desk-only" aria-hidden="true"><span>Person</span><span>Role</span><span>Projects</span><span>Last login</span><span /></div>
+              {shown.map((u) => {
+                const projAdmin = u.role !== 'admin' && (u.admin_project_ids || []).length > 0;
+                const invited = !u.last_login && !u.must_change_password;
+                const canEdit = isAdmin && u.id !== data.me;
+                return (
+                  <div key={u.id} className="tm-row">
+                    <div className="tm-person">
+                      <span className="tm-av" style={{ '--h': hue(u.name) }} aria-hidden="true">{initials(u.name)}</span>
+                      <div className="tm-who">
+                        <div className="tm-name"><b>{u.name}</b>{u.id === data.me && <span className="badge sm">you</span>}{u.must_change_password && <span className="badge sm">temporary password</span>}{invited && <span className="badge sm">invited</span>}{u.paused && <span className="badge sm warn-badge" title="Over the plan's member limit: can't log in until the plan is upgraded">paused</span>}</div>
+                        <div className="muted small break">{u.email}</div>
+                      </div>
+                    </div>
+                    <span className="tm-role">
+                      <span className={`sp-chip ${u.role === 'admin' ? 'brand' : ''}`}>{u.role === 'admin' ? 'Global admin' : projAdmin ? 'Project admin' : 'Member'}</span>
+                    </span>
+                    <span className="tm-proj">
+                      {isAdmin && u.role !== 'admin' ? (
+                        <button className="linkish" onClick={() => setModal({ type: 'access', user: u })} title="Change projects"><AccessSummary person={u} projects={data.projects} /></button>
+                      ) : <AccessSummary person={u} projects={data.projects} />}
+                    </span>
+                    <span className="muted tm-last"><span className="phone-only-inline">Last login </span>{fmtDateTime(u.last_login)}</span>
+                    <span className="tm-act">
+                      {canEdit && (
+                        <MoreMenu label={`Actions for ${u.name}`}>
+                          {u.role !== 'admin' && <button onClick={() => setModal({ type: 'access', user: u })}>Change projects</button>}
+                          {u.role === 'admin' ? <button onClick={() => setRole(u, 'member')}>Make a member</button> : <button onClick={() => setRole(u, 'admin')}>Make a global admin</button>}
+                          {invited ? <button onClick={() => resend(u)}>Resend invitation</button> : <button onClick={() => setModal({ type: 'reset', user: u })}>Reset password</button>}
+                          <button className="danger" onClick={() => remove(u)}>Remove from team</button>
+                        </MoreMenu>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+              {!shown.length && <p className="muted sp-foot">No one matches.</p>}
+            </section>
+
+            {invites.length > 0 && (
+              <section className="card sp-flush">
+                <div className="sp-card-head"><h2>Invitations waiting</h2><span className="muted">They already use Proj4D with another company and join once they accept.</span></div>
+                {invites.map((i) => (
+                  <div key={i.id} className="tm-inv">
+                    <span className="tm-av" style={{ '--h': hue(i.name) }} aria-hidden="true">{initials(i.name)}</span>
+                    <div className="tm-who">
+                      <b>{i.name}</b>
+                      <div className="muted small break">{i.email} · invited {fmtDateTime(i.created_at)}{i.invited_by ? ` by ${i.invited_by}` : ''}</div>
+                    </div>
+                    <span className={`sp-chip ${i.role === 'admin' ? 'brand' : ''} desk-only-inline`}>{i.role === 'admin' ? 'Global admin' : 'Member'}</span>
+                    {isAdmin && (
+                      <span className="tm-inv-act">
+                        <button className="linkish" onClick={() => act(async () => { const r = await api.post(`/api/auth/team/invitations/${i.id}/resend`); setNotice(r.emailed ? `We've emailed ${i.email} the invitation again.` : `Email couldn't be sent. Ask ${i.name} to log in to Proj4D, where the invitation is waiting.`); })}>Resend</button>
+                        <button className="linkish muted-link" onClick={() => confirm(`Cancel the invitation to ${i.name}?`) && act(() => api.del(`/api/auth/team/invitations/${i.id}`), 'Invitation cancelled.')}>Cancel</button>
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </section>
+            )}
+          </div>
+
+          <aside className="sp-aside">
+            <section className="card tm-roles">
+              <h2>Who can do what</h2>
+              <div className="sp-li"><div className="t"><div>Global admin</div><div className="muted">Creates and deletes projects; manages the team, billing and company settings; full access to every project.</div></div></div>
+              <div className="sp-li"><div className="t"><div>Project admin</div><div className="muted">Full access to their projects, including cost control, approvals and sign-offs, but not company settings.</div></div></div>
+              <div className="sp-li"><div className="t"><div>Member</div><div className="muted">Files daily reports and site records on their projects. Budgets and cost totals, RFIs, minutes and approvals are for admins.</div></div></div>
+            </section>
+          </aside>
+        </div>
       )}
       {modal?.type === 'add' && <AddPersonModal projects={data?.projects || []} onClose={() => setModal(null)} onDone={(msg) => { setModal(null); setNotice(msg); load(); }} />}
       {modal?.type === 'access' && <AccessModal user={modal.user} projects={data?.projects || []} onClose={() => setModal(null)} onDone={(msg) => { setModal(null); setNotice(msg); load(); }} />}
       {modal?.type === 'reset' && <ResetModal user={modal.user} onClose={() => setModal(null)} onDone={(msg) => { setModal(null); setNotice(msg); }} />}
-    </>
+    </div>
   );
 }
 
@@ -360,7 +371,9 @@ export function AccountPage() {
     }
   };
   return (
-    <div className="narrow">
+    <div className="narrow-wide">
+      <SettingsTabs isAdmin={me.user.role === 'admin'} />
+      <div className="narrow">
       <h1>Your account</h1>
       <p className="muted">{me.user.name} · {me.user.email} · {me.company.name}</p>
       {me.user.must_change_password && <div className="note warn"><span>You're using a temporary password. Please choose your own to continue.</span></div>}
@@ -385,6 +398,7 @@ export function AccountPage() {
           <div><button className="btn primary">Change password</button></div>
         </form>
       </section>
+      </div>
     </div>
   );
 }

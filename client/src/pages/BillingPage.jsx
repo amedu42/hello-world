@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
+import { SettingsTabs } from '../components/SectionPage.jsx';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
 
 const FEATURES = {
@@ -45,7 +46,7 @@ function paymentLabel(p, plans) {
 }
 
 export default function BillingPage() {
-  const { reload } = useAuth();
+  const { me, reload } = useAuth();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -172,7 +173,7 @@ export default function BillingPage() {
 
   return (
     <div className="billing">
-      <nav className="crumbs"><Link to="/">Projects</Link> / <span>Plan &amp; billing</span></nav>
+      <SettingsTabs isAdmin={me?.user.role === 'admin'} />
       <div className="page-head">
         <div>
           <h1>Plan &amp; billing</h1>

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { PeriodPdfModal } from '../components/AttendancePdfModal.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { Icon } from '../components/AppShell.jsx';
+import { DayPager, MoreMenu, PageHead, SearchBox } from '../components/SectionPage.jsx';
 
-const shiftDate = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 export const fmtQty = (n) => (n == null ? '–' : (Math.round(n * 1000) / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 }));
 const UNITS = ['bags', 'tonnes', 'kg', 'm³', 'm²', 'm', 'litres', 'no.', 'rolls', 'sheets', 'lengths', 'loads', 'trips', 'pairs', 'drums', 'pallets'];
 
@@ -19,6 +20,7 @@ export default function MaterialsPage() {
   const [manageOpen, setManageOpen] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [stockQ, setStockQ] = useState('');
+  const [showTable, setShowTable] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -56,101 +58,116 @@ export default function MaterialsPage() {
   if (!data) return <Spinner label="Loading materials…" />;
   const day = data.day;
 
-  return (
-    <div className="register">
-      <nav className="crumbs">
-        <Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>{data.project.name}</Link> / <span>Materials</span>
-      </nav>
-      <div className="page-head">
-        <div>
-          <h1>Materials register</h1>
-          <p className="muted">Record deliveries and what was used each day. Stock on hand updates automatically.</p>
-        </div>
-        <div className="row gap wrap head-actions">
-          {data.materials.length > 0 && <button className="btn ghost" onClick={() => setPdfOpen(true)}>Download PDF</button>}
-          <button className="btn ghost" onClick={() => setManageOpen(true)}>Manage materials</button>
-        </div>
-      </div>
+  const low = active.filter((m) => m.low || m.negative);
+  const moves = day ? [...day.deliveries, ...day.usage].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || x.id - y.id) : [];
+  const n = (t) => moves.filter((m) => m.type === t).length;
+  const sub = data.materials.length ? `${active.length} material${active.length === 1 ? '' : 's'}${low.length ? ` · ${low.length} low on stock` : ''}` : 'Deliveries, usage and stock on hand';
 
-      <div className="date-nav card">
-        <button className="icon-btn big" onClick={() => goDate(shiftDate(date, -1))} aria-label="Previous day">‹</button>
-        <div className="date-nav-main">
-          <div className="date-nav-label">{isToday ? 'Today' : fmtDate(date, { weekday: 'long' })}</div>
-          <input type="date" value={date} max={todayISO()} onChange={(e) => e.target.value && goDate(e.target.value)} aria-label="Date" />
-        </div>
-        <button className="icon-btn big" onClick={() => goDate(shiftDate(date, 1))} disabled={date >= todayISO()} aria-label="Next day">›</button>
-        {!isToday && <button className="btn ghost sm" onClick={() => goDate(todayISO())}>Today</button>}
-      </div>
+  return (
+    <div className="register mat-page">
+      <PageHead title="Materials" sub={sub}>
+        <DayPager date={date} onChange={goDate} />
+        <MoreMenu>
+          <button onClick={() => setManageOpen(true)}>Manage materials</button>
+          {data.materials.length > 0 && <button onClick={() => setPdfOpen(true)}>Download PDF</button>}
+          {day && day.movement_count > 0 && <button onClick={() => setShowTable((v) => !v)}>{showTable ? 'Hide' : 'Show'} the day table</button>}
+        </MoreMenu>
+        {data.materials.length > 0 && (
+          <>
+            <button className="btn ghost desk-only-flex" onClick={() => setEntry({ type: 'used' })}>Record usage</button>
+            <button className="btn primary desk-only-flex" onClick={() => setEntry({ type: 'delivered' })}>+ Record delivery</button>
+          </>
+        )}
+      </PageHead>
 
       <ErrorNote error={error} onClose={() => setError(null)} />
       {warning && <div className="note warn"><span>{warning}</span><button className="icon-btn" onClick={() => setWarning(null)} aria-label="Dismiss">✕</button></div>}
 
       {data.materials.length === 0 ? (
-        <section className="card empty-inline">
+        <section className="sp-empty">
           <h2>Add your materials first</h2>
           <p className="muted">List the materials you track on this project (with units and current stock). Then record deliveries and usage each day.</p>
           <button className="btn primary" onClick={() => setManageOpen(true)}>Add materials</button>
         </section>
       ) : (
         <>
-          <div className="mat-actions">
-            <button className="btn primary lg" onClick={() => setEntry({ type: 'delivered' })}>+ Record delivery</button>
-            <button className="btn ghost lg" onClick={() => setEntry({ type: 'used' })}>+ Record usage</button>
+          <div className="mat-quick phone-only">
+            <button className="btn mat-in" onClick={() => setEntry({ type: 'delivered' })}>+ Delivery</button>
+            <button className="btn ghost" onClick={() => setEntry({ type: 'used' })}>− Usage</button>
           </div>
 
-          <section className="card">
-            <h2>{isToday ? "Today's" : fmtDate(date, { day: 'numeric', month: 'short' })} movements</h2>
-            {!day || day.movement_count === 0 ? (
-              <p className="muted">Nothing recorded for this day yet.</p>
-            ) : (
-              <>
-                <div className="table-scroll">
-                  <table className="table stack-mobile">
-                    <thead><tr><th>Material</th><th className="num">Opening</th><th className="num">Received</th><th className="num">Used</th><th className="num">Wasted</th><th className="num">Closing</th></tr></thead>
-                    <tbody>
-                      {day.rows.map((r) => (
-                        <tr key={r.material_id}>
-                          <td className="cell-title">{r.name} <span className="muted small">({r.unit})</span></td>
-                          <td className="num" data-label="Opening">{fmtQty(r.opening)}</td>
-                          <td className="num pos" data-label="Received">{r.delivered ? `+${fmtQty(r.delivered)}` : '–'}</td>
-                          <td className="num" data-label="Used">{r.used ? `−${fmtQty(r.used)}` : '–'}</td>
-                          <td className="num" data-label="Wasted">{r.wasted ? `−${fmtQty(r.wasted)}` : '–'}</td>
-                          <td className="num" data-label="Closing"><b className={r.negative || r.low ? 'neg' : ''}>{fmtQty(r.closing)}</b>{r.negative ? <span className="stock-tag bad">check</span> : r.low ? <span className="stock-tag low">low</span> : null}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <MovementList title="Deliveries" items={day.deliveries} onEdit={setEntry} onDelete={remove} />
-                <MovementList title="Used & wasted" items={day.usage} onEdit={setEntry} onDelete={remove} />
-              </>
-            )}
-          </section>
+          {low.length > 0 && (
+            <div className="sp-warn">
+              <span className="dot" aria-hidden="true" />
+              <span><b>{low.length === 1 ? '1 material is' : `${low.length} materials are`} {low.some((m) => m.negative) ? 'low or need checking' : 'below the reorder level'}:</b> <span className="sp-warn-more">{low.slice(0, 4).map((m) => m.name).join(', ')}{low.length > 4 ? ` and ${low.length - 4} more` : ''}</span></span>
+            </div>
+          )}
 
-          <section className="card">
-            <div className="row between wrap gap">
-              <h2>Stock on hand {isToday ? '' : `at end of ${fmtDate(date, { day: 'numeric', month: 'short' })}`}</h2>
-              {active.length > 8 && <input className="search sm" placeholder="Search materials…" value={stockQ} onChange={(e) => setStockQ(e.target.value)} aria-label="Search materials" />}
-            </div>
-            <div className="table-scroll">
-              <table className="table stack-mobile">
-                <thead><tr><th>Material</th><th className="num">In stock</th><th className="num">Reorder at</th><th>Last delivery</th></tr></thead>
-                <tbody>
-                  {stockShown.map((m) => (
-                    <tr key={m.id} className={m.negative ? 'row-bad' : m.low ? 'row-low' : ''}>
-                      <td className="cell-title">{m.name}</td>
-                      <td className="num" data-label="In stock">
-                        <b>{fmtQty(m.stock)}</b> {m.unit}
-                        {m.negative ? <span className="stock-tag bad">check records</span> : m.low ? <span className="stock-tag low">low</span> : null}
-                      </td>
-                      <td className="num muted" data-label="Reorder at">{m.reorder_level != null ? `${fmtQty(m.reorder_level)} ${m.unit}` : '–'}</td>
-                      <td className="muted" data-label="Last delivery">{m.last_delivery ? fmtDate(m.last_delivery) : 'None yet'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <div className="sp-grid mat-grid">
+            <section className="card sp-flush mat-stock">
+              <div className="sp-card-head">
+                <h2>Stock on hand{isToday ? '' : ` at end of ${fmtDate(date, { day: 'numeric', month: 'short' })}`}</h2>
+                {active.length > 8 && <SearchBox value={stockQ} onChange={setStockQ} placeholder="Search materials" />}
+              </div>
+              <div className="mat-row sp-th mat-th" aria-hidden="true"><span>Material</span><span className="num">In stock</span><span>Level</span><span className="num">Reorder at</span><span>Last delivery</span></div>
+              {stockShown.map((m) => {
+                const scale = m.reorder_level ? Math.max(m.stock, m.reorder_level * 3) : null;
+                const bad = m.low || m.negative;
+                return (
+                  <div key={m.id} className={`mat-row ${bad ? 'bad' : ''}`}>
+                    <div className="mat-name"><b>{m.name}</b>{m.negative ? <span className="sp-chip bad">Check records</span> : m.low ? <span className="sp-chip bad">Low</span> : null}</div>
+                    <span className="num mat-qty"><b>{fmtQty(m.stock)}</b> <span className="muted">{m.unit}</span></span>
+                    <div className="mat-level">
+                      {scale ? (
+                        <div className="sp-bar" title={`Reorder at ${fmtQty(m.reorder_level)} ${m.unit}`}>
+                          <i className={bad ? 'bad' : ''} style={{ width: `${Math.max(0, Math.min(100, (m.stock / scale) * 100))}%` }} />
+                          <b style={{ left: `${(m.reorder_level / scale) * 100}%` }} />
+                        </div>
+                      ) : <span className="muted small">No reorder level</span>}
+                    </div>
+                    <span className={`num muted mat-reorder ${m.reorder_level == null ? 'none' : ''}`}><span className="phone-only-inline">Reorder at </span>{m.reorder_level != null ? `${fmtQty(m.reorder_level)} ${m.unit}` : '–'}</span>
+                    <span className="muted mat-last"><span className="phone-only-inline">Last delivery </span>{m.last_delivery ? fmtDate(m.last_delivery, { weekday: 'short', day: 'numeric', month: 'short' }) : 'None yet'}</span>
+                  </div>
+                );
+              })}
+              {!stockShown.length && <p className="muted sp-foot">No material matches.</p>}
+            </section>
+
+            <section className="card mat-day">
+              <div className="sp-card-head"><h2>{isToday ? 'Today' : fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</h2><span className="muted">{moves.length ? `${moves.length} entr${moves.length === 1 ? 'y' : 'ies'}` : ''}</span></div>
+              {moves.length === 0 && <p className="muted no-margin">Nothing recorded for this day yet.</p>}
+              {moves.map((m) => <Move key={m.id} m={m} isToday={isToday} onEdit={setEntry} onDelete={remove} />)}
+              {moves.length > 0 && (
+                <div className="sp-li mat-tally">
+                  <span className="muted">Received <b>{n('delivered')}</b> · used <b>{n('used')}</b>{n('wasted') ? <> · wasted <b>{n('wasted')}</b></> : null}</span>
+                  <button className="linkish v" onClick={() => setShowTable((v) => !v)}>{showTable ? 'Hide day table' : 'Day table'}</button>
+                </div>
+              )}
+            </section>
+          </div>
+
+          {showTable && day && day.movement_count > 0 && (
+            <section className="card sp-flush">
+              <div className="sp-card-head"><h2>{isToday ? "Today's" : fmtDate(date, { day: 'numeric', month: 'short' })} movements by material</h2><button className="linkish" onClick={() => setShowTable(false)}>Hide</button></div>
+              <div className="table-scroll">
+                <table className="table stack-mobile">
+                  <thead><tr><th>Material</th><th className="num">Opening</th><th className="num">Received</th><th className="num">Used</th><th className="num">Wasted</th><th className="num">Closing</th></tr></thead>
+                  <tbody>
+                    {day.rows.map((r) => (
+                      <tr key={r.material_id}>
+                        <td className="cell-title">{r.name} <span className="muted small">({r.unit})</span></td>
+                        <td className="num" data-label="Opening">{fmtQty(r.opening)}</td>
+                        <td className="num pos" data-label="Received">{r.delivered ? `+${fmtQty(r.delivered)}` : '–'}</td>
+                        <td className="num" data-label="Used">{r.used ? `−${fmtQty(r.used)}` : '–'}</td>
+                        <td className="num" data-label="Wasted">{r.wasted ? `−${fmtQty(r.wasted)}` : '–'}</td>
+                        <td className="num" data-label="Closing"><b className={r.negative || r.low ? 'neg' : ''}>{fmtQty(r.closing)}</b>{r.negative ? <span className="stock-tag bad">check</span> : r.low ? <span className="stock-tag low">low</span> : null}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </>
       )}
 
@@ -187,25 +204,25 @@ export default function MaterialsPage() {
   );
 }
 
-function MovementList({ title, items, onEdit, onDelete }) {
-  if (!items.length) return null;
+const ICON = { delivered: ['in', 'arrowdown'], used: ['', 'arrowup'], wasted: ['waste', 'trash'] };
+const at = (ts) => (ts ? new Date(`${ts.replace(' ', 'T')}Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+
+/** One delivery, usage or wastage entry in the day's timeline. */
+function Move({ m, isToday, onEdit, onDelete }) {
+  const [cls, icon] = ICON[m.type] || ICON.used;
+  const sign = m.type === 'delivered' ? '+' : '−';
+  const detail = [m.type === 'delivered' && m.supplier, m.type === 'delivered' && m.reference && `Note ${m.reference}`, m.activity_name, m.location, m.notes, m.recorded_by && `by ${m.recorded_by}`, isToday && at(m.created_at)].filter(Boolean).join(' · ');
   return (
-    <div className="mv-list">
-      <h4>{title}</h4>
-      {items.map((m) => (
-        <div key={m.id} className={`mv-row ${m.type}`}>
-          <div className="mv-main">
-            <div><b>{fmtQty(m.quantity)} {m.unit}</b> {m.material}{m.type === 'wasted' && <span className="stock-tag low">wasted</span>}</div>
-            <div className="muted small">
-              {[m.type === 'delivered' && m.supplier, m.type === 'delivered' && m.reference && `Note ${m.reference}`, m.activity_name, m.location, m.notes, m.recorded_by && `by ${m.recorded_by}`].filter(Boolean).join(' · ')}
-            </div>
-          </div>
-          <div className="mv-actions">
-            <button className="btn ghost sm" onClick={() => onEdit(m)}>Edit</button>
-            <button className="icon-btn danger" onClick={() => onDelete(m)} aria-label="Delete">✕</button>
-          </div>
-        </div>
-      ))}
+    <div className="sp-li mat-move">
+      <span className={`sp-ico ${cls}`}><Icon name={icon} size={16} /></span>
+      <div className="t">
+        <div>{m.material} <span className={`mat-q ${cls}`}>{sign}{fmtQty(m.quantity)} {m.unit}{m.type === 'wasted' ? ' wasted' : ''}</span></div>
+        {detail && <div className="muted">{detail}</div>}
+      </div>
+      <div className="mat-move-act">
+        <button className="icon-btn" onClick={() => onEdit(m)} aria-label="Edit entry"><Icon name="edit" size={15} /></button>
+        <button className="icon-btn danger" onClick={() => onDelete(m)} aria-label="Delete entry"><Icon name="close" size={15} /></button>
+      </div>
     </div>
   );
 }

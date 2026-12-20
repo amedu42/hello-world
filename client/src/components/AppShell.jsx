@@ -37,6 +37,10 @@ const PATHS = {
   sparkle: <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   billing: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>,
   account: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></>,
+  receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>,
+  arrowdown: <path d="M12 4v14M6 12l6 6 6-6" />,
+  arrowup: <path d="M12 20V6M6 12l6-6 6 6" />,
+  trash: <path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
 };
 export function Icon({ name, size = 18, stroke = 2 }) {
   return (
