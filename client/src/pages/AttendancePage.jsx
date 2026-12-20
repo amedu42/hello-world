@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import AttendancePdfModal from '../components/AttendancePdfModal.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { DayPager, MoreMenu, PageHead, SearchBox, Seg } from '../components/SectionPage.jsx';
 
 const STATUS = [
   { key: 'present', label: 'Present', short: 'P' },
   { key: 'late', label: 'Late', short: 'L' },
   { key: 'absent', label: 'Absent', short: 'A' },
 ];
-const shiftDate = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
 const nowHHMM = () => new Date().toTimeString().slice(0, 5);
 
 export default function AttendancePage() {
@@ -132,155 +132,152 @@ export default function AttendancePage() {
   const absentees = rows.filter((r) => r.status === 'absent');
   const reasons = data.reasons;
 
-  return (
-    <div className="register">
-      <nav className="crumbs">
-        <Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>{data.project.name}</Link> / <span>Attendance</span>
-      </nav>
-      <div className="page-head">
-        <div>
-          <h1>Attendance register</h1>
-          <p className="muted">
-            {data.taken ? `Taken by ${data.taken_by}` : isToday ? "Today's register hasn't been taken yet." : 'No register was taken on this day.'}
-          </p>
-        </div>
-        <div className="row gap wrap head-actions">
-          <button className="btn ghost" onClick={() => setPeriodOpen(true)}>Period register PDF</button>
-          <button className="btn ghost" onClick={() => setWorkforceOpen(true)}>Manage workforce</button>
-        </div>
-      </div>
+  const noReason = absentees.filter((r) => !r.absence_reason).length;
+  const total = rows.length;
+  const onSite = counts.present + counts.late;
+  const canSave = !saving && !(!dirty && data.taken) && !rows.every((r) => !r.status);
+  const saveLabel = saving ? 'Saving…' : data.taken ? 'Save changes' : 'Save register';
+  const status = saved
+    ? `Saved: ${saved.on_site} on site, ${saved.absent} absent`
+    : data.taken
+      ? `Taken by ${data.taken_by}${dirty ? ' · unsaved changes' : ''}`
+      : isToday ? "Today's register hasn't been saved yet" : 'No register was taken on this day';
+  const dayPdf = data.taken && !dirty;
+  const markRest = counts.unmarked > 0 && (
+    <button className="btn ghost att-rest" onClick={markRestPresent}>Mark {counts.unmarked === total ? 'everyone' : `the other ${counts.unmarked}`} present</button>
+  );
+  const split = total > 0 && (
+    <div className="att-split" aria-hidden="true">
+      <i className="present" style={{ flex: counts.present }} /><i className="late" style={{ flex: counts.late }} /><i className="absent" style={{ flex: counts.absent }} /><i style={{ flex: counts.unmarked }} />
+    </div>
+  );
 
-      <div className="date-nav card">
-        <button className="icon-btn big" onClick={() => goDate(shiftDate(date, -1))} aria-label="Previous day">‹</button>
-        <div className="date-nav-main">
-          <div className="date-nav-label">{isToday ? 'Today' : fmtDate(date, { weekday: 'long' })}</div>
-          <input type="date" value={date} max={todayISO()} onChange={(e) => e.target.value && goDate(e.target.value)} aria-label="Register date" />
-        </div>
-        <button className="icon-btn big" onClick={() => goDate(shiftDate(date, 1))} disabled={date >= todayISO()} aria-label="Next day">›</button>
-        {!isToday && <button className="btn ghost sm" onClick={() => goDate(todayISO())}>Today</button>}
-      </div>
+  return (
+    <div className="register att-page">
+      <PageHead title="Attendance" sub={status}>
+        <DayPager date={date} onChange={goDate} />
+        <MoreMenu>
+          <button onClick={() => setWorkforceOpen(true)}>Manage workforce</button>
+          <button onClick={() => setPeriodOpen(true)}>Period register PDF</button>
+          {dayPdf && <a href={`/api/projects/${id}/attendance/${date}/pdf?inline=1`} target="_blank" rel="noreferrer">View this day's PDF</a>}
+          {dayPdf && <a href={`/api/projects/${id}/attendance/${date}/pdf`}>Download this day's PDF</a>}
+        </MoreMenu>
+      </PageHead>
 
       <ErrorNote error={error} onClose={() => setError(null)} />
       {saved && (
         <div className="note success">
           <span>Register saved: <b>{saved.on_site}</b> on site, <b>{saved.absent}</b> absent.</span>
-          <button className="btn ghost sm" onClick={() => navigate(`/projects/${id}`)}>Back to dashboard</button>
-        </div>
-      )}
-
-      {data.taken && (
-        <div className="day-pdf">
-          {dirty ? (
-            <span className="muted small">Save your changes to download this day's register as a PDF.</span>
-          ) : (
-            <>
-              <span className="muted small">This day's register:</span>
-              <a className="btn ghost sm" href={`/api/projects/${id}/attendance/${date}/pdf?inline=1`} target="_blank" rel="noreferrer">View PDF</a>
-              <a className="btn primary sm" href={`/api/projects/${id}/attendance/${date}/pdf`}>Download PDF</a>
-            </>
-          )}
+          <button className="btn ghost sm" onClick={() => navigate(`/projects/${id}`)}>Back to overview</button>
         </div>
       )}
 
       {rows.length === 0 ? (
-        <section className="card empty-inline">
+        <section className="sp-empty">
           <h2>Add your workforce first</h2>
           <p className="muted">The register lists everyone working on this project. Add them once; each morning you just mark who is here.</p>
           <button className="btn primary" onClick={() => setWorkforceOpen(true)}>Add workers</button>
         </section>
       ) : (
-        <>
-          <div className="att-chips" role="tablist" aria-label="Filter by status">
-            {[
-              ['all', 'All', rows.length],
-              ['present', 'Present', counts.present],
-              ['late', 'Late', counts.late],
-              ['absent', 'Absent', counts.absent],
-              ['unmarked', 'Not marked', counts.unmarked],
-            ].map(([k, label, n]) => (
-              <button key={k} role="tab" aria-selected={filter === k} className={`att-chip ${k} ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
-                {label} <b>{n}</b>
-              </button>
-            ))}
-          </div>
-
-          <div className="att-tools">
-            <input className="search sm" placeholder="Search name, trade or employer…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search workers" />
-            {counts.unmarked > 0 && (
-              <button className="btn ghost sm" onClick={markRestPresent}>Mark {counts.unmarked === rows.length ? 'everyone' : `the other ${counts.unmarked}`} present</button>
-            )}
-          </div>
-
-          <section className="card att-list">
-            {groups.map(([trade, list]) => (
-              <div key={trade}>
-                <div className="act-group-head">{trade} <span className="muted">({list.length})</span></div>
-                {list.map((r) => (
-                  <div key={r.worker_id} className={`att-row ${r.status || 'unmarked'}`}>
-                    <div className="att-person">
-                      <div className="att-name">{r.name}{!r.active && <span className="badge sm">left</span>}</div>
-                      {r.employer && <div className="muted small">{r.employer}</div>}
-                    </div>
-                    <div className="att-status" role="group" aria-label={`Attendance for ${r.name}`}>
-                      {STATUS.map((s) => (
-                        <button key={s.key} className={`att-btn ${s.key} ${r.status === s.key ? 'on' : ''}`} aria-pressed={r.status === s.key} onClick={() => setStatus(r, s.key)}>
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>
-                    {r.status === 'late' && (
-                      <div className="att-extra">
-                        <label className="inline-field">Arrived <input type="time" value={r.time_in} onChange={(e) => update(r.worker_id, { time_in: e.target.value })} /></label>
-                        <input className="att-note" placeholder="Note (optional)" value={r.note} onChange={(e) => update(r.worker_id, { note: e.target.value })} />
-                      </div>
-                    )}
-                    {r.status === 'absent' && (
-                      <div className="att-extra">
-                        <select value={r.absence_reason} onChange={(e) => update(r.worker_id, { absence_reason: e.target.value })} aria-label="Reason for absence" className={r.absence_reason ? '' : 'needs'}>
-                          <option value="">Reason…</option>
-                          {Object.entries(reasons).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                        <input className="att-note" placeholder="Note (optional)" value={r.note} onChange={(e) => update(r.worker_id, { note: e.target.value })} />
-                      </div>
-                    )}
-                  </div>
-                ))}
+        <div className="att-grid">
+          <div className="att-main">
+            <section className="card att-sum phone-only">
+              <div className="att-sum-line">
+                <span><b>{onSite}</b> on site</span><span><b>{counts.late}</b> late</span><span><b>{counts.absent}</b> absent</span>
+                {counts.unmarked > 0 && <span className="att-unmarked">{counts.unmarked} not marked</span>}
               </div>
-            ))}
-            {!groups.length && <p className="muted pad">No one matches.</p>}
-          </section>
+              {split}
+              {counts.unmarked > 0 && <button className="linkish att-rest-link" onClick={markRestPresent}>Mark {counts.unmarked === total ? 'everyone' : `the other ${counts.unmarked}`} present</button>}
+            </section>
 
-          <section className="card">
-            <h2>Absentees ({absentees.length})</h2>
-            {absentees.length === 0 ? (
-              <p className="muted">No absentees{counts.unmarked ? ' marked yet' : ''}.</p>
-            ) : (
-              <ul className="absentee-list">
-                {absentees.map((r) => (
-                  <li key={r.worker_id}>
-                    <b>{r.name}</b>
-                    <span className="muted"> · {r.trade || 'General'}{r.employer ? ` · ${r.employer}` : ''}</span>
-                    <span className={`reason ${r.absence_reason ? '' : 'missing'}`}>{reasons[r.absence_reason] || 'No reason selected'}</span>
-                    {r.note && <span className="muted small"> – {r.note}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+            <section className="card sp-flush att-list">
+              <div className="sp-tools">
+                <Seg
+                  className="att-seg"
+                  value={filter}
+                  onChange={setFilter}
+                  label="Filter by status"
+                  options={[['all', 'All', total], ['present', 'Present', counts.present], ['late', 'Late', counts.late], ['absent', 'Absent', counts.absent], ['unmarked', 'Not marked', counts.unmarked]]}
+                />
+                <SearchBox value={q} onChange={setQ} placeholder="Search name, trade or employer" />
+              </div>
+              <div className="att-legend phone-only muted small">P = present · L = late · A = absent</div>
+              {groups.map(([trade, list]) => (
+                <div key={trade}>
+                  <div className="att-group sp-th">{trade} <span>({list.length})</span></div>
+                  {list.map((r) => (
+                    <div key={r.worker_id} className={`att-row ${r.status || 'unmarked'}`}>
+                      <div className="att-person">
+                        <span className="att-dot" aria-hidden="true" />
+                        <div>
+                          <div className="att-name">{r.name}{!r.active && <span className="badge sm">left</span>}</div>
+                          {r.employer && <div className="muted small">{r.employer}</div>}
+                        </div>
+                      </div>
+                      <div className="att-status" role="group" aria-label={`Attendance for ${r.name}`}>
+                        {STATUS.map((st) => (
+                          <button key={st.key} className={`att-btn ${st.key} ${r.status === st.key ? 'on' : ''}`} aria-pressed={r.status === st.key} aria-label={st.label} onClick={() => setStatus(r, st.key)}>
+                            <span className="desk-only-inline">{st.label}</span><span className="phone-only-inline">{st.short}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {r.status === 'late' && (
+                        <div className="att-extra">
+                          <label className="inline-field">Arrived <input type="time" value={r.time_in} onChange={(e) => update(r.worker_id, { time_in: e.target.value })} /></label>
+                          <input className="att-note" placeholder="Note (optional)" value={r.note} onChange={(e) => update(r.worker_id, { note: e.target.value })} />
+                        </div>
+                      )}
+                      {r.status === 'absent' && (
+                        <div className="att-extra">
+                          <select value={r.absence_reason} onChange={(e) => update(r.worker_id, { absence_reason: e.target.value })} aria-label="Reason for absence" className={r.absence_reason ? '' : 'needs'}>
+                            <option value="">Reason…</option>
+                            {Object.entries(reasons).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>
+                          <input className="att-note" placeholder="Note (optional)" value={r.note} onChange={(e) => update(r.worker_id, { note: e.target.value })} />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {!groups.length && <p className="muted pad">No one matches.</p>}
+            </section>
 
-          <section className="card">
-            <Field label="Notes for this register (optional)">
-              <textarea rows={2} value={notes} onChange={(e) => { setNotes(e.target.value); setDirty(true); }} placeholder="e.g. Toolbox talk at 07:30; subcontractor gang arrived at 09:00" />
-            </Field>
-          </section>
-
-          <div className="form-actions">
-            {dirty && <span className="muted small unsaved">Unsaved changes{counts.unmarked ? ` · ${counts.unmarked} not marked` : ''}</span>}
-            <button className="btn primary lg" onClick={save} disabled={saving || (!dirty && data.taken) || rows.every((r) => !r.status)}>
-              {saving ? 'Saving…' : data.taken ? 'Save changes' : 'Save register'}
-            </button>
+            <section className="card phone-only att-notes-phone">
+              <Field label="Notes for this register (optional)">
+                <textarea rows={2} value={notes} onChange={(e) => { setNotes(e.target.value); setDirty(true); }} placeholder="e.g. Toolbox talk at 07:30" />
+              </Field>
+            </section>
           </div>
-        </>
+
+          <aside className="sp-aside att-aside">
+            <section className="card">
+              <h2>{isToday ? "Today's register" : `Register for ${fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}`}</h2>
+              <div className="att-figs">
+                <div><span className="lbl">On site</span><b>{onSite}</b><span className="muted"> of {total}</span></div>
+                <div><span className="lbl">Not marked</span><b className={counts.unmarked ? 'warn' : ''}>{counts.unmarked}</b></div>
+                <div><span className="lbl">Late</span><b className="sm">{counts.late}</b></div>
+                <div><span className="lbl">Absent</span><b className="sm">{counts.absent}</b>{noReason > 0 && <span className="att-noreason"> {noReason} without reason</span>}</div>
+              </div>
+              {split}
+              {markRest}
+              <Field label="Notes (optional)">
+                <textarea rows={2} value={notes} onChange={(e) => { setNotes(e.target.value); setDirty(true); }} placeholder="e.g. Toolbox talk at 07:30; subcontractor gang arrived at 09:00" />
+              </Field>
+              <button className="btn primary lg att-save" onClick={save} disabled={!canSave}>{saveLabel}</button>
+            </section>
+            <section className="card sp-links">
+              <div className="sp-li"><button className="linkish" onClick={() => setWorkforceOpen(true)}>Manage workforce</button><span className="muted">{total} {total === 1 ? 'person' : 'people'}</span></div>
+              <div className="sp-li"><button className="linkish" onClick={() => setPeriodOpen(true)}>Period register PDF</button><span className="muted">any date range</span></div>
+              {dayPdf && <div className="sp-li"><a href={`/api/projects/${id}/attendance/${date}/pdf`}>This day's PDF</a><span className="muted">download</span></div>}
+            </section>
+          </aside>
+
+          <div className="att-bar phone-only-flex">
+            <span className="muted small">{dirty ? `Unsaved${counts.unmarked ? ` · ${counts.unmarked} not marked` : ''}` : data.taken ? 'Saved' : `${counts.unmarked} not marked`}</span>
+            <button className="btn primary" onClick={save} disabled={!canSave}>{saveLabel}</button>
+          </div>
+        </div>
       )}
 
       {periodOpen && <AttendancePdfModal projectId={id} onClose={() => setPeriodOpen(false)} />}

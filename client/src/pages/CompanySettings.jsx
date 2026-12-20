@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../App.jsx';
-import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
+import { ErrorNote, Spinner } from '../components/ui.jsx';
+import { PageHead, SettingsTabs } from '../components/SectionPage.jsx';
 import { prepareImage } from '../images.js';
 
 const DEFAULT_BAND = '#16324f';
@@ -98,85 +98,82 @@ export default function CompanySettings() {
   if (!isAdmin) {
     return (
       <>
-        <nav className="crumbs"><Link to="/">Projects</Link> / <span>Company settings</span></nav>
+        <PageHead title="Company settings" />
         <p className="muted">Only company admins can change the logo and colours.</p>
       </>
     );
   }
 
   return (
-    <>
-      <nav className="crumbs"><Link to="/">Projects</Link> / <span>Company settings</span></nav>
-      <div className="page-head">
-        <div>
-          <h1>Company settings</h1>
-          <p className="muted">Your logo and brand colour appear on every daily report PDF your team downloads.</p>
-        </div>
-      </div>
-      <ErrorNote error={error} onClose={() => setError(null)} />
-      {saved && <div className="note success"><span>Saved. New PDFs will use these settings.</span></div>}
+    <div className="set-page">
+      <SettingsTabs isAdmin />
+      <div className="set-grid">
+        <div className="set-main">
+          <PageHead title="Company & branding" sub="Shown on every PDF, and to your team and clients." />
+          <ErrorNote error={error} onClose={() => setError(null)} />
+          {saved && <div className="note success"><span>Saved. New PDFs will use these settings.</span></div>}
 
-      <div className="settings-grid">
-        <div>
-          <section className="card">
-            <h2>Company name</h2>
-            <Field label="Shown on reports and to your team">
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-            </Field>
-          </section>
+          <section className="card set-card">
+            <div className="set-sec">
+              <label className="set-label" htmlFor="set-name">Company name</label>
+              <input id="set-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+            </div>
 
-          <section className="card">
-            <h2>Logo</h2>
-            <div className="logo-row">
-              <div className="logo-box">{logoUrl ? <img src={logoUrl} alt="Company logo" /> : <span className="muted small">No logo</span>}</div>
-              <div className="stack">
-                <label className="btn ghost">
-                  <input type="file" accept="image/*" hidden onChange={(e) => { uploadLogo(e.target.files[0]); e.target.value = ''; }} />
-                  {busy === 'logo' ? <Spinner label="Uploading…" /> : logoUrl ? 'Replace logo' : 'Upload logo'}
-                </label>
-                {logoUrl && <button className="btn ghost danger-text" onClick={removeLogo} disabled={busy === 'logo'}>Remove</button>}
+            <div className="set-sec">
+              <div className="set-label">Logo</div>
+              <div className="logo-row">
+                <div className="logo-box">{logoUrl ? <img src={logoUrl} alt="Company logo" /> : <span className="muted small">No logo</span>}</div>
+                <div>
+                  <div className="row gap">
+                    <label className="linkish set-upload">
+                      <input type="file" accept="image/*" hidden onChange={(e) => { uploadLogo(e.target.files[0]); e.target.value = ''; }} />
+                      {busy === 'logo' ? <Spinner label="Uploading…" /> : logoUrl ? 'Replace' : 'Upload a logo'}
+                    </label>
+                    {logoUrl && <button className="linkish muted-link" onClick={removeLogo} disabled={busy === 'logo'}>Remove</button>}
+                  </div>
+                  <p className="muted small no-margin">PNG with a transparent background works best; JPEG, SVG and WebP are converted. It sits on a white tile in the report header.</p>
+                </div>
               </div>
             </div>
-            <p className="muted small">PNG with a transparent background works best. JPEG, SVG and WebP are converted automatically. It sits on a white tile in the report header, so any colour logo stays clear.</p>
+
+            <div className="set-sec">
+              <div className="set-label">Brand colour <span className="muted">· used for PDF headers, headings, tables and progress bars</span></div>
+              <div className="swatches">
+                {PRESETS.map((c) => (
+                  <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Use ${c}`} title={c} />
+                ))}
+              </div>
+              <div className="color-row">
+                <input type="color" value={color || DEFAULT_BAND} onChange={(e) => setColor(e.target.value)} aria-label="Pick colour" className="color-input" />
+                <input
+                  className="hex-input"
+                  value={hexText}
+                  placeholder="#1F5FA8"
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setHexText(v);
+                    const h = v.startsWith('#') ? v : `#${v}`;
+                    if (HEX.test(h)) setColor(h.toLowerCase());
+                  }}
+                  aria-label="Hex colour"
+                />
+                {color && <button className="linkish" onClick={() => setColor('')}>Use the Proj4D default</button>}
+              </div>
+              {P.adjusted && <p className="muted small no-margin">This colour is light, so headings use a darker shade of it to stay readable on white paper.</p>}
+            </div>
           </section>
 
-          <section className="card">
-            <h2>Primary colour</h2>
-            <div className="color-row">
-              <input type="color" value={color || DEFAULT_BAND} onChange={(e) => setColor(e.target.value)} aria-label="Pick colour" className="color-input" />
-              <input
-                className="hex-input"
-                value={hexText}
-                placeholder="#1F5FA8"
-                onChange={(e) => {
-                  const v = e.target.value.trim();
-                  setHexText(v);
-                  const h = v.startsWith('#') ? v : `#${v}`;
-                  if (HEX.test(h)) setColor(h.toLowerCase());
-                }}
-                aria-label="Hex colour"
-              />
-              {color && <button className="btn ghost sm" onClick={() => setColor('')}>Use Proj4D default</button>}
+          {dirty && (
+            <div className="set-bar">
+              <span>You have unsaved changes</span>
+              <button className="btn ghost" onClick={() => { setName(me.company.name); setColor(me.company.primary_color || ''); }} disabled={busy === 'save'}>Discard</button>
+              <button className="btn primary" onClick={save} disabled={busy === 'save' || !name.trim()}>{busy === 'save' ? 'Saving…' : 'Save changes'}</button>
             </div>
-            <div className="swatches">
-              {PRESETS.map((c) => (
-                <button key={c} className={`swatch ${color === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Use ${c}`} title={c} />
-              ))}
-            </div>
-            <p className="muted small">
-              Used for the report header, section headings, table headers, lines and progress bars.
-              {P.adjusted && ' This colour is light, so headings use a darker shade of it to stay readable on white paper.'}
-            </p>
-          </section>
-
-          <div className="row gap">
-            <button className="btn primary" onClick={save} disabled={!dirty || busy === 'save' || !name.trim()}>{busy === 'save' ? 'Saving…' : 'Save changes'}</button>
-            {dirty && <span className="muted small">Unsaved changes</span>}
-          </div>
+          )}
         </div>
 
         <div className="preview-col">
-          <div className="preview-label">PDF preview</div>
+          <div className="preview-label">PDF preview · updates as you type</div>
           <div className="pdf-preview" aria-label="Preview of the report header">
             <div className="pp-band" style={{ background: P.band, color: P.onBand }}>
               {logoUrl && <div className="pp-logo"><img src={logoUrl} alt="" /></div>}
@@ -207,6 +204,6 @@ export default function CompanySettings() {
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 }

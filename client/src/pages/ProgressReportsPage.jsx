@@ -5,6 +5,8 @@ import { api, fmtDate, todayISO } from '../api.js';
 import { Sparkle } from '../App.jsx';
 import { prepareImage } from '../images.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { Icon } from '../components/AppShell.jsx';
+import { PageHead, Seg } from '../components/SectionPage.jsx';
 
 const DESCRIPTIONS = {
   weekly: 'Work completed, planned vs actual, two-week look-ahead and challenges for the week.',
@@ -33,6 +35,7 @@ export default function ProgressReportsPage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [filter, setFilter] = useState('all');
 
   useEffect(() => {
     api.get(`/api/projects/${id}/progress-reports`).then(setData).catch((e) => setError(e.message));
@@ -42,84 +45,109 @@ export default function ProgressReportsPage() {
   if (!data) return <Spinner label="Loading…" />;
   const allowed = (type) => !data.allowed_types || data.allowed_types.includes(type);
 
-  const crumbs = (
-    <nav className="crumbs">
-      <Link to="/">Projects</Link> / <Link to={`/projects/${id}`}>{data.project.name}</Link> / <span>Progress reports</span>
-    </nav>
-  );
+  const reports = data.reports;
+  const draft = reports.find((r) => r.status === 'draft');
+  const thisWeek = weekOf(todayISO());
+  const weekDone = reports.some((r) => r.type === 'weekly' && r.period_from === thisWeek.from);
+  const count = (f) => reports.filter(f).length;
+  const filters = [
+    ['all', 'All', reports.length],
+    ...data.types.filter((t) => reports.some((r) => r.type === t.key)).map((t) => [t.key, t.name.replace(/ (progress )?report$/i, ''), count((r) => r.type === t.key)]),
+    ...(draft ? [['draft', 'Drafts', count((r) => r.status !== 'published')]] : []),
+  ];
+  const shown = reports.filter((r) => filter === 'all' || (filter === 'draft' ? r.status !== 'published' : r.type === filter));
+  const period = (r) => (r.period_from ? `${fmtDate(r.period_from, { day: 'numeric', month: 'short' })} – ${fmtDate(r.period_to)}` : `As of ${fmtDate(r.period_to)}`);
+  const sub = data.access
+    ? reports.length ? `${reports.length} report${reports.length === 1 ? '' : 's'}${draft ? ` · ${count((r) => r.status === 'draft')} in draft` : ''}` : 'Built from your programme and daily reports. AI writes the first draft; you edit and publish.'
+    : 'Weekly, monthly, status and milestone reports built from your programme and daily reports.';
 
   return (
     <div className="prog-reports">
-      {crumbs}
-      <div className="page-head">
-        <div>
-          <h1>Progress reports {!data.access && <span className="premium-tag">Starter</span>}</h1>
-          <p className="muted">Weekly, monthly, status and milestone reports built from your programme and daily reports, written up with AI. Edit before you publish.</p>
-        </div>
+      <PageHead title={<>Progress reports {!data.access && <span className="premium-tag">Starter</span>}</>} sub={sub}>
         {data.access && (
-          <button className="btn primary" onClick={() => setCreating(true)}>
-            <Sparkle /> New report
+          <button className="btn primary sp-soft" onClick={() => setCreating(true)}>
+            <Sparkle /> New<span className="desk-only-inline"> report</span>
           </button>
         )}
-      </div>
+      </PageHead>
       <ErrorNote error={error} onClose={() => setError(null)} />
 
       {!data.access ? (
-        <section className="card premium-pitch">
+        <section className="sp-empty pr-pitch">
+          <h2>Progress reports start on the Starter plan</h2>
           <ul className="ticks">
             {Object.entries(DESCRIPTIONS).map(([k, v]) => (
               <li key={k}><b>{data.types.find((t) => t.key === k)?.name}:</b> {v}</li>
             ))}
             <li>Numbers come straight from your programme and daily reports; AI writes the narrative. Edit everything, then publish and download the PDF.</li>
           </ul>
-          <p>Weekly reports are included in the Starter plan; monthly, status and milestone reports in {data.upgrade_plan || 'Professional'} and above. Daily progress reports stay available on every plan.</p>
+          <p className="muted">Weekly reports are included in the Starter plan; monthly, status and milestone reports in {data.upgrade_plan || 'Professional'} and above. Daily progress reports stay available on every plan.</p>
           <Link className="btn primary" to="/billing">See plans</Link>
         </section>
       ) : (
         <>
-          <div className="report-types">
-            {data.types.map((t) =>
-              allowed(t.key) ? (
-                <button key={t.key} className="card report-type" onClick={() => setCreating(t.key)}>
-                  <b>{t.name}</b>
-                  <span className="muted small">{DESCRIPTIONS[t.key]}</span>
-                </button>
-              ) : (
-                <Link key={t.key} className="card report-type locked" to="/billing" title={`Included in ${data.upgrade_plan || 'Professional'} and above`}>
-                  <b>{t.name} <span className="premium-tag">{data.upgrade_plan || 'Professional'}</span></b>
-                  <span className="muted small">{DESCRIPTIONS[t.key]}</span>
-                </Link>
-              )
-            )}
-            <Link className="card report-type" to={`/projects/${id}`}>
-              <b>Daily Progress Report</b>
-              <span className="muted small">Day-to-day work, crew counts, equipment, weather and site issues. Filed from the project page.</span>
+          {draft ? (
+            <Link className="card pr-next" to={`/progress-reports/${draft.id}`}>
+              <span className="pr-next-ico"><Sparkle /></span>
+              <span className="t"><b>{draft.type_name} {draft.code} is in draft</b><span className="muted">{period(draft)} · last edited {fmtDate(draft.updated_at.slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
+              <span className="pr-next-go">Continue editing</span>
             </Link>
-          </div>
+          ) : allowed('weekly') && !weekDone && reports.length > 0 ? (
+            <button className="card pr-next" onClick={() => setCreating('weekly')}>
+              <span className="pr-next-ico"><Sparkle /></span>
+              <span className="t"><b>This week's report isn't written yet</b><span className="muted">{fmtDate(thisWeek.from, { day: 'numeric', month: 'short' })} – {fmtDate(thisWeek.to)}</span></span>
+              <span className="pr-next-go">Write it</span>
+            </button>
+          ) : null}
 
-          <section className="card">
-            <h2 className="no-margin">Reports</h2>
-            {data.reports.length === 0 ? (
-              <p className="muted">No reports yet. Choose a report type above to create the first one.</p>
+          <div className="sp-grid">
+            {reports.length === 0 ? (
+              <section className="sp-empty">
+                <h2>No progress reports yet</h2>
+                <p className="muted">Pick a type and a period; Proj4D fills in the numbers from your programme and daily reports and AI writes a first draft for you to edit.</p>
+                <button className="btn primary" onClick={() => setCreating(true)}><Sparkle /> Write the first report</button>
+              </section>
             ) : (
-              <div className="table-scroll">
-                <table className="table stack-mobile">
-                  <thead><tr><th>Report</th><th>Type</th><th>Period</th><th>Status</th><th>Updated</th></tr></thead>
-                  <tbody>
-                    {data.reports.map((r) => (
-                      <tr key={r.id}>
-                        <td className="cell-title"><Link to={`/progress-reports/${r.id}`}><b>{r.code}</b> {r.title}</Link></td>
-                        <td data-label="Type">{r.type_name}</td>
-                        <td data-label="Period" className="nowrap">{r.period_from ? `${fmtDate(r.period_from)} – ${fmtDate(r.period_to)}` : `As of ${fmtDate(r.period_to)}`}</td>
-                        <td data-label="Status"><StatusTag status={r.status} /></td>
-                        <td data-label="Updated" className="muted nowrap">{fmtDate(r.updated_at.slice(0, 10))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <section className="card sp-flush">
+                {filters.length > 2 && <div className="sp-tools"><Seg options={filters} value={filter} onChange={setFilter} label="Show" /></div>}
+                <div className="pr-row sp-th desk-only" aria-hidden="true"><span>Report</span><span>Type</span><span>Status</span><span>Updated</span><span /></div>
+                {shown.map((r) => (
+                  <div key={r.id} className="pr-row">
+                    <div className="pr-main">
+                      <span className="pr-code">{r.code}<span className="phone-only-inline"> · {r.type_name}</span></span>
+                      <Link to={`/progress-reports/${r.id}`} className="pr-link">{period(r)}</Link>
+                    </div>
+                    <span className="pr-kind desk-only-inline">{r.type_name}</span>
+                    <span className="pr-status"><StatusTag status={r.status} /></span>
+                    <span className="muted pr-upd"><span className="phone-only-inline">Updated </span>{fmtDate(r.updated_at.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                    {r.status !== 'generating' ? (
+                      <a className="icon-btn pr-dl" href={`/api/progress-reports/${r.id}/pdf`} aria-label={`Download ${r.code} PDF`} title="Download PDF"><Icon name="download" size={16} /></a>
+                    ) : <span />}
+                  </div>
+                ))}
+                {!shown.length && <p className="muted sp-foot">No reports match.</p>}
+              </section>
             )}
-          </section>
+
+            <aside className="sp-aside pr-aside">
+              <section className="card">
+                <h2>Report types</h2>
+                {data.types.map((t) => (
+                  <div key={t.key} className="sp-li pr-type-li">
+                    <div className="t"><div>{t.name}</div><div className="muted">{DESCRIPTIONS[t.key]}</div></div>
+                    {allowed(t.key) ? (
+                      <button className="linkish small" onClick={() => setCreating(t.key)}>New</button>
+                    ) : (
+                      <Link to="/billing" className="sp-chip" title={`Included in ${data.upgrade_plan || 'Professional'} and above`}>{data.upgrade_plan || 'Professional'}</Link>
+                    )}
+                  </div>
+                ))}
+              </section>
+              <section className="card sp-links">
+                <div className="sp-li"><span className="muted">Looking for the daily reports?</span><Link to={`/projects/${id}/reports`}>Daily reports</Link></div>
+              </section>
+            </aside>
+          </div>
         </>
       )}
 

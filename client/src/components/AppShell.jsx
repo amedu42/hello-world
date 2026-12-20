@@ -28,6 +28,7 @@ const PATHS = {
   updown: <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />,
   down: <path d="m6 9 6 6 6-6" />,
   left: <path d="m15 6-6 6 6 6" />,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
   right: <path d="m9 6 6 6-6 6" />,
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4z" />,
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
@@ -36,6 +37,10 @@ const PATHS = {
   sparkle: <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   billing: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>,
   account: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></>,
+  receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></>,
+  arrowdown: <path d="M12 4v14M6 12l6 6 6-6" />,
+  arrowup: <path d="M12 20V6M6 12l6-6 6 6" />,
+  trash: <path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
 };
 export function Icon({ name, size = 18, stroke = 2 }) {
   return (
@@ -214,7 +219,7 @@ export default function AppShell({ me, status, onLogout, banners, children }) {
           ) : (
             projects?.length > 0 && (
               <div className="sb-group">
-                <div className="sb-label">Projects</div>
+                <div className="sb-label">Recent</div>
                 {projects.slice(0, 8).map((p) => (
                   <Link key={p.id} to={`/projects/${p.id}`} className="sb-item sb-recent">
                     <span className="sb-recent-name">{p.name}</span>
