@@ -181,6 +181,7 @@ app.get('/api/projects', (req, res) => {
         (SELECT COUNT(*) FROM activities a WHERE a.project_id = p.id) AS activity_count,
         (SELECT COUNT(*) FROM reports r WHERE r.project_id = p.id) AS report_count,
         (SELECT MAX(report_date) FROM reports r WHERE r.project_id = p.id) AS last_report,
+        (SELECT r.created_at FROM reports r WHERE r.project_id = p.id ORDER BY r.report_date DESC, r.id DESC LIMIT 1) AS last_report_at,
         c.name AS owner_company
        FROM projects p JOIN companies c ON c.id = p.company_id
        WHERE ${sc.sql}
@@ -188,7 +189,22 @@ app.get('/api/projects', (req, res) => {
     )
     .all(...sc.params, req.company.id);
   // Projects the platform team manages for customers are marked with the customer's name.
-  res.json(rows.map((p) => ({ ...p, managed_for: p.company_id === req.company.id ? null : p.owner_company, owner_company: undefined, overall_progress: computeOverall(p.id), my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' })));
+  res.json(
+    rows.map((p) => {
+      // Planned % and the finish date (with agreed extensions of time), worked out as on the project overview.
+      const activities = listActivities(p.id);
+      const eot = completionDates(p, activities.map((a) => a.end_date).filter(Boolean).sort().pop() || null);
+      return {
+        ...p,
+        managed_for: p.company_id === req.company.id ? null : p.owner_company,
+        owner_company: undefined,
+        overall_progress: computeOverall(p.id),
+        planned_progress: plannedOverall(activities),
+        finish_date: eot.revised || null,
+        my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member',
+      };
+    })
+  );
 });
 
 const PROJECT_FIELDS = ['name', 'code', 'client', 'location', 'contractor', 'supervisor', 'start_date', 'end_date', 'description'];
