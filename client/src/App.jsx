@@ -10,7 +10,8 @@ import CompanySettings from './pages/CompanySettings.jsx';
 import MaterialsPage from './pages/MaterialsPage.jsx';
 import NotificationsPage from './pages/NotificationsPage.jsx';
 import Home from './pages/Home.jsx';
-import ProjectDashboard from './pages/ProjectDashboard.jsx';
+import ProjectDashboard, { ProjectReportsPage, SitePage, TasksPage, TodayReport } from './pages/ProjectDashboard.jsx';
+import AppShell from './components/AppShell.jsx';
 import ProgrammeGeneratorPage from './pages/ProgrammeGeneratorPage.jsx';
 import BillingPage from './pages/BillingPage.jsx';
 import ClientPortalPage from './pages/ClientPortalPage.jsx';
@@ -26,7 +27,7 @@ import ProgressReportEditor from './pages/ProgressReportEditor.jsx';
 import ReportForm from './pages/ReportForm.jsx';
 import ReportView from './pages/ReportView.jsx';
 import { AccountPage, AdminPage, TeamPage } from './pages/TeamPages.jsx';
-import { CompanySwitcher, GoPage, InvitationBanner, InvitationsPage, NoCompanyScreen } from './pages/CompanyPages.jsx';
+import { GoPage, InvitationBanner, InvitationsPage, NoCompanyScreen } from './pages/CompanyPages.jsx';
 
 const StatusCtx = createContext({ ai: false, features: {} });
 export const useStatus = () => useContext(StatusCtx);
@@ -151,51 +152,12 @@ export default function App() {
   return (
     <AuthCtx.Provider value={{ me, reload }}>
       <StatusCtx.Provider value={status}>
-        <header className="topbar">
-          <Link to="/" className="brand">
-            <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-              <rect width="32" height="32" rx="7" fill="var(--brand)" />
-              <path d="M7 23h18M10 23V13l6-4 6 4v10" stroke="var(--accent)" strokeWidth="2.6" fill="none" strokeLinejoin="round" />
-            </svg>
-            <span>Proj4D</span>
-          </Link>
-          <div className="topbar-right">
-            {status.ai || !status.ai_server ? (
-              <span className={`ai-pill ${status.ai ? 'on' : ''}`} title={status.ai ? 'AI features are available' : 'AI features are off on this server'}>
-                <Sparkle /> AI {status.ai ? 'on' : 'off'}
-              </span>
-            ) : (
-              <Link to="/billing" className="ai-pill upgrade" title="AI features are included in the Starter plan and above">
-                <Sparkle /> Get AI
-              </Link>
-            )}
-            <details className="menu user-menu">
-              <summary>
-                <span className="avatar" aria-hidden="true">{me.user.name.slice(0, 1).toUpperCase()}</span>
-                <span className="user-meta">
-                  <span className="user-company">{me.company.name}</span>
-                  <span className="user-name">{me.user.name}</span>
-                </span>
-                ▾
-              </summary>
-              <div className="menu-list" onClick={(e) => e.target.closest('a,button') && e.currentTarget.parentElement.removeAttribute('open')}>
-                <CompanySwitcher me={me} />
-                <Link to="/">Projects</Link>
-                <Link to="/team">Team</Link>
-                {me.user.role === 'admin' && <Link to="/settings">Company settings</Link>}
-                <Link to="/billing">Plan &amp; billing</Link>
-                <Link to="/notifications">Notifications</Link>
-                <Link to="/account">Your account</Link>
-                {me.invitations?.length > 0 && <Link to="/invitations">Invitations ({me.invitations.length})</Link>}
-                {me.platform_admin && <Link to="/admin">Platform admin</Link>}
-                <button onClick={logout}>Log out</button>
-              </div>
-            </details>
-          </div>
-        </header>
-        <PlanBanner me={me} />
-        {location.pathname !== '/invitations' && <InvitationBanner me={me} />}
-        <main className="container">
+        <AppShell
+          me={me}
+          status={status}
+          onLogout={logout}
+          banners={<><PlanBanner me={me} />{location.pathname !== '/invitations' && <InvitationBanner me={me} />}</>}
+        >
           {location.pathname === '/terms' ? (
             <TermsPage />
           ) : location.pathname === '/privacy' ? (
@@ -212,6 +174,10 @@ export default function App() {
               <Route path="/reset-password" element={<ResetPasswordPage onDone={reload} />} />
               <Route path="/projects/:id" element={<ProjectDashboard />} />
               <Route path="/projects/:id/reports/new" element={<ReportForm />} />
+              <Route path="/projects/:id/reports" element={<ProjectReportsPage />} />
+              <Route path="/projects/:id/report-today" element={<TodayReport />} />
+              <Route path="/projects/:id/tasks" element={<TasksPage />} />
+              <Route path="/projects/:id/site" element={<SitePage />} />
               <Route path="/projects/:id/attendance" element={<AttendancePage />} />
               <Route path="/projects/:id/materials" element={<MaterialsPage />} />
               <Route path="/projects/:id/programme-generator" element={<ProgrammeGeneratorPage />} />
@@ -240,7 +206,7 @@ export default function App() {
             </SignConfirmProvider>
           )}
           {!['/terms', '/privacy'].includes(location.pathname) && <LegalFooter />}
-        </main>
+        </AppShell>
       </StatusCtx.Provider>
     </AuthCtx.Provider>
   );
