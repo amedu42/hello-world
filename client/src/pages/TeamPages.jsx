@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
@@ -27,6 +27,21 @@ export function TeamPage() {
   const [notice, setNotice] = useState(null);
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
+  const [invStatus, setInvStatus] = useState({}); // per-invitation Resend feedback, shown beside the button
+  const topRef = useRef(null);
+  // Messages sit at the top of the page; bring them into view (on a phone the button may be far below).
+  useEffect(() => {
+    if (notice || error) topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [notice, error]);
+  const resendInvite = async (i) => {
+    setInvStatus((s) => ({ ...s, [i.id]: { busy: true } }));
+    try {
+      const r = await api.post(`/api/auth/team/invitations/${i.id}/resend`);
+      setInvStatus((s) => ({ ...s, [i.id]: r.emailed ? { ok: `Sent again to ${i.email}.` } : { err: `Email couldn't be sent. Ask ${i.name} to log in to Proj4D, where the invitation is waiting.` } }));
+    } catch (e) {
+      setInvStatus((s) => ({ ...s, [i.id]: { err: e.message } }));
+    }
+  };
 
   const load = useCallback(() => api.get('/api/auth/team').then(setData).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -63,6 +78,7 @@ export function TeamPage() {
       >
         {isAdmin && <button className="btn primary" onClick={() => setModal({ type: 'add' })}>+ Add<span className="desk-only-inline"> person</span></button>}
       </PageHead>
+      <div ref={topRef} />
       <ErrorNote error={error} onClose={() => setError(null)} />
       {notice && <div className="note success stack-note"><span className="break">{notice}</span><button className="icon-btn" onClick={() => setNotice(null)} aria-label="Dismiss">✕</button></div>}
       {data?.billing && <SeatNote billing={data.billing} users={data.users} isAdmin={isAdmin} />}
@@ -126,9 +142,12 @@ export function TeamPage() {
                     <span className={`sp-chip ${i.role === 'admin' ? 'brand' : ''} desk-only-inline`}>{i.role === 'admin' ? 'Global admin' : 'Member'}</span>
                     {isAdmin && (
                       <span className="tm-inv-act">
-                        <button className="linkish" onClick={() => act(async () => { const r = await api.post(`/api/auth/team/invitations/${i.id}/resend`); setNotice(r.emailed ? `We've emailed ${i.email} the invitation again.` : `Email couldn't be sent. Ask ${i.name} to log in to Proj4D, where the invitation is waiting.`); })}>Resend</button>
+                        <button className="linkish" disabled={invStatus[i.id]?.busy} onClick={() => resendInvite(i)}>{invStatus[i.id]?.busy ? 'Sending…' : 'Resend'}</button>
                         <button className="linkish muted-link" onClick={() => confirm(`Cancel the invitation to ${i.name}?`) && act(() => api.del(`/api/auth/team/invitations/${i.id}`), 'Invitation cancelled.')}>Cancel</button>
                       </span>
+                    )}
+                    {(invStatus[i.id]?.ok || invStatus[i.id]?.err) && (
+                      <div className={`tm-inv-msg ${invStatus[i.id].err ? 'err' : 'ok'}`} role="status">{invStatus[i.id].ok ? '✓ ' : ''}{invStatus[i.id].ok || invStatus[i.id].err}</div>
                     )}
                   </div>
                 ))}

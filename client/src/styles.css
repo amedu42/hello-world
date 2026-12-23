@@ -2251,6 +2251,11 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .tm-inv { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); font-size: 14px; }
 .tm-inv .tm-who { flex: 1; }
 .tm-inv-act { display: flex; gap: 14px; font-weight: 600; }
+.tm-inv { flex-wrap: wrap; }
+.tm-inv-msg { flex-basis: 100%; padding-left: 46px; font-size: 13px; }
+.tm-inv-msg.ok { color: var(--good); }
+.tm-inv-msg.err { color: var(--bad); }
+.linkish:disabled { opacity: .6; cursor: default; text-decoration: none; }
 .muted-link { color: var(--muted) !important; font-weight: 500; }
 .tm-roles .sp-li .t .muted { font-size: 13px; }
 @media (prefers-color-scheme: dark) {
