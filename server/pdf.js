@@ -459,7 +459,7 @@ export function renderReportPdf({ project, report, items, photos, reportNo, regi
   const sigs = signaturesFor('daily_report', report.id);
   signatureBlock(doc, C, [
     { label: 'Prepared by', sig: sigs.prepared, fallback: report.supervisor ? `${report.supervisor}: signature and date` : undefined },
-    { label: 'Checked by (site manager)', sig: sigs.checked },
+    { label: 'Checked by', sig: sigs.checked },
   ]);
 
   // ---------- Photos: one per page, each as large as an A5 frame (148 × 210 mm, turned to match the

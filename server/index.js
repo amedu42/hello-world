@@ -711,7 +711,7 @@ app.post('/api/reports/:rid/sign', (req, res) => {
   const { report } = loadReport(req, req.params.rid);
   const slot = req.body?.slot === 'checked' ? 'checked' : 'prepared';
   if (slot === 'checked' && !isProjectAdmin(req, report.project_id)) throw new HttpError(403, 'Only admins can sign a report as checked.');
-  const signer = userSigner(req, slot === 'checked' ? 'Site manager' : 'Site team');
+  const signer = userSigner(req, slot === 'checked' ? null : 'Site team');
   requireSaved(signer);
   signDoc(req, { type: 'daily_report', id: report.id, slot, signer });
   res.json({ signatures: signaturesPublic('daily_report', report.id) });

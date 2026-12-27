@@ -86,7 +86,7 @@ export function renderInspectionPdf({ project, i, branding = {} }, stream) {
     { label: 'Inspected by', sig: sigs.inspected, fallback: i.inspected_by ? `${i.inspected_by}: signature and date` : undefined },
     i.has_hold
       ? { label: i.hold_decision === 'rejected' ? 'Hold point not approved by' : 'Hold point approved by', sig: sigs.hold, fallback: i.hold_decision ? `${holdWho}: recorded by the site team` : 'Consultant: name, signature and date' }
-      : { label: 'Checked by (site manager)' },
+      : { label: 'Checked by' },
   ]);
   drawFooters(doc, C, [branding.name, project.name, `Inspection ${i.code}`], branding);
   doc.end();
