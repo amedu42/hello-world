@@ -862,7 +862,7 @@ export function closeNcr(n, { by, org, note, side }) {
 qualityRouter.post('/ncrs/:nid/close', (req, res) => {
   const { n } = ncrFor(req, req.params.nid);
   if (!isAdmin(req)) throw new HttpError(403, 'Only admins can close NCRs.');
-  const signer = userSigner(req, 'For the contractor');
+  const signer = userSigner(req, null); // the title printed is the signer's own saved position
   if (wantsSign(req)) requireSaved(signer);
   const out = closeNcr(loadNcr(n.id), { by: req.user.name, note: req.body?.note, side: 'site' });
   if (maybeSign(req, { type: 'ncr', id: n.id, slot: 'closed', signer })) return res.json(loadNcr(n.id));
