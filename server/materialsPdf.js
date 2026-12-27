@@ -177,7 +177,7 @@ export function renderMaterialsPdf({ project, from, to, data, branding = {} }, s
     doc.font('Helvetica').fillColor(C.ink).text(low.map((r) => `${r.name} ${q0(r.closing)} ${r.unit}${r.negative ? ' (check records)' : r.reorder_level != null ? ` (reorder at ${q0(r.reorder_level)})` : ''}`).join('; '));
   }
 
-  signOff(doc, C, 'Storekeeper', 'Checked by (Site manager)');
+  signOff(doc, C, 'Storekeeper', 'Checked by');
   drawFooters(doc, C, [branding.name, project.name, `Materials register ${single ? from : `${from} to ${to}`}`], branding);
   doc.end();
 }

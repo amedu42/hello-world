@@ -239,7 +239,7 @@ export function renderDayRegisterPdf({ project, data, branding = {} }, stream) {
     doc.font('Helvetica').fontSize(9.5).fillColor(C.ink).text(day.notes, L, doc.y, { width: W });
   }
 
-  signOff(doc, C, `Taken by: ${day.taken_by || ''}`, 'Checked by (Site manager)');
+  signOff(doc, C, `Taken by: ${day.taken_by || ''}`, 'Checked by');
   drawFooters(doc, C, [branding.name, project.name, `Attendance register ${day.date}`], branding);
   doc.end();
 }

@@ -86,7 +86,7 @@ export function renderInspectionPdf({ project, i, branding = {} }, stream) {
     { label: 'Inspected by', sig: sigs.inspected, fallback: i.inspected_by ? `${i.inspected_by}: signature and date` : undefined },
     i.has_hold
       ? { label: i.hold_decision === 'rejected' ? 'Hold point not approved by' : 'Hold point approved by', sig: sigs.hold, fallback: i.hold_decision ? `${holdWho}: recorded by the site team` : 'Consultant: name, signature and date' }
-      : { label: 'Checked by (site manager)' },
+      : { label: 'Checked by' },
   ]);
   drawFooters(doc, C, [branding.name, project.name, `Inspection ${i.code}`], branding);
   doc.end();
@@ -188,7 +188,7 @@ export function renderNcrPdf({ project, n, photos = [], admin, branding = {}, la
   const sigs = signaturesFor('ncr', n.id);
   signatureBlock(doc, C, n.raised_via === 'portal'
     ? [{ label: 'Contractor (corrective action complete)', sig: sigs.closed }, { label: 'Consultant (close-out accepted)', sig: sigs.accepted, fallback: n.status === 'closed' && n.closed_by ? `${[n.closed_by, n.closed_org].filter(Boolean).join(', ')}: accepted ${fmtDate(n.closed_at.slice(0, 10))}` : undefined }]
-    : [{ label: 'Closed out by (site manager)', sig: sigs.closed, fallback: n.status === 'closed' && n.closed_by ? `${n.closed_by}: signature and date` : undefined }]);
+    : [{ label: 'Closed out by', sig: sigs.closed, fallback: n.status === 'closed' && n.closed_by ? `${n.closed_by}: signature and date` : undefined }]);
   drawFooters(doc, C, [branding.name, project.name, n.code], branding);
   doc.end();
 }
