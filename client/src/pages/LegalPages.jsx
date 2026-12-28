@@ -166,7 +166,14 @@ export function TermsPage() {
             <li>When you change to a different paid plan, the new plan starts immediately and is charged in full; unused time on the previous plan is not refunded.</li>
             <li>If a renewal payment fails we retry for a few days, then move the company to the Free plan. If the company is over the Free plan's limits, nothing is deleted: extra members are paused until the plan is upgraded.</li>
             <li>If you move to a plan that doesn't include a feature you have used (for example cost control or quality), its records are kept but can't be opened or changed until you move to a plan that includes it again. Ask us if you need an export first.</li>
-            <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
+            <li>
+              Prices include VAT. Companies based in Nigeria pay in naira and companies based outside Nigeria pay in US dollars, according to where you tell us your company
+              is based; you must tell us accurately and may change it before you subscribe.
+            </li>
+            <li>
+              We hold the naira price of your subscription for at least 12 months from your first payment at that price: while it renews, it renews at that price. After
+              that, and for prices in US dollars, we may change prices for future billing periods with at least 30 days' notice.
+            </li>
             <li>
               A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 12 months). After
               that period your subscription renews at the list price shown when you subscribed; if you paid by bank transfer or USSD it does not renew, and you keep the plan

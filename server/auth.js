@@ -532,8 +532,8 @@ authRouter.post(
       // Every new company starts with a free trial of all paid features (no card needed).
       const trialEnds = new Date(Date.now() + trialDays * 86400000).toISOString();
       const cid = db
-        .prepare('INSERT INTO companies (name, trial_ends_at, trial_days, partner_id) VALUES (?, ?, ?, ?)')
-        .run(company, trialEnds, trialDays, partner?.id ?? null).lastInsertRowid;
+        .prepare('INSERT INTO companies (name, trial_ends_at, trial_days, partner_id, in_nigeria) VALUES (?, ?, ?, ?, ?)')
+        .run(company, trialEnds, trialDays, partner?.id ?? null, b.in_nigeria === true ? 1 : b.in_nigeria === false ? 0 : null).lastInsertRowid;
       // Without email sending there's no way to confirm the address, so the account counts as verified.
       const verifiedNow = !mailEnabled() || (PLATFORM_ADMIN_EMAIL && email === PLATFORM_ADMIN_EMAIL);
       const uid = db

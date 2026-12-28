@@ -102,8 +102,16 @@ function usePartner() {
   return { partner, invalid };
 }
 
+const inNigeriaGuess = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos';
+  } catch {
+    return true;
+  }
+};
+
 export function SignupPage({ onDone }) {
-  const [f, setF] = useState({ company: '', name: '', email: '', password: '', accept_terms: false });
+  const [f, setF] = useState({ company: '', country: inNigeriaGuess() ? 'ng' : 'other', name: '', email: '', password: '', accept_terms: false });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const { partner, invalid } = usePartner();
@@ -114,7 +122,7 @@ export function SignupPage({ onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/auth/signup', { ...f, partner: partner?.code || undefined });
+      await api.post('/api/auth/signup', { ...f, in_nigeria: f.country === 'ng', partner: partner?.code || undefined });
       try {
         sessionStorage.removeItem(PARTNER_KEY);
       } catch {}
@@ -145,6 +153,12 @@ export function SignupPage({ onDone }) {
         ) : null}
         <ErrorNote error={error} />
         <Field label="Company name"><input value={f.company} onChange={set('company')} required autoFocus autoComplete="organization" /></Field>
+        <Field label="Where is your company based?" hint="Companies in Nigeria pay in naira; companies outside Nigeria pay in US dollars.">
+          <select value={f.country} onChange={set('country')}>
+            <option value="ng">Nigeria</option>
+            <option value="other">Outside Nigeria</option>
+          </select>
+        </Field>
         <Field label="Your name"><input value={f.name} onChange={set('name')} required autoComplete="name" /></Field>
         <Field label="Work email"><input type="email" value={f.email} onChange={set('email')} required autoComplete="email" /></Field>
         <Field label="Password" hint="At least 8 characters."><input type="password" value={f.password} onChange={set('password')} required minLength={8} autoComplete="new-password" /></Field>

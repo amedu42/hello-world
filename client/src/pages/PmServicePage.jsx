@@ -3,16 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
+import { CompanyCountry } from '../components/CompanyCountry.jsx';
 
 const money = (amount, cur) => (cur === 'USD' ? '$' : '₦') + Number(amount).toLocaleString();
 const d = (iso) => (iso ? fmtDate(iso.slice(0, 10)) : '–');
-const guessCurrency = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos' ? 'NGN' : 'USD';
-  } catch {
-    return 'NGN';
-  }
-};
 
 export default function PmServicePage() {
   const { id } = useParams();
@@ -22,7 +16,6 @@ export default function PmServicePage() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ notes: '', phone: '' });
-  const [currency, setCurrency] = useState(guessCurrency());
   const verified = useRef(false);
   const base = `/api/projects/${id}/pm-service`;
 
@@ -147,19 +140,14 @@ export default function PmServicePage() {
               <h2>Ready to start</h2>
               {s.admin_message && <blockquote className="pm-notes">{s.admin_message}</blockquote>}
               <p>Pay the first month to start. Our team gets access to this project as soon as payment goes through, and the service renews monthly.</p>
-              <div className="segmented" role="group" aria-label="Currency">
-                {[['NGN', `${money(ngn, 'NGN')} / month`], ['USD', `${money(usd, 'USD')} / month`]].map(([c, label]) => (
-                  <label key={c} className={currency === c ? 'on' : ''}>
-                    <input type="radio" name="cur" checked={currency === c} onChange={() => setCurrency(c)} /> {label}
-                  </label>
-                ))}
-              </div>
+              {!data.currency && <CompanyCountry currency={null} canEdit={data.is_admin} onChange={(c) => setData((x) => ({ ...x, currency: c }))} onError={setError} />}
+              {data.currency && <p className="pm-price"><b>{money(data.currency === 'USD' ? usd : ngn, data.currency)}</b><span> a month, including VAT</span></p>}
               {!data.payments_enabled && <div className="note info">Online payment isn't switched on yet. We'll send you payment details.</div>}
               {data.is_admin ? (
                 <button
                   className="btn primary"
-                  disabled={busy || !data.payments_enabled}
-                  onClick={() => run(async () => { const { url } = await api.post(`${base}/checkout`, { currency }); window.location.assign(url); })}
+                  disabled={busy || !data.payments_enabled || !data.currency}
+                  onClick={() => run(async () => { const { url } = await api.post(`${base}/checkout`); window.location.assign(url); })}
                 >
                   {busy ? 'Opening Paystack…' : 'Start the service'}
                 </button>

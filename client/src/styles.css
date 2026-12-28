@@ -2322,3 +2322,5 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 @media (prefers-color-scheme: dark) and (max-width: 899px) {
   :root:not([data-theme='light']) .att-page .att-btn.on { color: #10151b; }
 }
+.company-country { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.country-ask { flex-basis: 100%; margin: 0; }

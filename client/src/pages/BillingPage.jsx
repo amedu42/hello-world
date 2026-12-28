@@ -5,6 +5,7 @@ import { api, fmtDate } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { SettingsTabs } from '../components/SectionPage.jsx';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
+import { CompanyCountry, countryPrompt } from '../components/CompanyCountry.jsx';
 
 const FEATURES = {
   free: ['Daily site reports and PDFs', 'Attendance and materials registers', 'Programme upload (Excel, CSV, MS Project)', 'Progress tracking and notifications', 'Electronic signatures and report comments'],
@@ -54,13 +55,14 @@ export default function BillingPage() {
   const [busy, setBusy] = useState(null);
   const [currency, setCurrency] = useState(null);
   const [interval, setPeriod] = useState('monthly');
+  const [askCountry, setAskCountry] = useState(false);
   const verified = useRef(false);
 
   const load = useCallback(async () => {
     try {
       const [d, credits] = await Promise.all([api.get('/api/billing'), api.get('/api/credits')]);
       setData({ ...d, credits });
-      setCurrency((c) => c || d.billing.subscription?.currency || guessCurrency());
+      setCurrency(d.currency || guessCurrency()); // shown in the guessed currency until the company says where it is based
       if (d.billing.subscription?.interval) setPeriod((i) => (i === 'monthly' ? d.billing.subscription.interval : i));
     } catch (e) {
       setError(e.message);
@@ -126,7 +128,20 @@ export default function BillingPage() {
   const sub = b.subscription;
   const activeSub = sub?.active ? sub : null;
 
+  // Paying needs the company's country, which sets the currency.
+  const needCountry = () => {
+    if (data.currency) return false;
+    setAskCountry(true);
+    document.querySelector('.company-country')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return true;
+  };
+  const setCountry = (c) => {
+    setError(null);
+    setData((d) => ({ ...d, currency: c }));
+    setCurrency(c);
+  };
   const choose = (plan) =>
+    !needCountry() &&
     run(`plan:${plan.key}`, async () => {
       if (activeSub && !confirm(`Switch to ${plan.name}? The new plan starts today and is paid in full now; the time left on ${activeSub.plan_name} isn't refunded, and your ${activeSub.plan_name} subscription is stopped.`)) return;
       const { url } = await api.post('/api/billing/checkout', { plan: plan.key, interval, currency });
@@ -243,13 +258,8 @@ export default function BillingPage() {
             </label>
           ))}
         </div>
-        <div className="segmented" role="group" aria-label="Currency">
-          {data.currencies.map((c) => (
-            <label key={c} className={currency === c ? 'on' : ''}>
-              <input type="radio" name="currency" checked={currency === c} onChange={() => setCurrency(c)} /> {c === 'NGN' ? '₦ Naira' : '$ US dollar'}
-            </label>
-          ))}
-        </div>
+        <CompanyCountry currency={data.currency} canEdit={data.is_admin} onChange={setCountry} onError={setError} />
+        {askCountry && !data.currency && <div className="note warn country-ask">{countryPrompt}</div>}
       </div>
 
       <div className="plan-grid">
@@ -314,6 +324,7 @@ export default function BillingPage() {
         })}
       </div>
       <p className="muted small">
+        Prices include VAT. Your naira price is held for at least 12 months while your subscription renews. Companies in Nigeria pay in naira; companies outside Nigeria pay in US dollars.
         Payments are processed securely by Paystack (card, bank transfer or USSD). Subscriptions renew automatically and you can cancel any time; you keep your plan until
         the end of the period you paid for. If you go over the Free plan's limits after a trial or cancellation, nothing is deleted: extra members are paused until you upgrade,
         and records from features your plan doesn't include stay saved until you upgrade again. <a href="/pricing#compare">Compare everything each plan includes</a>.
@@ -341,7 +352,7 @@ export default function BillingPage() {
                 <button
                   className={`btn ${pk.size === 5 ? 'primary' : 'ghost'} sm`}
                   disabled={!data.is_admin || !data.payments_enabled || !!busy}
-                  onClick={() => run(`credits:${pk.size}`, async () => { const { url } = await api.post('/api/credits/checkout', { pack: pk.size, currency }); window.location.assign(url); })}
+                  onClick={() => !needCountry() && run(`credits:${pk.size}`, async () => { const { url } = await api.post('/api/credits/checkout', { pack: pk.size, currency }); window.location.assign(url); })}
                 >
                   {busy === `credits:${pk.size}` ? 'Opening Paystack…' : 'Buy'}
                 </button>

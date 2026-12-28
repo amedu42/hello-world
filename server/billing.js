@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db } from './db.js';
 import { isPlatformAdmin, requireCompany, requireUser } from './auth.js';
 import { appUrl, foundingEndingEmail, foundingMoveFailedEmail, sendMail } from './mail.js';
-import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, ADDON_DEFAULT_PRICES, TRIAL_DAYS, billingSummary, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
+import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, ADDON_DEFAULT_PRICES, TRIAL_DAYS, billingSummary, checkoutCurrency, companyCurrency, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
 
 const SECRET = () => process.env.PAYSTACK_SECRET_KEY || '';
 const BASE = (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/+$/, '');
@@ -243,6 +243,7 @@ billingRouter.get('/', (req, res) => {
     founding_months: FOUNDING_MONTHS,
     ...(isPlatformAdmin(req.user) ? { founding_amounts: foundingAmounts(), founding_places: foundingPlaces() } : {}),
     currencies: CURRENCIES,
+    currency: companyCurrency(req.company.id), // null until the company says where it is based
     trial_days: TRIAL_DAYS,
     payments_enabled: paystackEnabled(),
     payments,
@@ -250,13 +251,25 @@ billingRouter.get('/', (req, res) => {
   });
 });
 
+// Where the company is based, which sets the currency it pays in: Nigeria (naira) or outside Nigeria (US dollars).
+billingRouter.put('/country', requireCompanyAdmin, (req, res) => {
+  const v = req.body?.in_nigeria;
+  if (v !== true && v !== false) throw new HttpError(400, 'Choose Nigeria or outside Nigeria.');
+  const c = db.prepare('SELECT in_nigeria, billing_currency, current_period_end FROM companies WHERE id = ?').get(req.company.id);
+  const paying = c.billing_currency && Date.parse(c.current_period_end || 0) > Date.now();
+  if (c.in_nigeria != null && Boolean(c.in_nigeria) !== v && paying) throw new HttpError(409, 'Your subscription is paid in ' + (c.billing_currency === 'NGN' ? 'naira' : 'US dollars') + '. Contact us to change where your company is based.');
+  db.prepare('UPDATE companies SET in_nigeria = ? WHERE id = ?').run(v ? 1 : 0, req.company.id);
+  res.json({ currency: companyCurrency(req.company.id) });
+});
+
 billingRouter.post(
   '/checkout',
   requireCompanyAdmin,
   wrap(async (req, res) => {
     if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to subscribe.');
-    const { plan, interval = 'monthly', currency = 'NGN' } = req.body || {};
-    if (!PAID.includes(plan) || !INTERVALS.includes(interval) || !CURRENCIES.includes(currency)) throw new HttpError(400, 'Choose a plan, billing period and currency.');
+    const { plan, interval = 'monthly' } = req.body || {};
+    if (!PAID.includes(plan) || !INTERVALS.includes(interval)) throw new HttpError(400, 'Choose a plan and billing period.');
+    const currency = checkoutCurrency(req.company.id); // naira in Nigeria, US dollars outside
     const cur = billingSummary(req.company.id).subscription;
     if (cur?.active && cur.plan === plan && cur.interval === interval && cur.status === 'active') throw new HttpError(409, `You're already on the ${PLANS[plan].name} plan.`);
 

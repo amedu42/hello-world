@@ -7,7 +7,7 @@ import express from 'express';
 import { db } from './db.js';
 import { isPlatformAdmin, projectScope } from './auth.js';
 import { appUrl, sendMail } from './mail.js';
-import { ADDON_DEFAULT_PRICES, CURRENCIES, PAID, foundingStatus, priceList } from './plans.js';
+import { ADDON_DEFAULT_PRICES, CURRENCIES, PAID, checkoutCurrency, companyCurrency, foundingStatus, priceList } from './plans.js';
 import { onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -184,7 +184,6 @@ function requireAdmin(req, what) {
   if (req.user.role !== 'admin') throw new HttpError(403, `Only company admins can ${what}.`);
   if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us.');
 }
-const pickCurrency = (c) => (c === 'USD' ? 'USD' : 'NGN');
 
 // ---------- routes (logged-in company users)
 
@@ -195,7 +194,7 @@ function creditsView(req) {
     .prepare('SELECT change, reason, note, created_at FROM programme_credits WHERE company_id = ? ORDER BY id DESC LIMIT 20')
     .all(req.company.id)
     .map((r) => ({ ...r }));
-  return { balance: creditBalance(req.company.id), packs: creditPacks(), history, payments_enabled: paystackEnabled(), is_admin: req.user.role === 'admin' };
+  return { balance: creditBalance(req.company.id), packs: creditPacks(), currency: companyCurrency(req.company.id), history, payments_enabled: paystackEnabled(), is_admin: req.user.role === 'admin' };
 }
 
 addonsRouter.get('/credits', (req, res) => res.json(creditsView(req)));
@@ -206,7 +205,7 @@ addonsRouter.post(
     requireAdmin(req, 'buy credits');
     const size = Number(req.body?.pack);
     if (!CREDIT_PACKS.includes(size)) throw new HttpError(400, 'Choose a pack.');
-    const currency = pickCurrency(req.body?.currency);
+    const currency = checkoutCurrency(req.company.id);
     const amount = priceOf(creditKey(size), currency);
     if (!(amount > 0)) throw new HttpError(400, 'That currency is not available.');
     const reference = `p4dcr_${req.company.id}_${Date.now()}`;
@@ -262,6 +261,7 @@ function setupView(req, p) {
     project: { id: p.id, name: p.name },
     prices: setupPrices(),
     free: freeSetupAvailable(p.company_id),
+    currency: companyCurrency(p.company_id),
     scope: SETUP_SCOPE,
     package: setupOut(latestSetup(p.id)),
     payments_enabled: paystackEnabled(),
@@ -278,18 +278,18 @@ addonsRouter.post(
     if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can buy the set-up package.');
     const open = latestSetup(p.id);
     if (open && ['paid', 'in_progress'].includes(open.status)) throw new HttpError(409, 'A set-up package for this project is already under way.');
-    const currency = pickCurrency(req.body?.currency);
     const notes = String(req.body?.notes || '').trim().slice(0, 3000);
     const phone = String(req.body?.phone || '').trim().slice(0, 40);
     if (freeSetupAvailable(req.company.id)) {
       // Free for a founding company on a yearly plan: booked straight away, no payment.
       const id = db
         .prepare("INSERT INTO setup_packages (company_id, project_id, status, reference, currency, amount, notes, contact_phone, requested_by, requested_by_email, paid_at) VALUES (?,?,'paid',?,?,0,?,?,?,?, datetime('now'))")
-        .run(req.company.id, p.id, `p4dsu_free_${p.id}_${Date.now()}`, currency, notes, phone, req.user.name, req.user.email).lastInsertRowid;
-      setupBooked(db.prepare('SELECT * FROM setup_packages WHERE id = ?').get(id), 0, currency);
+        .run(req.company.id, p.id, `p4dsu_free_${p.id}_${Date.now()}`, companyCurrency(req.company.id) || 'NGN', notes, phone, req.user.name, req.user.email).lastInsertRowid;
+      setupBooked(db.prepare('SELECT * FROM setup_packages WHERE id = ?').get(id), 0, null);
       return res.json({ booked: true, ...setupView(req, p) });
     }
     requireAdmin(req, 'buy the set-up package'); // paying needs Paystack switched on
+    const currency = checkoutCurrency(req.company.id);
     const amount = setupPrices()[currency];
     const reference = `p4dsu_${p.id}_${Date.now()}`;
     db.prepare('INSERT INTO setup_packages (company_id, project_id, reference, currency, amount, notes, contact_phone, requested_by, requested_by_email) VALUES (?,?,?,?,?,?,?,?,?)').run(

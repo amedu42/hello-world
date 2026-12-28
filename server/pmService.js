@@ -6,7 +6,7 @@ import express from 'express';
 import { db } from './db.js';
 import { companyProject, isPlatformAdmin } from './auth.js';
 import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail } from './mail.js';
-import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, planOf, priceList } from './plans.js';
+import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -172,6 +172,7 @@ function customerView(req, p) {
     project: { id: p.id, name: p.name },
     eligible: Boolean(pmKey(p.company_id)),
     is_admin: req.user.role === 'admin',
+    currency: companyCurrency(p.company_id),
     payments_enabled: paystackEnabled(),
     prices: pricesFor(pmKey(p.company_id) || PM_PRICE_KEYS[pmPlan().key]), // this company's price (or the entry plan's, before upgrading)
     plan_prices: allPrices(), // { professional: {...}, business: {...} }
@@ -224,7 +225,7 @@ pmRouter.post(
     if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to start the service.');
     const s = currentService(p.id);
     if (!s || s.status !== 'approved') throw new HttpError(400, 'The request needs to be approved before payment.');
-    const currency = req.body?.currency === 'USD' ? 'USD' : 'NGN';
+    const currency = checkoutCurrency(p.company_id);
     const amount = pricesFor(pmKey(p.company_id))[currency]?.monthly;
     if (!(amount > 0)) throw new HttpError(400, 'That currency is not available.');
     // One Paystack plan per service (currency and price), so every renewal maps to this project. A new one is made if the

@@ -729,8 +729,9 @@ const PRICING_FAQ = [
   ['How does the free trial work?', `Every new company gets ${TRIAL_DAYS} days of every feature, AI included, with no card needed. If you came to us through one of our partners, their link gives you a longer trial. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.`],
   ['What do we get on the Free plan?', `Up to ${PLANS.free.members} team members and ${PLANS.free.projects} project${PLANS.free.projects === 1 ? '' : 's'}, for as long as you like, with daily site reports and PDFs, attendance and materials registers, programme upload and progress tracking, and electronic signatures. AI features and the client portal aren’t included, but you can buy AI programme credits and generate a work programme whenever you need one.`],
   ['What is the founding offer?', `Our first ${foundingLimit()} paying companies get the founding price on Professional or Business for their first ${FOUNDING_MONTHS} months, monthly or yearly. It starts with your first payment and also applies if you switch between Professional and Business during those months. Founding companies that pay yearly also get their first set-up package free. After that, your subscription renews at the list price on the same card, and we email you two weeks before. If you paid by bank transfer or USSD, it doesn’t renew: you keep the plan until the end of the period you paid for, then choose it again at the list price.`],
-  ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Nigerian customers pay in naira; customers elsewhere can pay in US dollars.'],
+  ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Companies based in Nigeria pay in naira; companies outside Nigeria pay in US dollars. You tell us where your company is based when you sign up, and can change it on the Plan & billing page before you subscribe. Prices include VAT.'],
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
+  ['Do prices include VAT, and can they go up?', 'All prices include VAT. Your naira price is held for at least 12 months: while your subscription renews, it renews at the price you subscribed at. After that we may change prices with at least 30 days’ notice by email.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade. If you use up your AI programmes for the month, buy credits to keep generating or wait for the allowance to renew on the 1st.'],
   ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
@@ -923,7 +924,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const featuredIndex = Math.max(0, plans.findIndex((p) => p.key === 'professional'));
   // On a phone the table shows one plan at a time.
   const planColumnCss = plans.map((_, i) => `.compare-wrap[data-plan="${i}"] .compare .c${i}`).join(', ');
-  const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
+  const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Do prices include VAT, and can they go up?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
   const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => PRICING_FAQ.find((f) => f[0] === q)).filter(Boolean), ...PRICING_FAQ.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
 
   return `<!doctype html>
@@ -965,6 +966,7 @@ section.p-plans { padding-top: 0; }
 .enterprise > div { flex: 1; }
 .enterprise h2 { font-size: 18px; }
 .enterprise p { margin: 2px 0 0; color: var(--ink-2); font-size: 15px; }
+.price-terms { max-width: 760px; margin: 14px auto 0; text-align: center; color: var(--muted); font-size: 14px; }
 .pay-logos { display: flex; gap: 10px 28px; justify-content: center; flex-wrap: wrap; margin-top: 22px; font-size: 14px; color: var(--muted); }
 .pay-logos span { display: inline-flex; align-items: center; gap: 6px; }
 .pay-logos .ico { width: 16px; height: 16px; }
@@ -1047,9 +1049,9 @@ ${navHtml(app, 'pricing')}
         <button type="button" data-interval="monthly" aria-pressed="true">Monthly</button>
         <button type="button" data-interval="annually" aria-pressed="false">Yearly <span class="save">2 months free</span></button>
       </div>
-      <div class="seg" role="group" aria-label="Currency">
-        <button type="button" data-currency="ngn" aria-pressed="true">₦ Naira</button>
-        <button type="button" data-currency="usd" aria-pressed="false">$ US dollar</button>
+      <div class="seg" role="group" aria-label="Where your company is based">
+        <button type="button" data-currency="ngn" aria-pressed="true">₦ In Nigeria</button>
+        <button type="button" data-currency="usd" aria-pressed="false">$ Outside Nigeria</button>
       </div>
     </div>
   </div>
@@ -1070,6 +1072,7 @@ ${navHtml(app, 'pricing')}
       <a class="btn" href="/?interest=enterprise#demo">Contact us</a>
     </article>
     <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
+    <p class="price-terms">Prices include VAT. Your naira price is held for at least 12 months while your subscription renews. Companies in Nigeria pay in naira; US dollar prices are for companies outside Nigeria.</p>
   </div>
 </section>
 

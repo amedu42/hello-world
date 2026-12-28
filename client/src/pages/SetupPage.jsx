@@ -3,16 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
+import { CompanyCountry } from '../components/CompanyCountry.jsx';
 
 const money = (amount, cur) => (cur === 'USD' ? '$' : '₦') + Number(amount).toLocaleString();
 const d = (iso) => (iso ? fmtDate(iso.slice(0, 10)) : '–');
-const guessCurrency = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos' ? 'NGN' : 'USD';
-  } catch {
-    return 'NGN';
-  }
-};
 
 export default function SetupPage() {
   const { id } = useParams();
@@ -22,7 +16,6 @@ export default function SetupPage() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ notes: '', phone: '' });
-  const [currency, setCurrency] = useState(guessCurrency());
   const verified = useRef(false);
   const base = `/api/projects/${id}/setup`;
 
@@ -53,7 +46,7 @@ export default function SetupPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post(`${base}/checkout`, { currency, ...form });
+      const r = await api.post(`${base}/checkout`, form);
       if (r.booked) {
         setData(r);
         setNotice("Your free set-up is booked. We'll call you within one working day.");
@@ -88,14 +81,16 @@ export default function SetupPage() {
               <div className="pm-price">
                 <b>Free</b><span> for this project</span>
               </div>
-              <p className="muted small">Included with your founding yearly plan: one set-up package free. Usually {money(data.prices.NGN, 'NGN')} per project.</p>
+              <p className="muted small">Included with your founding yearly plan: one set-up package free. Usually {money(data.prices[data.currency || 'NGN'], data.currency || 'NGN')} per project.</p>
             </>
           ) : (
             <>
               <div className="pm-price">
-                <b>{money(data.prices.NGN, 'NGN')}</b><span> per project, one-off</span>
+                <b>{money(data.prices[data.currency || 'NGN'], data.currency || 'NGN')}</b><span> per project, one-off</span>
               </div>
-              <p className="muted small">or {money(data.prices.USD, 'USD')} in US dollars. Paid once by Paystack (card, bank transfer or USSD).</p>
+              <p className="muted small">
+                {data.currency ? 'Including VAT.' : `Including VAT. ${money(data.prices.USD, 'USD')} for companies outside Nigeria.`} Paid once by Paystack (card, bank transfer or USSD).
+              </p>
             </>
           )}
           <h3>What's included</h3>
@@ -126,18 +121,12 @@ export default function SetupPage() {
                     <textarea rows={4} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. Duplex in Abuja. We have the BOQ in Excel and a programme in MS Project; please set up the client portal for the owner." />
                   </Field>
                   <Field label="Phone / WhatsApp for our call"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+234…" /></Field>
-                  {!data.free && <div className="segmented" role="group" aria-label="Currency">
-                    {[['NGN', money(data.prices.NGN, 'NGN')], ['USD', money(data.prices.USD, 'USD')]].map(([c, label]) => (
-                      <label key={c} className={currency === c ? 'on' : ''}>
-                        <input type="radio" name="cur" checked={currency === c} onChange={() => setCurrency(c)} /> {label}
-                      </label>
-                    ))}
-                  </div>}
+                  {!data.free && !data.currency && <CompanyCountry currency={null} canEdit onChange={(c) => setData((x) => ({ ...x, currency: c }))} onError={setError} />}
                   {!data.free && !data.payments_enabled && <div className="note info">Online payment isn't switched on yet. <Link to="/home#demo">Contact us</Link> to book the set-up.</div>}
                   {data.free ? (
                     <button className="btn primary" disabled={busy}>{busy ? 'Booking…' : 'Book my free set-up'}</button>
                   ) : (
-                    <button className="btn primary" disabled={busy || !data.payments_enabled}>{busy ? 'Opening Paystack…' : `Pay ${money(data.prices[currency], currency)}`}</button>
+                    <button className="btn primary" disabled={busy || !data.payments_enabled || !data.currency}>{busy ? 'Opening Paystack…' : data.currency ? `Pay ${money(data.prices[data.currency], data.currency)}` : 'Pay'}</button>
                   )}
                 </form>
               )}

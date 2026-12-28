@@ -128,6 +128,12 @@ export function migrateBilling() {
   add('founding_move_failed_at', 'TEXT');
   add('founding_stopped_at', 'TEXT'); // no reusable card: the founding subscription was stopped at the end of the lock
   add('paystack_authorization', 'TEXT'); // reusable card authorization, to move a subscription to a new price
+  // Where the company is based: 1 Nigeria (pays in naira), 0 outside Nigeria (pays in US dollars), NULL not asked yet.
+  if (!cols.includes('in_nigeria')) {
+    db.exec('ALTER TABLE companies ADD COLUMN in_nigeria INTEGER');
+    // Companies that have paid already: the currency they paid in tells us.
+    db.exec("UPDATE companies SET in_nigeria = CASE billing_currency WHEN 'NGN' THEN 1 WHEN 'USD' THEN 0 END WHERE billing_currency IS NOT NULL");
+  }
   if (foundingIsNew && !isNew) {
     // Companies already paying for Professional or Business in naira paid the old prices, which become the founding
     // prices: they become founding companies from today.
@@ -241,6 +247,25 @@ export function migrateBilling() {
       ins.run(plan, cur, 'annually', monthly * 10, f ? foundingAnnual(plan, cur) : null);
     }
   }
+}
+
+/** The currency a company pays in, from where it is based: NGN in Nigeria, USD outside; null until it has told us. */
+export function companyCurrency(companyId) {
+  const c = db.prepare('SELECT in_nigeria FROM companies WHERE id = ?').get(companyId);
+  return c?.in_nigeria == null ? null : c.in_nigeria ? 'NGN' : 'USD';
+}
+export class CountryNeeded extends Error {
+  constructor() {
+    super('Tell us where your company is based first: Nigeria (naira) or outside Nigeria (US dollars).');
+    this.status = 400;
+    this.code = 'country_needed';
+  }
+}
+/** The company's currency for a checkout, or throw if it hasn't said where it is based. */
+export function checkoutCurrency(companyId) {
+  const c = companyCurrency(companyId);
+  if (!c) throw new CountryNeeded();
+  return c;
 }
 
 /** The active partner for the code in a signup link, or null. */
