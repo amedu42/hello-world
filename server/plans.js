@@ -60,17 +60,19 @@ export const PM_DEFAULT_PRICES = { pm_service: { NGN: 450000, USD: 750 }, pm_ser
 
 /**
  * Founding offer: the first FOUNDING_COMPANIES companies to pay for Professional or Business pay the founding price for
- * their first FOUNDING_MONTHS months, then the list price. Yearly, the founding price is the list price less those
- * months' saving (so a year paid up front doesn't lock the lower price for 12 months).
+ * their first FOUNDING_MONTHS months, then the list price. Yearly, the founding price is ten founding months (the same
+ * two months free as the list price), as a year paid up front falls within the 12-month lock.
  */
 export const FOUNDING_PLANS = ['professional', 'business'];
-export const FOUNDING_MONTHS = 3;
+export const FOUNDING_MONTHS = 12;
 export const foundingLimit = () => {
   const n = Number(process.env.FOUNDING_COMPANIES ?? 100);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 100;
 };
 const DEFAULT_FOUNDING_MONTHLY = { professional: { NGN: 60000 }, business: { NGN: 150000 } };
-const foundingAnnual = (plan, cur) => DEFAULT_MONTHLY[plan][cur] * 10 - FOUNDING_MONTHS * (DEFAULT_MONTHLY[plan][cur] - DEFAULT_FOUNDING_MONTHLY[plan][cur]);
+const foundingAnnual = (plan, cur) => DEFAULT_FOUNDING_MONTHLY[plan][cur] * 10;
+// The yearly founding price while the lock was 3 months: the yearly list price less 3 months' saving.
+const oldFoundingAnnual = (plan, cur) => DEFAULT_MONTHLY[plan][cur] * 10 - 3 * (DEFAULT_MONTHLY[plan][cur] - DEFAULT_FOUNDING_MONTHLY[plan][cur]);
 const OLD_MONTHLY = { professional: { NGN: 60000 }, business: { NGN: 150000 } }; // list prices before the founding offer
 
 /** Called by auth.js once the companies table exists. */
@@ -215,6 +217,22 @@ export function migrateBilling() {
     }
     db.prepare("INSERT INTO migrations (name) VALUES ('usd_list_2026_12')").run();
   }
+  // Founding lock from 3 to 12 months (once): yearly founding prices still at the 3-month default move to ten founding
+  // months, and companies whose founding price is still running get the longer lock from their first founding payment.
+  if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'founding_12_months'").get()) {
+    const up = db.prepare("UPDATE plan_prices SET founding_amount = ?, founding_plan_code = NULL WHERE plan = ? AND currency = ? AND interval = 'annually' AND founding_amount = ?");
+    for (const [plan, byCur] of Object.entries(DEFAULT_FOUNDING_MONTHLY)) for (const cur of Object.keys(byCur)) up.run(foundingAnnual(plan, cur), plan, cur, oldFoundingAnnual(plan, cur));
+    const running = db
+      .prepare("SELECT id, founding_at FROM companies WHERE founding_at IS NOT NULL AND founding_moved_at IS NULL AND founding_stopped_at IS NULL AND founding_until > ?")
+      .all(new Date().toISOString());
+    const extend = db.prepare('UPDATE companies SET founding_until = ?, founding_notice_at = NULL WHERE id = ?');
+    for (const c of running) {
+      const until = new Date(c.founding_at);
+      until.setUTCMonth(until.getUTCMonth() + FOUNDING_MONTHS);
+      extend.run(until.toISOString(), c.id);
+    }
+    db.prepare("INSERT INTO migrations (name) VALUES ('founding_12_months')").run();
+  }
   const ins = db.prepare('INSERT OR IGNORE INTO plan_prices (plan, currency, interval, amount, founding_amount) VALUES (?,?,?,?,?)');
   for (const [plan, byCur] of Object.entries(DEFAULT_MONTHLY)) {
     for (const [cur, monthly] of Object.entries(byCur)) {
@@ -353,9 +371,9 @@ export function usage(companyId) {
   };
 }
 
-// AI work programmes a company can generate per calendar month (UTC). Business is sold as "fair use" with a hard cap of
-// programmes_per_month; the trial gets TRIAL_PROGRAMMES whatever plan it shows. PROGRAMME_MONTHLY_LIMIT overrides both.
-export const TRIAL_PROGRAMMES = 10;
+// AI work programmes a company can generate per calendar month (UTC), up to programmes_per_month. `fair_use` marks the
+// top plan (no "upgrade for more"); the trial gets TRIAL_PROGRAMMES whatever plan it shows. PROGRAMME_MONTHLY_LIMIT overrides both.
+export const TRIAL_PROGRAMMES = 5;
 const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 const sqlTime = (d) => d.toISOString().slice(0, 19).replace('T', ' ');
 

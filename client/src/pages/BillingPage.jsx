@@ -280,7 +280,7 @@ export default function BillingPage() {
                 <div className="founding-note small">
                   {founding.member
                     ? `Your founding price, until ${fmtDate(founding.until.slice(0, 10))}. `
-                    : `Founding price${interval === 'annually' ? `: ${data.founding_months} months' saving on your first year` : ` for your first ${data.founding_months} months`}. `}
+                    : `Founding price${interval === 'annually' ? ' for your first year' : ` for your first ${data.founding_months} months`}. `}
                   Then {money(listPrice, currency)} a {interval === 'annually' ? 'year' : 'month'}.
                 </div>
               )}
@@ -288,7 +288,7 @@ export default function BillingPage() {
               <ul className="plan-features">
                 <li><b>{limitText(p.members, 'members')}</b></li>
                 <li><b>{limitText(p.projects, 'projects')}</b></li>
-                {p.programmes_per_month > 0 && <li><b>{p.fair_use ? `Fair use AI programmes (up to ${p.programmes_per_month} a month)` : `Up to ${p.programmes_per_month} AI programmes a month`}</b></li>}
+                {p.programmes_per_month > 0 && <li><b>{`${p.programmes_per_month} AI programmes a month`}</b></li>}
                 {FEATURES[p.key].map((f) => (
                   <li key={f}>{f}</li>
                 ))}

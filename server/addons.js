@@ -7,7 +7,7 @@ import express from 'express';
 import { db } from './db.js';
 import { isPlatformAdmin, projectScope } from './auth.js';
 import { appUrl, sendMail } from './mail.js';
-import { ADDON_DEFAULT_PRICES, CURRENCIES, priceList } from './plans.js';
+import { ADDON_DEFAULT_PRICES, CURRENCIES, PAID, foundingStatus, priceList } from './plans.js';
 import { onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -129,20 +129,38 @@ function applySetup(t) {
   recordPayment(s.company_id, t, SETUP_KEY);
   if (s.status !== 'pending') return true;
   db.prepare("UPDATE setup_packages SET status = 'paid', paid_at = datetime('now'), currency = ?, amount = ? WHERE id = ?").run(t.currency, (t.amount || 0) / 100, s.id);
+  setupBooked(s, (t.amount || 0) / 100, t.currency);
+  return true;
+}
+
+/** Tell the platform owner and the buyer that a set-up package was paid for (or booked free). */
+function setupBooked(s, amount, currency) {
+  const free = !amount;
   const p = db.prepare('SELECT p.name, c.name AS company FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(s.project_id);
+  const price = free ? 'Free (founding company, yearly plan)' : money(amount, currency);
   alertOwner({
-    title: `Set-up package paid: ${p.name} (${p.company})`,
-    body: `${s.requested_by} · ${money((t.amount || 0) / 100, t.currency)}`,
-    text: `A set-up package was paid.\n\nCompany: ${p.company}\nProject: ${p.name}\nBy: ${s.requested_by} <${s.requested_by_email}>\nPhone: ${s.contact_phone || '-'}\nAmount: ${money((t.amount || 0) / 100, t.currency)}\n\n${s.notes || ''}\n\nManage it on the Platform admin page.`,
+    title: `Set-up package ${free ? 'booked' : 'paid'}: ${p.name} (${p.company})`,
+    body: `${s.requested_by} · ${price}`,
+    text: `A set-up package was ${free ? 'booked' : 'paid'}.\n\nCompany: ${p.company}\nProject: ${p.name}\nBy: ${s.requested_by} <${s.requested_by_email}>\nPhone: ${s.contact_phone || '-'}\nAmount: ${price}\n\n${s.notes || ''}\n\nManage it on the Platform admin page.`,
   });
   if (s.requested_by_email) {
     sendMail({
       to: s.requested_by_email,
       subject: `Your Proj4D set-up package for ${p.name}`,
-      text: `Hello ${s.requested_by},\n\nThank you: we've received your payment for the set-up package for ${p.name}. We'll call you within one working day to agree the details and book your team's training session.\n\nWhile we set the project up, our team can open ${p.name} in your account. That access ends when we mark the set-up complete.\n\nProj4D`,
+      text: `Hello ${s.requested_by},\n\nThank you: ${free ? `your free set-up package for ${p.name} is booked` : `we've received your payment for the set-up package for ${p.name}`}. We'll call you within one working day to agree the details and book your team's training session.\n\nWhile we set the project up, our team can open ${p.name} in your account. That access ends when we mark the set-up complete.\n\nProj4D`,
     }).catch(() => {});
   }
-  return true;
+}
+
+/**
+ * Founding companies on a yearly Professional or Business plan get one set-up package free (their first), while their
+ * founding price runs. Everyone else pays the set-up price.
+ */
+export function freeSetupAvailable(companyId) {
+  if (!foundingStatus(companyId).active) return false;
+  const c = db.prepare('SELECT plan, billing_interval, current_period_end FROM companies WHERE id = ?').get(companyId);
+  if (!c || !PAID.includes(c.plan) || c.billing_interval !== 'annually' || !(Date.parse(c.current_period_end || 0) > Date.now())) return false;
+  return !db.prepare("SELECT 1 FROM setup_packages WHERE company_id = ? AND amount = 0 AND status IN ('paid', 'in_progress', 'done')").get(companyId);
 }
 
 onPaystackEvent(async (event, data) => {
@@ -243,6 +261,7 @@ function setupView(req, p) {
   return {
     project: { id: p.id, name: p.name },
     prices: setupPrices(),
+    free: freeSetupAvailable(p.company_id),
     scope: SETUP_SCOPE,
     package: setupOut(latestSetup(p.id)),
     payments_enabled: paystackEnabled(),
@@ -256,14 +275,25 @@ addonsRouter.post(
   '/projects/:id/setup/checkout',
   wrap(async (req, res) => {
     const p = ownProject(req);
-    requireAdmin(req, 'buy the set-up package');
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can buy the set-up package.');
     const open = latestSetup(p.id);
     if (open && ['paid', 'in_progress'].includes(open.status)) throw new HttpError(409, 'A set-up package for this project is already under way.');
     const currency = pickCurrency(req.body?.currency);
+    const notes = String(req.body?.notes || '').trim().slice(0, 3000);
+    const phone = String(req.body?.phone || '').trim().slice(0, 40);
+    if (freeSetupAvailable(req.company.id)) {
+      // Free for a founding company on a yearly plan: booked straight away, no payment.
+      const id = db
+        .prepare("INSERT INTO setup_packages (company_id, project_id, status, reference, currency, amount, notes, contact_phone, requested_by, requested_by_email, paid_at) VALUES (?,?,'paid',?,?,0,?,?,?,?, datetime('now'))")
+        .run(req.company.id, p.id, `p4dsu_free_${p.id}_${Date.now()}`, currency, notes, phone, req.user.name, req.user.email).lastInsertRowid;
+      setupBooked(db.prepare('SELECT * FROM setup_packages WHERE id = ?').get(id), 0, currency);
+      return res.json({ booked: true, ...setupView(req, p) });
+    }
+    requireAdmin(req, 'buy the set-up package'); // paying needs Paystack switched on
     const amount = setupPrices()[currency];
     const reference = `p4dsu_${p.id}_${Date.now()}`;
     db.prepare('INSERT INTO setup_packages (company_id, project_id, reference, currency, amount, notes, contact_phone, requested_by, requested_by_email) VALUES (?,?,?,?,?,?,?,?,?)').run(
-      req.company.id, p.id, reference, currency, amount, String(req.body?.notes || '').trim().slice(0, 3000), String(req.body?.phone || '').trim().slice(0, 40), req.user.name, req.user.email
+      req.company.id, p.id, reference, currency, amount, notes, phone, req.user.name, req.user.email
     );
     const t = await paystack('POST', '/transaction/initialize', {
       email: req.user.email,

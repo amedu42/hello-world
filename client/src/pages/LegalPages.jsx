@@ -168,7 +168,7 @@ export function TermsPage() {
             <li>If you move to a plan that doesn't include a feature you have used (for example cost control or quality), its records are kept but can't be opened or changed until you move to a plan that includes it again. Ask us if you need an export first.</li>
             <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
             <li>
-              A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 3 months). After
+              A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 12 months). After
               that period your subscription renews at the list price shown when you subscribed; if you paid by bank transfer or USSD it does not renew, and you keep the plan
               until the end of the period you paid for, then choose it again at the list price. This is part of the offer you accept, not a later price change; we remind you by
               email about two weeks before the first renewal at the list price, and you can cancel or change plan before then.
@@ -180,7 +180,7 @@ export function TermsPage() {
               for cash or moved to another company, are not refunded except where the law requires, and end when the account is closed.
             </li>
             <li>
-              The <b>set-up package</b> is a one-off service for one project, paid in advance online. After payment we contact you, normally within one working day,
+              The <b>set-up package</b> is a one-off service for one project, paid in advance online (or free where an offer includes it, such as the first set-up package for a founding company on a yearly plan). After payment we contact you, normally within one working day,
               to agree what we will set up and to book your team's online training. While the set-up is open, our team can work on that project (and only that
               project) in your account; that access ends when we mark the set-up complete. You remain responsible for checking what we set up, such as the
               programme and the budget, before relying on it. If you cancel before we start work, we refund the payment in full; once work has started, it is not

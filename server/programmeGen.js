@@ -685,7 +685,7 @@ programmeGenRouter.post(
         429,
         a.trial
           ? `Your free trial includes ${a.limit} AI programmes and your company has used them all. Choose a plan, or buy AI programme credits, to generate more.`
-          : `Your company has used this month's ${a.limit} AI programmes${a.fair_use ? ' (the fair use limit)' : ''}. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}. You can also buy AI programme credits on the Plan & billing page.`
+          : `Your company has used this month's ${a.limit} AI programmes. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}. You can also buy AI programme credits on the Plan & billing page.`
       );
     }
 
