@@ -1,6 +1,6 @@
 // Cost control for a project: overview (budget, value of work done, cost, forecast, S-curve), costs, budget set-up.
 // Admins see everything; members only add costs and see the costs they recorded.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { useAuth } from '../App.jsx';
@@ -10,14 +10,15 @@ import { PageHead, UTabs } from '../components/SectionPage.jsx';
 import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/PaymentApplication.jsx';
 import VariationsPanel from './VariationsPanel.jsx';
 import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
+import { currencyOptions, currencySymbol, formatMoney } from '../currency.js';
+const symOf = (c) => currencySymbol(c).trim();
 
-const SYM = { NGN: '₦', USD: '$' };
-export const fmtMoney = (n, cur = 'NGN') => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
-const fmtShort = (n, cur = 'NGN') => {
+export const fmtMoney = (n, cur) => formatMoney(n, cur);
+const fmtShort = (n, cur) => {
   if (n == null) return '–';
   const a = Math.abs(n), s = n < 0 ? '−' : '';
   const v = a >= 1e9 ? `${+(a / 1e9).toFixed(2)}bn` : a >= 1e6 ? `${+(a / 1e6).toFixed(a >= 1e8 ? 0 : 1)}m` : a >= 1e4 ? `${+(a / 1e3).toFixed(0)}k` : a.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  return `${s}${SYM[cur] || ''}${v}`;
+  return `${s}${currencySymbol(cur)}${v}`;
 };
 const pct = (n) => (n == null ? '–' : `${n}%`);
 
@@ -409,7 +410,7 @@ function CostModal({ projectId, data, cost, onClose, onDone }) {
       setBusy(false);
     }
   };
-  const sym = SYM[data.currency];
+  const sym = symOf(data.currency);
   return (
     <Modal
       title={cost ? 'Edit cost' : 'Add cost'}
@@ -464,6 +465,7 @@ let tmpId = 0;
 function BudgetEditor({ data, onSaved }) {
   const cur0 = data.currency;
   const [currency, setCurrency] = useState(cur0);
+  const curOpts = useMemo(() => currencyOptions(data.currencies || [cur0], data.suggested || [cur0]), [data.currencies, data.suggested, cur0]);
   const [lines, setLines] = useState(() =>
     (data.lines.some((l) => l.kind !== 'variation') ? data.lines.filter((l) => l.kind !== 'variation') : data.suggested || []).map((l) => ({ key: l.id || `n${++tmpId}`, id: l.id || null, name: l.name, kind: l.kind, section: l.section, budget: l.budget ? String(l.budget) : '' }))
   );
@@ -525,10 +527,18 @@ function BudgetEditor({ data, onSaved }) {
             <input ref={fileRef} type="file" accept={data.ai ? '.xlsx,.xlsm,.csv,.pdf' : '.xlsx,.xlsm,.csv'} hidden onChange={(e) => importFile(e.target.files[0])} />
             <button className="btn ghost sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy === 'ai' ? 'Reading the BOQ with AI…' : data.ai ? 'Import BOQ (Excel, CSV or PDF)' : 'Import BOQ (Excel/CSV)'}</button>
             <select className="inline-select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency">
-              {data.currencies.map((c) => <option key={c} value={c}>{c === 'NGN' ? '₦ Naira' : '$ US dollars'}</option>)}
+              <optgroup label="Suggested">
+                {curOpts.top.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+              </optgroup>
+              <optgroup label="All currencies">
+                {curOpts.rest.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+              </optgroup>
             </select>
           </div>
         </div>
+        {currency !== cur0 && (data.lines.length > 0 || data.totals?.cost > 0) && (
+          <p className="note warn small">Changing the currency doesn't convert amounts. Budget lines, costs, variations and payments keep their figures and show in {currency}.</p>
+        )}
         <p className="muted small">
           One line per bill or programme section works best. Link a line to a programme section so its value of work done follows that section's progress;
           other lines follow the project's overall progress. {!data.lines.length && data.suggested && 'We started you off with your programme sections.'}
@@ -544,7 +554,7 @@ function BudgetEditor({ data, onSaved }) {
         <ErrorNote error={error} onClose={() => setError(null)} />
         <div className="table-scroll">
           <table className="table budget-table">
-            <thead><tr><th>Line</th><th>Value of work follows</th><th className="num">Budget ({SYM[currency]})</th><th /></tr></thead>
+            <thead><tr><th>Line</th><th>Value of work follows</th><th className="num">Budget ({symOf(currency)})</th><th /></tr></thead>
             <tbody>
               {lines.map((l, i) => (
                 <tr key={l.key}>
@@ -630,7 +640,7 @@ function MaterialPrices({ data, onSaved }) {
       <ErrorNote error={error} onClose={() => setError(null)} />
       <div className="table-scroll">
         <table className="table budget-table">
-          <thead><tr><th>Material</th><th className="num">Price per unit ({SYM[data.currency]})</th><th>Budget line</th></tr></thead>
+          <thead><tr><th>Material</th><th className="num">Price per unit ({symOf(data.currency)})</th><th>Budget line</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className={r.active ? '' : 'dim'}>
@@ -887,7 +897,7 @@ function ApplicationModal({ id, cur, selfCertify, onClose, onChanged }) {
         <form className="pay-form stack" onSubmit={(e) => { e.preventDefault(); run(() => api.post(`/api/applications/${a.id}/payment`, pay), `Payment recorded for Application No. ${a.number}.`).then((ok) => ok && setPay(null)); }}>
           <h3 className="no-margin">Record payment</h3>
           <div className="cost-grid2">
-            <Field label={`Amount received (${SYM[cur]})`}><input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
+            <Field label={`Amount received (${symOf(cur)})`}><input inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} required /></Field>
             <Field label="Date received"><input type="date" value={pay.date} max={todayISO()} onChange={(e) => setPay({ ...pay, date: e.target.value })} required /></Field>
           </div>
           <Field label="Payment reference (optional)"><input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} maxLength={80} /></Field>

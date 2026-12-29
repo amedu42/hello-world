@@ -7,12 +7,14 @@ import { ApplicationFigures, forCertifying } from './PaymentApplication.jsx';
 import { DoneModal } from '../pages/MeetingsPanels.jsx';
 import { PORTAL_SIG, SignedBy, SignHere } from './Signature.jsx';
 import Comments from './Comments.jsx';
+import { currencySymbol, formatMoney } from '../currency.js';
+const symOf = (c) => currencySymbol(c).trim();
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
 const d = (iso) => (iso ? fmtDate(iso) : '–');
 const statusCls = (s) => (/late|overdue|risk/i.test(s || '') ? 'bad-text' : /on time|complete/i.test(s || '') ? 'good-text' : '');
 
-const money = (n, cur) => (n == null ? '–' : `${n < 0 ? '−' : ''}${cur === 'USD' ? '$' : '₦'}${Math.abs(Math.round(n)).toLocaleString()}`);
+const money = (n, cur) => formatMoney(n, cur);
 
 export default function PortalProjectView({ v, onReload }) {
   const [certifying, setCertifying] = useState(null);
@@ -720,7 +722,7 @@ function DecideVariationModal({ id, cur, onClose, onDone }) {
             ))}
           </div>
           <div className="adj-grid">
-            {!reject && <Field label={`Agreed amount (${cur === 'USD' ? '$' : '₦'})`}><input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>}
+            {!reject && <Field label={`Agreed amount (${symOf(cur)})`}><input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>}
             {!reject && <Field label="Agreed extra days"><input type="number" min="0" step="1" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>}
             <Field label="Your name"><input value={f.by} onChange={(e) => setF({ ...f, by: e.target.value })} maxLength={120} /></Field>
             <Field label="Organisation / role"><input value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })} maxLength={160} placeholder="e.g. Quantity Surveyor" /></Field>

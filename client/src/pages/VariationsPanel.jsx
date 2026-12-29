@@ -5,9 +5,10 @@ import { api, fmtDate, todayISO } from '../api.js';
 import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
 import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
+import { currencySymbol, formatMoney } from '../currency.js';
+const symOf = (c) => currencySymbol(c).trim();
 
-const SYM = { NGN: '₦', USD: '$' };
-const money = (n, cur) => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
+const money = (n, cur) => formatMoney(n, cur);
 export const VAR_STATUS = { draft: ['Draft', ''], submitted: ['Awaiting approval', 'risk'], approved: ['Approved', 'ahead'], rejected: ['Rejected', 'behind'], withdrawn: ['Withdrawn', ''] };
 const num = (v) => Number(String(v ?? '').replace(/[,\s]/g, '')) || 0;
 
@@ -285,7 +286,7 @@ function Quotation({ v, setV, cur, draft, total }) {
       <b>{omission ? 'Work omitted (priced at contract rates)' : 'Quotation'}</b>
       <div className="table-scroll">
         <table className="table compact budget-table">
-          <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ({SYM[cur]})</th><th className="num">Amount ({SYM[cur]})</th>{draft && <th />}</tr></thead>
+          <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ({symOf(cur)})</th><th className="num">Amount ({symOf(cur)})</th>{draft && <th />}</tr></thead>
           <tbody>
             {items.map((i, k) => {
               const calc = i.qty !== '' && i.qty != null && i.rate !== '' && i.rate != null;
@@ -341,7 +342,7 @@ function DecisionForm({ v, cur, decide, setDecide, busy, run }) {
         ))}
       </div>
       <div className="cost-grid2">
-        {!reject && <Field label={`Agreed amount (${SYM[cur]})`} hint={`Quoted ${money(Math.abs(v.quote), cur)}${v.change_type === 'omission' ? ', omitted' : ''}`}><input inputMode="decimal" value={decide.amount} onChange={(e) => setDecide({ ...decide, amount: e.target.value })} /></Field>}
+        {!reject && <Field label={`Agreed amount (${symOf(cur)})`} hint={`Quoted ${money(Math.abs(v.quote), cur)}${v.change_type === 'omission' ? ', omitted' : ''}`}><input inputMode="decimal" value={decide.amount} onChange={(e) => setDecide({ ...decide, amount: e.target.value })} /></Field>}
         {!reject && <Field label="Agreed extra days" hint={`Claimed ${v.days_claimed || 0}`}><input type="number" min="0" step="1" value={decide.days} onChange={(e) => setDecide({ ...decide, days: e.target.value })} /></Field>}
         <Field label={reject ? 'Rejected by' : 'Approved by'}><input value={decide.by} onChange={(e) => setDecide({ ...decide, by: e.target.value })} maxLength={120} /></Field>
         <Field label="Organisation / role"><input value={decide.org} onChange={(e) => setDecide({ ...decide, org: e.target.value })} maxLength={160} /></Field>

@@ -3,16 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
+import { CompanyCountry } from '../components/CompanyCountry.jsx';
 
 const money = (amount, cur) => (cur === 'USD' ? '$' : '₦') + Number(amount).toLocaleString();
 const d = (iso) => (iso ? fmtDate(iso.slice(0, 10)) : '–');
-const guessCurrency = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos' ? 'NGN' : 'USD';
-  } catch {
-    return 'NGN';
-  }
-};
 
 export default function PmServicePage() {
   const { id } = useParams();
@@ -22,7 +16,6 @@ export default function PmServicePage() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ notes: '', phone: '' });
-  const [currency, setCurrency] = useState(guessCurrency());
   const verified = useRef(false);
   const base = `/api/projects/${id}/pm-service`;
 
@@ -61,7 +54,8 @@ export default function PmServicePage() {
   if (!data) return <Spinner label="Loading…" />;
   const s = data.service;
   const status = s?.status;
-  const ngn = data.prices.NGN?.monthly, usd = data.prices.USD?.monthly;
+  const cur = data.currency || 'USD'; // prices come only in the company's own currency
+  const price = data.prices[cur]?.monthly;
 
   return (
     <div className="pm-page">
@@ -80,14 +74,14 @@ export default function PmServicePage() {
       <div className="pm-grid">
         <section className="card pm-offer">
           <div className="pm-price">
-            <b>{money(ngn, 'NGN')}</b><span> per project / month</span>
+            <b>{money(price, cur)}</b><span> per project / month</span>
           </div>
-          <p className="muted small">or {money(usd, 'USD')} a month in US dollars. Billed monthly by Paystack; cancel any time.</p>
+          <p className="muted small">Including VAT. Billed monthly; cancel any time.</p>
           {data.plan_prices?.business && (
             <p className="muted small">
-              {data.eligible && ngn === data.plan_prices.business.NGN?.monthly
+              {data.eligible && price === data.plan_prices.business[cur]?.monthly
                 ? 'Business plan price.'
-                : <>{data.eligible ? 'Professional plan price. ' : `On the ${data.min_plan || 'Professional'} plan. `}On Business it is {money(data.plan_prices.business.NGN?.monthly, 'NGN')} ({money(data.plan_prices.business.USD?.monthly, 'USD')}) a month.</>}
+                : <>{data.eligible ? 'Professional plan price. ' : `On the ${data.min_plan || 'Professional'} plan. `}On Business it is {money(data.plan_prices.business[cur]?.monthly, cur)} a month.</>}
             </p>
           )}
           <h3>What's included</h3>
@@ -126,9 +120,9 @@ export default function PmServicePage() {
                   }}
                 >
                   <Field label="About the project" hint="Scope, stage, site location, what you'd like the team to take on.">
-                    <textarea rows={5} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} required placeholder="e.g. 4-storey office block in Lekki, frame stage. We'd like weekly client reports, programme updates and a weekly call with our site manager." />
+                    <textarea rows={5} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} required placeholder="e.g. 4-storey office block, frame stage. We'd like weekly client reports, programme updates and a weekly call with our site manager." />
                   </Field>
-                  <Field label="Phone / WhatsApp for our call"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+234…" /></Field>
+                  <Field label="Phone / WhatsApp for our call"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone number with country code" /></Field>
                   <button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send request'}</button>
                 </form>
               )}
@@ -147,19 +141,14 @@ export default function PmServicePage() {
               <h2>Ready to start</h2>
               {s.admin_message && <blockquote className="pm-notes">{s.admin_message}</blockquote>}
               <p>Pay the first month to start. Our team gets access to this project as soon as payment goes through, and the service renews monthly.</p>
-              <div className="segmented" role="group" aria-label="Currency">
-                {[['NGN', `${money(ngn, 'NGN')} / month`], ['USD', `${money(usd, 'USD')} / month`]].map(([c, label]) => (
-                  <label key={c} className={currency === c ? 'on' : ''}>
-                    <input type="radio" name="cur" checked={currency === c} onChange={() => setCurrency(c)} /> {label}
-                  </label>
-                ))}
-              </div>
+              {!data.currency && <CompanyCountry canEdit={data.is_admin} onChange={() => api.get(base).then(setData)} onError={setError} />}
+              {data.currency && <p className="pm-price"><b>{money(price, cur)}</b><span> a month, including VAT</span></p>}
               {!data.payments_enabled && <div className="note info">Online payment isn't switched on yet. We'll send you payment details.</div>}
               {data.is_admin ? (
                 <button
                   className="btn primary"
-                  disabled={busy || !data.payments_enabled}
-                  onClick={() => run(async () => { const { url } = await api.post(`${base}/checkout`, { currency }); window.location.assign(url); })}
+                  disabled={busy || !data.payments_enabled || !data.currency}
+                  onClick={() => run(async () => { const { url } = await api.post(`${base}/checkout`); window.location.assign(url); })}
                 >
                   {busy ? 'Opening Paystack…' : 'Start the service'}
                 </button>

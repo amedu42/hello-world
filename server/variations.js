@@ -15,6 +15,8 @@ import {
 import { notifyCostAlert } from './notifications.js';
 import { appUrl, sendMail, variationSubmittedEmail } from './mail.js';
 import { renderVariationPdf, renderRegisterPdf } from './variationPdf.js';
+import { costCurrency } from './costCurrency.js';
+import { currencySymbol } from './currency.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS variations (
@@ -156,7 +158,7 @@ variationsRouter.get('/projects/:id/variations', (req, res) => {
   const admin = isCostAdmin(req);
   res.json({
     role: admin ? 'admin' : 'member',
-    currency: p.cost_currency || 'NGN',
+    currency: costCurrency(p),
     reasons: REASONS,
     initiators: INITIATORS,
     variations: variationList(p.id, { admin, userId: req.user.id }),
@@ -313,7 +315,7 @@ variationsRouter.post(
     if (!p.cost_self_certify) {
       const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
       const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name || '';
-      const cur = p.cost_currency === 'USD' ? '$' : '₦';
+      const cur = currencySymbol(costCurrency(p));
       for (const c of certifiersOf(p.id)) {
         try {
           if (await sendMail({ to: c.email, ...variationSubmittedEmail({ name: c.name, company, project: p.name, code: code(v), title: v.title, amount: `${v.quote < 0 ? '−' : ''}${cur}${Math.abs(Math.round(v.quote)).toLocaleString('en-GB')}`, days: v.days_claimed, link: `${base}/portal/projects/${p.id}` }) })) emailed++;
@@ -470,7 +472,7 @@ export function sendVariationPdf(v, project, branding, res, inline) {
   const name = `${String(project.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_${code(v)}.pdf`;
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${name}"`);
-  renderVariationPdf({ project, v, currency: project.cost_currency || 'NGN', branding, reasons: REASONS, initiators: INITIATORS }, res);
+  renderVariationPdf({ project, v, currency: costCurrency(project), branding, reasons: REASONS, initiators: INITIATORS }, res);
 }
 variationsRouter.get('/variations/:vid/pdf', (req, res) => {
   const { v, p } = adminVariation(req, req.params.vid);
@@ -489,12 +491,12 @@ variationsRouter.get('/projects/:id/variations/register.pdf', (req, res) => {
   const budget = db.prepare("SELECT COALESCE(SUM(budget), 0) b FROM cost_lines WHERE project_id = ? AND kind NOT IN ('contingency','variation')").get(p.id).b;
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${String(p.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_Variation_register.pdf"`);
-  renderRegisterPdf({ project: p, list, totals: variationTotals(p.id), original: budget, currency: p.cost_currency || 'NGN', branding: brandingForProject(p), statusNames: STATUS }, res);
+  renderRegisterPdf({ project: p, list, totals: variationTotals(p.id), original: budget, currency: costCurrency(p), branding: brandingForProject(p), statusNames: STATUS }, res);
 });
 
 /** Notify the contractor's admins of the certifier's decision. */
 export function notifyDecision(p, v) {
-  const cur = p.cost_currency === 'USD' ? '$' : '₦';
+  const cur = currencySymbol(costCurrency(p));
   const amt = (n) => `${n < 0 ? '−' : ''}${cur}${Math.abs(Math.round(n)).toLocaleString('en-GB')}`;
   notifyCostAlert({
     project: p,

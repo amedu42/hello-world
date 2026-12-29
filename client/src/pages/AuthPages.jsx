@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { ErrorNote, Field } from '../components/ui.jsx';
+import { CountrySelect, guessCountry } from '../components/CompanyCountry.jsx';
 import { LegalFooter } from './LegalPages.jsx';
 
 export function AuthShell({ title, sub, children, footer }) {
@@ -103,7 +104,7 @@ function usePartner() {
 }
 
 export function SignupPage({ onDone }) {
-  const [f, setF] = useState({ company: '', name: '', email: '', password: '', accept_terms: false });
+  const [f, setF] = useState({ company: '', country: guessCountry(), name: '', email: '', password: '', accept_terms: false });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const { partner, invalid } = usePartner();
@@ -145,6 +146,9 @@ export function SignupPage({ onDone }) {
         ) : null}
         <ErrorNote error={error} />
         <Field label="Company name"><input value={f.company} onChange={set('company')} required autoFocus autoComplete="organization" /></Field>
+        <Field label="Country where your company is based">
+          <CountrySelect value={f.country} onChange={(v) => setF((x) => ({ ...x, country: v }))} required />
+        </Field>
         <Field label="Your name"><input value={f.name} onChange={set('name')} required autoComplete="name" /></Field>
         <Field label="Work email"><input type="email" value={f.email} onChange={set('email')} required autoComplete="email" /></Field>
         <Field label="Password" hint="At least 8 characters."><input type="password" value={f.password} onChange={set('password')} required minLength={8} autoComplete="new-password" /></Field>

@@ -166,10 +166,17 @@ export function TermsPage() {
             <li>When you change to a different paid plan, the new plan starts immediately and is charged in full; unused time on the previous plan is not refunded.</li>
             <li>If a renewal payment fails we retry for a few days, then move the company to the Free plan. If the company is over the Free plan's limits, nothing is deleted: extra members are paused until the plan is upgraded.</li>
             <li>If you move to a plan that doesn't include a feature you have used (for example cost control or quality), its records are kept but can't be opened or changed until you move to a plan that includes it again. Ask us if you need an export first.</li>
-            <li>We may change prices for future billing periods with at least 30 days' notice. Prices do not include taxes that may apply in your country.</li>
             <li>
-              A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 3 months). After
-              that period your subscription renews at the list price shown when you subscribed; if you paid by bank transfer or USSD it does not renew, and you keep the plan
+              Prices include any VAT that applies. You pay in the currency we show for the country where your company is based, which you choose when you sign up and must
+              give accurately. Changing the country later does not change the currency you pay in; contact us if it should.
+            </li>
+            <li>
+              We hold the price of your subscription for at least 12 months from your first payment at that price: while it renews, it renews at that price. After that we
+              may change prices for future billing periods with at least 30 days' notice.
+            </li>
+            <li>
+              A <b>founding price</b>, where offered, applies for a limited period from your first payment at that price (shown when you subscribe, for example 12 months). After
+              that period your subscription renews at the list price shown when you subscribed; if you paid by a method that does not renew automatically (such as a bank transfer), it does not renew, and you keep the plan
               until the end of the period you paid for, then choose it again at the list price. This is part of the offer you accept, not a later price change; we remind you by
               email about two weeks before the first renewal at the list price, and you can cancel or change plan before then.
             </li>
@@ -180,7 +187,7 @@ export function TermsPage() {
               for cash or moved to another company, are not refunded except where the law requires, and end when the account is closed.
             </li>
             <li>
-              The <b>set-up package</b> is a one-off service for one project, paid in advance online. After payment we contact you, normally within one working day,
+              The <b>set-up package</b> is a one-off service for one project, paid in advance online (or free where an offer includes it, such as the first set-up package for a founding company on a yearly plan). After payment we contact you, normally within one working day,
               to agree what we will set up and to book your team's online training. While the set-up is open, our team can work on that project (and only that
               project) in your account; that access ends when we mark the set-up complete. You remain responsible for checking what we set up, such as the
               programme and the budget, before relying on it. If you cancel before we start work, we refund the payment in full; once work has started, it is not
@@ -331,7 +338,7 @@ export function PrivacyPage() {
           <ul>
             <li><b>Render</b> (hosting): stores the application database and photos.</li>
             <li>
-              <b>Paystack</b> (payments): when an admin subscribes or buys AI programme credits or a set-up package, Paystack receives their email address and collects the card, bank or USSD payment details on its own
+              <b>Paystack</b> (payments): when an admin subscribes or buys AI programme credits or a set-up package, Paystack receives their email address and collects the payment details on its own
               secure pages. We never see or store full card numbers; we keep what was bought (the plan, credits or set-up package), amounts, dates and payment references.
             </li>
             <li><b>Email delivery provider</b>: sends account emails and the project emails described above.</li>

@@ -10,6 +10,8 @@ import Papa from 'papaparse';
 import { db, tx, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
+import { costCurrency, costCurrencyChoices, defaultCostCurrency, isCostCurrency } from './costCurrency.js';
+import { formatMoney } from './currency.js';
 import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
 import { aiEnabled, describeAIError, extractBoqWithAI } from './ai.js';
@@ -100,9 +102,22 @@ CREATE TABLE IF NOT EXISTS payment_application_items (
 CREATE INDEX IF NOT EXISTS idx_pai ON payment_application_items(application_id, sort_order);
 `);
 if (!db.prepare('PRAGMA table_info(cost_lines)').all().some((c) => c.name === 'variation_id')) db.exec('ALTER TABLE cost_lines ADD COLUMN variation_id INTEGER'); // kind = 'variation'
+// Once: projects outside Nigeria still on the old naira default, with no figures yet, move to the company's own currency
+// (naira is now a choice for everyone, so the default would otherwise read as chosen).
+db.exec("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime('now')))");
+if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'cost_currency_own'").get()) {
+  tx(() => {
+    const rows = db
+      .prepare(`SELECT p.id, p.company_id FROM projects p JOIN companies c ON c.id = p.company_id
+                WHERE p.cost_currency = 'NGN' AND c.in_nigeria = 0 AND COALESCE(c.country, '') != 'NG'
+                  AND NOT EXISTS (SELECT 1 FROM cost_lines l WHERE l.project_id = p.id) AND NOT EXISTS (SELECT 1 FROM costs k WHERE k.project_id = p.id)`)
+      .all();
+    for (const r of rows) db.prepare('UPDATE projects SET cost_currency = ? WHERE id = ?').run(defaultCostCurrency(r.company_id), r.id);
+    db.prepare("INSERT INTO migrations (name) VALUES ('cost_currency_own')").run();
+  });
+}
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
-export const COST_CURRENCIES = ['NGN', 'USD'];
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -114,7 +129,7 @@ const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d
 const clean = (v, max = 160) => (v == null ? null : String(v).trim().replace(/\s+/g, ' ').slice(0, max) || null);
 const money = (v) => {
   if (v === '' || v == null) return null;
-  const n = Number(String(v).replace(/[,\s₦$]/g, ''));
+  const n = Number(String(v).replace(/[^\d.\-]/g, ''));
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 };
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -342,7 +357,7 @@ export function costSummary(project, asOf = today()) {
     if (!acts.some((a) => a.start_date && a.end_date)) curve = curve.map((c) => ({ ...c, planned: null }));
   }
 
-  return { currency: project.cost_currency || 'NGN', as_of: asOf, lines: rows, totals, curve };
+  return { currency: costCurrency(project), as_of: asOf, lines: rows, totals, curve };
 }
 
 /** Lines to start a budget from: one per programme section, plus preliminaries and contingency. */
@@ -442,7 +457,7 @@ const mine = (projectId, userId) =>
 
 costsRouter.get('/projects/:id/costs', (req, res) => {
   const p = costProject(req, req.params.id);
-  const base = { project: { id: p.id, name: p.name, company_id: p.company_id }, currency: p.cost_currency || 'NGN', categories: CATEGORIES, lines: lineNames(p.id) };
+  const base = { project: { id: p.id, name: p.name, company_id: p.company_id }, currency: costCurrency(p), categories: CATEGORIES, lines: lineNames(p.id) };
   if (!isAdmin(req)) return res.json({ ...base, role: 'member', costs: mine(p.id, req.user.id) });
   const summary = costSummary(p);
   const materials = db
@@ -457,7 +472,7 @@ costsRouter.get('/projects/:id/costs', (req, res) => {
     sections: sectionsOf(p.id),
     suggested: summary.lines.length ? null : suggestedLines(p.id),
     materials,
-    currencies: COST_CURRENCIES,
+    ...costCurrencyChoices(p),
     programme_boqs: programmeBoqs(p.id),
     ai: aiEnabled(),
     applications: applicationList(p.id),
@@ -475,7 +490,7 @@ costsRouter.put(
     requireCostAdmin(req);
     const b = req.body || {};
     if (b.currency !== undefined) {
-      if (!COST_CURRENCIES.includes(b.currency)) throw new HttpError(400, 'Choose naira or US dollars.');
+      if (!isCostCurrency(p, b.currency)) throw new HttpError(400, 'Choose a currency from the list.');
     }
     const incoming = (Array.isArray(b.lines) ? b.lines : []).filter((l) => l.kind !== 'variation'); // variation lines come from approved variations
     if (incoming.length > 300) throw new HttpError(400, 'A budget can have up to 300 lines. Combine some items into bill totals.');
@@ -528,7 +543,7 @@ costsRouter.post(
         try {
           const got = await extractBoqWithAI({ pdfPath: filePath });
           lines = got.lines;
-          currency = COST_CURRENCIES.includes(got.currency) ? got.currency : null;
+          currency = isCostCurrency(p, got.currency) ? got.currency : null;
           method = 'ai';
         } catch (e) {
           throw new HttpError(502, `The AI couldn't read this BOQ: ${describeAIError(e)}`);
@@ -837,7 +852,7 @@ costsRouter.post(
     let emailed = 0;
     const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
     const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name || '';
-    const fmt = (n) => `${p.cost_currency === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    const fmt = (n) => formatMoney(Math.round(n), costCurrency(p));
     for (const c of certifiersOf(p.id)) {
       try {
         if (await sendMail({ to: c.email, ...applicationSubmittedEmail({ name: c.name, company, project: p.name, number: a.number, amount: fmt(f.due), link: `${base}/portal/projects/${p.id}` }) })) emailed++;
@@ -965,7 +980,7 @@ const fileName = (project, what, n, ext = 'pdf') => `${String(project.name).repl
 export function sendApplicationPdf(a, project, branding, res, inline) {
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_application', a.number)}"`);
-  renderApplicationPdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+  renderApplicationPdf({ project, application: a, currency: costCurrency(project), branding }, res);
 }
 /**
  * The certificate: the certifier's own document when the contractor attached one, otherwise the certificate PDF
@@ -978,7 +993,7 @@ export function sendCertificate(a, project, branding, res, inline) {
   }
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_certificate', a.number)}"`);
-  renderCertificatePdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+  renderCertificatePdf({ project, application: a, currency: costCurrency(project), branding }, res);
 }
 
 costsRouter.get('/applications/:aid/pdf', (req, res) => {
@@ -1003,7 +1018,7 @@ export function checkCostAlerts(projectId, byUser = null) {
     const sm = costSummary({ ...p });
     if (!sm.lines.length) return;
     const cur = sm.currency;
-    const fmt = (n) => `${cur === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    const fmt = (n) => formatMoney(Math.round(n), cur);
     for (const l of sm.lines.filter((x) => x.status === 'over')) {
       notifyCost({ project: p, key: `cost-over:${l.id}`, byUser, title: `Over budget – ${l.name}`, body: `${p.name}: ${fmt(l.cost)} spent against a budget of ${fmt(l.budget)}.` });
     }

@@ -11,7 +11,7 @@ import { db, tx, UPLOAD_DIR } from './db.js';
 import { brandingForProject, companyProject, isPlatformAdmin } from './auth.js';
 import { aiEnabled, describeAIError, generateProgrammePlan } from './ai.js';
 import { renderProgrammePdf } from './programmePdf.js';
-import { planOf, programmeAllowance } from './plans.js';
+import { companyCurrency, planOf, programmeAllowance } from './plans.js';
 import { creditBalance, creditPacks, hasCredits, refundCredit, useCredit } from './addons.js';
 
 db.exec(`
@@ -559,7 +559,8 @@ function view(req, project, d) {
     access: hasProgrammeAccess(req),
     ai: aiEnabled(),
     allowance: { ...programmeAllowance(req.company.id), exempt: isPlatformAdmin(req.user), credits: creditBalance(req.company.id) },
-    credit_packs: creditPacks(),
+    // Credit packs priced in the company's own currency only (US dollars until it has one).
+    credit_packs: creditPacks().map((pk) => { const cur = companyCurrency(project.company_id) || 'USD'; return { ...pk, prices: { [cur]: pk.prices[cur] } }; }),
     max_total_mb: Math.round(MAX_TOTAL_BYTES / 1024 / 1024),
     project: { id: project.id, name: project.name, activity_count: db.prepare('SELECT COUNT(*) n FROM activities WHERE project_id = ?').get(project.id).n },
   };
@@ -685,7 +686,7 @@ programmeGenRouter.post(
         429,
         a.trial
           ? `Your free trial includes ${a.limit} AI programmes and your company has used them all. Choose a plan, or buy AI programme credits, to generate more.`
-          : `Your company has used this month's ${a.limit} AI programmes${a.fair_use ? ' (the fair use limit)' : ''}. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}. You can also buy AI programme credits on the Plan & billing page.`
+          : `Your company has used this month's ${a.limit} AI programmes. Your allowance renews on ${resets}${a.fair_use ? '' : ', or upgrade for more'}. You can also buy AI programme credits on the Plan & billing page.`
       );
     }
 

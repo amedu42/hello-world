@@ -13,6 +13,7 @@ import { notifyQuality } from './notifications.js';
 import { appUrl, sendMail, holdPointEmail } from './mail.js';
 import { renderInspectionPdf, renderNcrPdf, renderSnagListPdf } from './qualityPdf.js';
 import { maybeSign, requireSaved, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
+import { costCurrency } from './costCurrency.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS qa_templates (
@@ -238,7 +239,7 @@ qualityRouter.get('/projects/:id/quality', (req, res) => {
     role: isAdmin(req) ? 'admin' : 'member',
     me: req.user.id,
     require_inspection: Boolean(p.qa_require_inspection),
-    currency: p.cost_currency || 'NGN',
+    currency: costCurrency(p),
     summary: qualitySummary(p.id),
     templates: db.prepare('SELECT id, name, category, items FROM qa_templates WHERE company_id = ? AND archived = 0 ORDER BY category, name').all(p.company_id).map((t) => ({ ...t, items: JSON.parse(t.items) })),
     activities: db.prepare('SELECT id, name, section, progress FROM activities WHERE project_id = ? ORDER BY sort_order, id').all(p.id).map((a) => ({ ...a })),
@@ -806,7 +807,7 @@ qualityRouter.put('/ncrs/:nid', (req, res) => {
   db.prepare('UPDATE ncrs SET title=?, found=?, requirement=?, location=?, category=?, severity=? WHERE id=?').run(f.title, f.found, f.requirement, f.location, f.category, f.severity, n.id);
   if (admin) {
     const disposition = b.disposition === undefined ? n.disposition : DISPOSITIONS[b.disposition] ? b.disposition : null;
-    const cost = b.cost_to_fix === undefined ? n.cost_to_fix : b.cost_to_fix === '' || b.cost_to_fix == null ? null : Math.max(0, Number(String(b.cost_to_fix).replace(/[,\s₦$]/g, '')) || 0);
+    const cost = b.cost_to_fix === undefined ? n.cost_to_fix : b.cost_to_fix === '' || b.cost_to_fix == null ? null : Math.max(0, Number(String(b.cost_to_fix).replace(/[^\d.\-]/g, '')) || 0);
     db.prepare('UPDATE ncrs SET disposition = ?, root_cause = ?, corrective_action = ?, preventive_action = ?, cost_to_fix = ? WHERE id = ?').run(
       disposition, b.root_cause === undefined ? n.root_cause : text(b.root_cause, 2000), b.corrective_action === undefined ? n.corrective_action : text(b.corrective_action, 2000),
       b.preventive_action === undefined ? n.preventive_action : text(b.preventive_action, 2000), cost, n.id

@@ -13,6 +13,7 @@ import { planOf, planWith } from './plans.js';
 import { aiEnabled, describeAIError, suggestRisksWithAI } from './ai.js';
 import { notifyRisk } from './notifications.js';
 import { renderRiskRegisterPdf } from './riskPdf.js';
+import { costCurrency } from './costCurrency.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS risks (
@@ -193,7 +194,7 @@ risksRouter.get('/projects/:id/risks', (req, res) => {
     project: { id: p.id, name: p.name },
     role: admin ? 'admin' : 'member',
     me: req.user.id,
-    currency: p.cost_currency || 'NGN',
+    currency: costCurrency(p),
     categories: CATEGORIES,
     responses: RESPONSES,
     likelihood: LIKELIHOOD,
@@ -236,7 +237,7 @@ function readRisk(b, cur, p, admin) {
     review_date: reviewDate,
   };
   // Cost exposure is admin-only (like cost control).
-  out.cost_exposure = admin && b.cost_exposure !== undefined ? (b.cost_exposure === '' || b.cost_exposure == null ? null : Math.max(0, Number(String(b.cost_exposure).replace(/[,\s₦$]/g, '')) || 0)) : cur.cost_exposure ?? null;
+  out.cost_exposure = admin && b.cost_exposure !== undefined ? (b.cost_exposure === '' || b.cost_exposure == null ? null : Math.max(0, Number(String(b.cost_exposure).replace(/[^\d.\-]/g, '')) || 0)) : cur.cost_exposure ?? null;
   return out;
 }
 
@@ -375,7 +376,7 @@ risksRouter.get('/projects/:id/risks/register.pdf', (req, res) => {
   const list = riskList(p.id, admin).filter((r) => req.query.all || r.status !== 'closed');
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.inline ? 'inline' : 'attachment'}; filename="${String(p.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 50)}_Risk_register.pdf"`);
-  renderRiskRegisterPdf({ project: p, list, admin, currency: p.cost_currency || 'NGN', branding: brandingForProject(p), labels: { CATEGORIES, RESPONSES, RATINGS } }, res);
+  renderRiskRegisterPdf({ project: p, list, admin, currency: costCurrency(p), branding: brandingForProject(p), labels: { CATEGORIES, RESPONSES, RATINGS } }, res);
 });
 
 // ------------------------------------------------------------------ AI suggestions

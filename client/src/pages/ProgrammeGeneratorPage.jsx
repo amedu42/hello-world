@@ -643,8 +643,8 @@ function ImportModal({ data, onClose, onDone }) {
 }
 
 const creditPrice = (pack) => {
-  const ngn = typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos';
-  return ngn ? `₦${Number(pack.prices.NGN).toLocaleString()}` : `$${pack.prices.USD}`;
+  // Packs come priced in the company's own currency only.
+  return pack.prices.NGN != null ? `₦${Number(pack.prices.NGN).toLocaleString()}` : `$${pack.prices.USD}`;
 };
 
 function allowanceText(a) {
@@ -652,7 +652,7 @@ function allowanceText(a) {
   const credits = a.credits > 0 ? `${a.credits} AI programme ${a.credits === 1 ? 'credit' : 'credits'} left${a.limit > 0 ? ', used once your allowance runs out' : ''}.` : '';
   if (!a.limit) return credits;
   if (a.trial) return `${a.used} of ${a.limit} AI programmes used in your free trial.${a.left > 0 || a.credits > 0 ? '' : ' Choose a plan to generate more.'} ${credits}`.trim();
-  const used = `${a.used} of ${a.limit} AI programmes used this month${a.fair_use ? ' (fair use)' : ''}.`;
+  const used = `${a.used} of ${a.limit} AI programmes used this month.`;
   if (a.left > 0) return `${used} Your allowance renews on ${renews}. ${credits}`.trim();
   return a.credits > 0 ? `${used} ${credits}` : `${used} You can generate again from ${renews}${a.fair_use ? '' : ', or upgrade for more'}.`;
 }

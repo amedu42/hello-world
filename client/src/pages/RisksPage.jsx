@@ -5,11 +5,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import SafetyPanel from './SafetyPanel.jsx';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { currencySymbol, formatMoney } from '../currency.js';
+const symOf = (c) => currencySymbol(c).trim();
 
 export const ratingOf = (score) => (score >= 15 ? 'critical' : score >= 10 ? 'high' : score >= 5 ? 'medium' : 'low');
 export const RATING = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 const TREND = { up: ['▲', 'Getting worse'], down: ['▼', 'Improving'], same: ['', ''] };
-const SYM = { NGN: '₦', USD: '$' };
 const addDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
 export default function RisksPage() {
@@ -328,7 +329,7 @@ function RiskModal({ id, projectId, meta, onClose, onChanged, onCreated, prefill
           <Field label="Response"><select value={r.response} onChange={set('response')}>{Object.entries(meta.responses).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
           <Field label="Next review"><input type="date" value={r.review_date || ''} onChange={set('review_date')} /></Field>
           <Field label="Time exposure (days)" hint="Delay if it happens"><input type="number" min="0" value={r.time_exposure ?? ''} onChange={set('time_exposure')} /></Field>
-          {admin && <Field label={`Cost exposure (${SYM[meta.currency]})`} hint="Admins only"><input inputMode="decimal" value={r.cost_exposure ?? ''} onChange={set('cost_exposure')} /></Field>}
+          {admin && <Field label={`Cost exposure (${symOf(meta.currency)})`} hint="Admins only"><input inputMode="decimal" value={r.cost_exposure ?? ''} onChange={set('cost_exposure')} /></Field>}
           <Field label="Residual likelihood (after actions)"><select value={r.residual_likelihood ?? ''} onChange={set('residual_likelihood')}><option value="">–</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} {meta.likelihood[n]}</option>)}</select></Field>
           <Field label="Residual impact (after actions)"><select value={r.residual_impact ?? ''} onChange={set('residual_impact')}><option value="">–</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} {meta.impact[n]}</option>)}</select></Field>
         </div>

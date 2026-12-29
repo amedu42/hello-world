@@ -433,7 +433,20 @@ const MENU_JS = `var btn = document.querySelector('.menu-btn'), menu = document.
   menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
   document.querySelectorAll('[data-show-more]').forEach(function (b) { b.addEventListener('click', function () { var t = document.getElementById(b.getAttribute('data-show-more')); t.hidden = false; b.hidden = true; var f = t.querySelector('summary'); if (f) f.focus(); }); });`;
 
-const headTags = ({ title, desc, canonical, path = '/', og }) => `<meta charset="UTF-8" />
+// Two versions of the public pages: 'ng' for visitors in Nigeria (naira prices) and 'intl' for everyone else (US
+// dollar prices only, no Nigeria-specific wording). The p4d_region cookie picks one; a visitor without it gets 'intl',
+// and a browser set to Nigerian time sets the cookie to 'ng' and reloads once.
+export const pageRegion = (req) => (/(?:^|;\s*)p4d_region=ng(?:;|$)/.test(req.headers.cookie || '') ? 'ng' : 'intl');
+const INTL_WORDING = [
+  [/ministries, departments and agencies \(MDAs\)/g, 'government agencies'],
+  [/government agencies \(MDAs\)/g, 'government agencies'],
+];
+const localise = (html, region) => (region === 'ng' ? html : INTL_WORDING.reduce((s, [re, to]) => s.replace(re, to), html));
+const regionScript = (region) =>
+  `<script>(function(){try{if(/(^|;\\s*)p4d_region=/.test(document.cookie))return;var ng=Intl.DateTimeFormat().resolvedOptions().timeZone==='Africa/Lagos';document.cookie='p4d_region='+(ng?'ng':'intl')+';path=/;max-age=31536000;samesite=lax';if(ng${region === 'ng' ? '&&false' : ''})location.reload();}catch(e){}})();</script>`;
+
+const headTags = ({ title, desc, canonical, path = '/', og, region = 'intl' }) => `<meta charset="UTF-8" />
+${regionScript(region)}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}" />
@@ -470,7 +483,7 @@ const media = (m) => {
 // The questions shown first on the homepage; the rest open with "See all".
 const TOP_FAQ = ['How much does Proj4D cost?', 'Can AI really create our work programme?', 'Which reports can Proj4D produce?', 'Do I need to install anything?', 'Is our data private?', 'Can our clients follow the project?'];
 
-export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'Proj4D', contactEmail = '', canonical = '' } = {}) {
+export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'Proj4D', contactEmail = '', canonical = '', region = 'intl' } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const wa = String(whatsapp).replace(/[^\d]/g, '');
   const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent("Hi, I'd like to know more about Proj4D.")}` : '';
@@ -493,10 +506,10 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
     q === 'Can AI really create our work programme?' ? 'faq-ai' : '',
   ]);
 
-  return `<!doctype html>
+  return localise(`<!doctype html>
 <html lang="en">
 <head>
-${headTags({ title, desc, canonical, path: '/', og })}
+${headTags({ title, desc, canonical, path: '/', og, region })}
 <link rel="preload" as="image" href="/home/hero-dashboard.webp" fetchpriority="high" />
 <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
 <style>
@@ -708,7 +721,7 @@ ${footerHtml(app, businessName)}
 })();
 </script>
 </body>
-</html>`;
+</html>`, region);
 }
 
 // ------------------------------------------------------------------ Plans & pricing page
@@ -728,47 +741,68 @@ const PLAN_HEADLINES = {
 const PRICING_FAQ = [
   ['How does the free trial work?', `Every new company gets ${TRIAL_DAYS} days of every feature, AI included, with no card needed. If you came to us through one of our partners, their link gives you a longer trial. When the trial ends you move to the Free plan automatically unless you choose a paid plan. Nothing is deleted.`],
   ['What do we get on the Free plan?', `Up to ${PLANS.free.members} team members and ${PLANS.free.projects} project${PLANS.free.projects === 1 ? '' : 's'}, for as long as you like, with daily site reports and PDFs, attendance and materials registers, programme upload and progress tracking, and electronic signatures. AI features and the client portal aren’t included, but you can buy AI programme credits and generate a work programme whenever you need one.`],
-  ['What is the founding offer?', `Our first ${foundingLimit()} paying companies get the founding price on Professional or Business for their first ${FOUNDING_MONTHS} months (yearly: ${FOUNDING_MONTHS} months’ saving on the first year). It starts with your first payment and also applies if you switch between Professional and Business during those months. After that, your subscription renews at the list price on the same card, and we email you two weeks before. If you paid by bank transfer or USSD, it doesn’t renew: you keep the plan until the end of the period you paid for, then choose it again at the list price.`],
-  ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Nigerian customers pay in naira; customers elsewhere can pay in US dollars.'],
+  ['What is the founding offer?', `Our first ${foundingLimit()} paying companies get the founding price on Professional or Business for their first ${FOUNDING_MONTHS} months, monthly or yearly. It starts with your first payment and also applies if you switch between Professional and Business during those months. Founding companies that pay yearly also get their first set-up package free. After that, your subscription renews at the list price on the same card, and we email you two weeks before. If you paid by bank transfer or USSD, it doesn’t renew: you keep the plan until the end of the period you paid for, then choose it again at the list price.`],
+  ['How do I pay?', 'Paid plans are billed through Paystack by card, bank transfer or USSD. Companies based in Nigeria pay in naira; companies outside Nigeria pay in US dollars. You tell us where your company is based when you sign up, and can change it on the Plan & billing page before you subscribe. Prices include VAT.'],
   ['Monthly or yearly?', 'Either. Yearly billing costs the same as 10 months, so you get 2 months free.'],
+  ['Do prices include VAT, and can they go up?', 'All prices include VAT. Your naira price is held for at least 12 months: while your subscription renews, it renews at the price you subscribed at. After that we may change prices with at least 30 days’ notice by email.'],
   ['Can I change or cancel my plan?', 'Yes, any time from the Plan & billing page in the app. If you cancel, you keep your plan until the end of the period you’ve paid for, then move to the Free plan. A new plan starts straight away and is charged in full; unused time on the previous plan isn’t refunded.'],
   ['What happens if we go over a plan’s limits?', 'Nothing is deleted. You can’t add more members or projects than your plan allows, and if a team is larger than the plan (for example after the trial), the newest members are paused until you upgrade. If you use up your AI programmes for the month, buy credits to keep generating or wait for the allowance to renew on the 1st.'],
   ['What counts as a team member?', 'Anyone on your company’s team who can log in to Proj4D: admins and members. Invitations that are waiting to be accepted also use a place while they are open. Clients don’t need an account to receive your PDF reports, and client portal users are counted separately.'],
   ['Do client portal users pay?', 'No. Clients, consultants and certifiers you invite to the client portal don’t need a plan of their own and don’t take a place on your team. Your plan sets how many you can invite to each project: 1 client on Starter, up to 10 people on Professional, and unlimited on Business.'],
   ['What can client portal users do?', 'Everyone you invite sees only what you share on that project and can comment on reports. On Starter you invite a client. On Professional and Business you can also invite consultants and certifiers: certifiers certify payment applications and approve variations, consultants answer RFIs, and clients can issue site instructions. On Business, consultants also release hold points, verify fixed snags and raise NCRs.'],
   ['Which plan do I need for cost control or quality?', 'Cost control, variations, payment applications and certificates, RFIs, site instructions, the drawing register and meetings come with Professional. Inspections and hold points, snags, NCRs, tests, the risk register and safety incidents come with Business. You can try them all during the free trial.'],
-  ['Are electronic signatures included?', 'Yes, on every plan. Each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app or the client portal. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
+  ['Are electronic signatures included?', 'Yes. There are two kinds of signing. Your own team signs on every plan, Free included: each person saves their signature once and signs reports, certificates, variations, inspections, minutes and instructions in the app. Your clients, consultants and certifiers sign in the client portal from Professional: they certify payments, approve variations and hold points, and sign off reports. Each signature records who signed, as what and when, and is voided automatically if the document is reopened or changed.'],
   ['What if someone works with several companies?', 'They keep one Proj4D login and switch between companies from the menu. Each company invites them, they accept, and each company’s plan counts them once on its own team. They don’t need a plan of their own, and no company sees another’s projects.'],
   [
     'How many AI programmes can we generate?',
-    `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional. Business is fair use, up to ${PLANS.business.programmes_per_month} a month. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
+    `Each month your company can generate ${PLANS.starter.programmes_per_month} work programmes with AI on Starter and ${PLANS.professional.programmes_per_month} on Professional and ${PLANS.business.programmes_per_month} on Business. The free trial includes ${TRIAL_PROGRAMMES}. The allowance renews on the 1st of each month; editing and downloading a programme, or a generation that fails, doesn’t count.`,
   ],
   ['Can we pay per programme instead of a monthly plan?', 'Yes. Buy AI programme credits on the Plan & billing page: one at a time or in packs of 5 or 10 (cheaper per programme). Each credit pays for one AI work programme, on any plan including Free, once your plan’s monthly allowance has run out. Credits never expire, and a generation that fails gives its credit back.'],
-  ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details.'],
+  ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details. Founding companies on a yearly Professional or Business plan get their first set-up package free.'],
   ['What is the remote PM team?', 'An optional add-on for Professional and Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month, with a lower price on Business (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
   ['Do you offer custom plans?', 'Yes. Enterprise is for large contractors, developers, groups of companies and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training, and a named account manager. Pricing depends on the number of projects and users. Book a demo, choose Enterprise, and we’ll prepare a proposal.'],
 ];
 
+// The pricing FAQ for each version of the page (see pageRegion): outside Nigeria there's no founding offer (its prices
+// are in naira) and payment is by card in US dollars.
+const PRICING_FAQ_BY_REGION = {
+  ng: {
+    'How do I pay?': 'Paid plans are billed in naira through Paystack by card, bank transfer or USSD, monthly or yearly. Card subscriptions renew automatically until you cancel.',
+  },
+  intl: {
+    'What is the founding offer?': null,
+    'How do I pay?': 'Paid plans are billed in US dollars by card, monthly or yearly, and renew automatically until you cancel. You choose the country where your company is based when you sign up.',
+    'Do prices include VAT, and can they go up?': 'Prices include any VAT that applies. Your price is held for at least 12 months: while your subscription renews, it renews at the price you subscribed at. After that we may change prices with at least 30 days’ notice by email.',
+    'What is the set-up package?': 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details.',
+  },
+};
+const pricingFaqFor = (region) => {
+  const o = PRICING_FAQ_BY_REGION[region] || {};
+  return PRICING_FAQ.filter(([q]) => o[q] !== null).map(([q, a]) => [q, o[q] ?? a]);
+};
+
 /** Public plans and pricing page, rendered on each request so it always shows the current prices. */
-export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null } = {}) {
+export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null, region = 'intl' } = {}) {
   const app = (p) => `${appOrigin}${p}`;
+  // One currency per version of the page: naira for visitors in Nigeria, US dollars for everyone else.
+  const CUR = region === 'ng' ? 'NGN' : 'USD';
+  const CURS = [CUR];
+  const cur = CUR.toLowerCase();
   const title = 'Plans and pricing – Proj4D';
-  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
+  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. ${region === 'ng' ? 'Pay in naira, monthly or yearly.' : 'Monthly or yearly billing.'} ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
   const both = (key, interval) =>
-    ['NGN', 'USD']
-      .map((c) => {
-        const a = prices[key]?.[c]?.[interval];
-        return a == null ? '' : `<span data-only-currency="${c.toLowerCase()}"${c === 'USD' ? ' hidden' : ''}>${esc(money(a, c))}</span>`;
-      })
-      .join('');
+    CURS.map((c) => {
+      const a = prices[key]?.[c]?.[interval];
+      return a == null ? '' : `<span>${esc(money(a, c))}</span>`;
+    }).join('');
   const pmPrice = (plan) => {
     const pm = prices[PM_PRICE_KEYS[plan]] || {};
-    return pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+    return pm[CUR]?.monthly ? money(pm[CUR].monthly, CUR) : 'Ask us';
   };
   const priceAttrs = (key) =>
-    ['NGN', 'USD']
+    CURS
       .flatMap((c) =>
         ['monthly', 'annually'].map((i) => {
           const a = prices[key]?.[c]?.[i];
@@ -780,7 +814,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   // Founding offer (while places are left): a note on the cards that have a founding price, per currency and period.
   const fp = founding && founding.places?.left > 0 ? founding.prices || {} : {};
   const foundingNote = (key) => {
-    const attrs = ['NGN', 'USD']
+    const attrs = CURS
       .flatMap((c) =>
         ['monthly', 'annually'].map((i) => {
           const a = fp[key]?.[c]?.[i];
@@ -793,8 +827,8 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     return attrs.length ? `<div class="founding" ${attrs.join(' ')}></div>` : '';
   };
   // The banner quotes naira prices, so it only shows while naira is selected.
-  const foundingBanner = ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
-    ? `<p class="founding-banner" data-only-currency="ngn">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
+  const foundingBanner = region === 'ng' && ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
+    ? `<p class="founding-banner">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
         .filter((k) => fp[k]?.NGN?.monthly != null)
         .map((k) => `${money(fp[k].NGN.monthly, 'NGN')}`)
         .join(' or ')} a month for their first ${founding.months} months instead of ${['professional', 'business']
@@ -811,7 +845,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       const featured = p.key === 'professional';
       const lines = [
         team(p),
-        p.programmes_per_month ? (p.fair_use ? `${p.programmes_per_month} AI programmes a month (fair use)` : `${p.programmes_per_month} AI programmes a month`) : '',
+        p.programmes_per_month ? `${p.programmes_per_month} AI programmes a month` : '',
         ...(PLAN_HEADLINES[p.key] || []),
         portal(p),
       ].filter(Boolean);
@@ -820,7 +854,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
         <h2>${esc(p.name)}</h2>
         <p class="blurb">${esc(p.blurb)}</p>
         <div class="price" ${free ? '' : priceAttrs(p.key)}>
-          <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? 'forever' : 'a month'}</span>
+          <span class="amount">${esc(money(free ? 0 : prices[p.key]?.[CUR]?.monthly ?? 0, CUR))}</span><span class="per">${free ? 'forever' : 'a month'}</span>
         </div>
         <div class="price-note">${free ? 'No card, no time limit' : '<span class="pm"></span>'}</div>
         ${foundingNote(p.key)}
@@ -853,7 +887,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ]],
     ['AI', [
       ['AI report summaries', (p) => has(p, 'summaries')],
-      ['AI work programme generator', (p) => (p.features.programmes ? (p.fair_use ? `Fair use (up to ${p.programmes_per_month} a month)` : `${p.programmes_per_month} a month`) : no)],
+      ['AI work programme generator', (p) => (p.features.programmes ? `${p.programmes_per_month} a month` : no)],
       ['Read PDF programmes with AI', (p) => has(p, 'programme_pdf')],
       ['Fill reports from site notes with AI', (p) => has(p, 'notes')],
       ['AI project insights', (p) => has(p, 'insights')],
@@ -879,7 +913,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ]],
     ['Client reports and sign-off', [
       ['PDF reports with your logo and colours', () => yes],
-      ['Electronic signatures on reports and certificates', () => yes],
+      ['Your team signs reports and certificates electronically', () => yes],
       ['Comments on reports (your team)', () => yes],
       ['Weekly progress reports', (p) => has(p, 'weekly_reports')],
       ['Monthly progress reports', (p) => has(p, 'progress_reports')],
@@ -888,7 +922,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
       ['No Proj4D branding on PDFs', (p) => has(p, 'white_label')],
       ['Client portal (clients per project)', (p) => (p.features.client_portal ? (p.client_seats == null ? 'Unlimited' : p.client_seats) : no)],
       ['Client comments in the portal', (p) => (p.features.client_portal ? yes : no)],
-      ['Portal sign-off: certify payments, approve variations, answer RFIs', (p) => (p.features.client_portal && p.portal_roles !== false ? yes : no)],
+      ['Clients, consultants and certifiers sign in the portal: certify payments, approve variations, answer RFIs', (p) => (p.features.client_portal && p.portal_roles !== false ? yes : no)],
     ]],
     ['Support', [
       ['Email and WhatsApp support', () => yes],
@@ -903,6 +937,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['AI programmes a month', (p) => (p.features.programmes ? p.programmes_per_month : no)],
     ['Daily reports, attendance and materials', () => yes],
     ['Weekly client reports with AI', (p) => has(p, 'weekly_reports')],
+    ['Clients and consultants sign in the portal', (p) => (p.features.client_portal && p.portal_roles !== false ? yes : no)],
     ['Cost control and payment certificates', (p) => has(p, 'costs')],
     ['Quality, safety and risks', (p) => has(p, 'quality')],
   ];
@@ -922,13 +957,14 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   const featuredIndex = Math.max(0, plans.findIndex((p) => p.key === 'professional'));
   // On a phone the table shows one plan at a time.
   const planColumnCss = plans.map((_, i) => `.compare-wrap[data-plan="${i}"] .compare .c${i}`).join(', ');
-  const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
-  const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => PRICING_FAQ.find((f) => f[0] === q)).filter(Boolean), ...PRICING_FAQ.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
+  const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Do prices include VAT, and can they go up?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
+  const faqSrc = pricingFaqFor(region);
+  const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => faqSrc.find((f) => f[0] === q)).filter(Boolean), ...faqSrc.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
 
-  return `<!doctype html>
+  return localise(`<!doctype html>
 <html lang="en">
 <head>
-${headTags({ title, desc, canonical, path: '/pricing', og })}
+${headTags({ title, desc, canonical, path: '/pricing', og, region })}
 <style>
 ${CSS}
 .p-hero { background: linear-gradient(180deg, #f4f7fb, #fff); padding: 64px 0 40px; text-align: center; }
@@ -964,6 +1000,7 @@ section.p-plans { padding-top: 0; }
 .enterprise > div { flex: 1; }
 .enterprise h2 { font-size: 18px; }
 .enterprise p { margin: 2px 0 0; color: var(--ink-2); font-size: 15px; }
+.price-terms { max-width: 760px; margin: 14px auto 0; text-align: center; color: var(--muted); font-size: 14px; }
 .pay-logos { display: flex; gap: 10px 28px; justify-content: center; flex-wrap: wrap; margin-top: 22px; font-size: 14px; color: var(--muted); }
 .pay-logos span { display: inline-flex; align-items: center; gap: 6px; }
 .pay-logos .ico { width: 16px; height: 16px; }
@@ -1046,10 +1083,6 @@ ${navHtml(app, 'pricing')}
         <button type="button" data-interval="monthly" aria-pressed="true">Monthly</button>
         <button type="button" data-interval="annually" aria-pressed="false">Yearly <span class="save">2 months free</span></button>
       </div>
-      <div class="seg" role="group" aria-label="Currency">
-        <button type="button" data-currency="ngn" aria-pressed="true">₦ Naira</button>
-        <button type="button" data-currency="usd" aria-pressed="false">$ US dollar</button>
-      </div>
     </div>
   </div>
 </section>
@@ -1068,7 +1101,8 @@ ${navHtml(app, 'pricing')}
       </div>
       <a class="btn" href="/?interest=enterprise#demo">Contact us</a>
     </article>
-    <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
+    <div class="pay-logos">${region === 'ng' ? `<span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span>` : `<span>${icon('shield')} Secure card payments</span><span>${icon('check')} Prices in US dollars</span>`}<span>${icon('check')} Cancel any time</span></div>
+    <p class="price-terms">${region === 'ng' ? 'Prices include VAT. Your naira price is held for at least 12 months while your subscription renews.' : 'Prices include any VAT that applies. Your price is held for at least 12 months while your subscription renews.'}</p>
   </div>
 </section>
 
@@ -1122,7 +1156,7 @@ ${navHtml(app, 'pricing')}
       <p>Can’t find your answer? <a href="/home#demo">Talk to us</a>.</p>
     </div>
     <div>
-    ${faqHtml(pricingFaq, PRICING_FAQ_SHOWN.length, 'pfaq-rest', `See all ${pricingFaq.length} questions`)}
+    ${faqHtml(pricingFaq, PRICING_FAQ_SHOWN.filter((q) => faqSrc.some((f) => f[0] === q)).length, 'pfaq-rest', `See all ${pricingFaq.length} questions`)}
     </div>
   </div>
 </section>
@@ -1155,31 +1189,27 @@ ${footerHtml(app, businessName)}
       document.querySelectorAll('button[data-plan]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
     });
   });
-  var state = { interval: 'monthly', currency: 'ngn' };
-  try { if (Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Africa/Lagos') state.currency = 'usd'; } catch (e) {}
-  try { var saved = JSON.parse(localStorage.getItem('p4d_pricing') || 'null'); if (saved) state = saved; } catch (e) {}
+  var state = { interval: 'monthly', currency: '${cur}' };
+  try { var saved = JSON.parse(localStorage.getItem('p4d_pricing') || 'null'); if (saved && saved.interval) state.interval = saved.interval; } catch (e) {}
   function render() {
     document.querySelectorAll('[data-interval]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.interval === state.interval); });
-    document.querySelectorAll('[data-currency]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.currency === state.currency); });
     var yearly = state.interval === 'annually';
     document.querySelectorAll('.tier').forEach(function (card) {
       var price = card.querySelector('.price'), amount = card.querySelector('.amount'), per = card.querySelector('.per'), pm = card.querySelector('.pm');
       var key = 'data-' + state.currency + '-' + state.interval;
-      if (!price.hasAttribute(key)) { amount.textContent = state.currency === 'ngn' ? '₦0' : '$0'; return; }
+      if (!price.hasAttribute(key)) { amount.textContent = '${CUR === 'NGN' ? '₦' : '$'}0'; return; }
       amount.textContent = price.getAttribute(key);
       per.textContent = yearly ? 'a year' : 'a month';
       if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly · cancel any time';
       var f = card.querySelector('.founding');
       if (f) { var ft = f.getAttribute(key); f.textContent = ft || ''; f.hidden = !ft; }
     });
-    document.querySelectorAll('[data-only-currency]').forEach(function (el) { el.hidden = el.dataset.onlyCurrency !== state.currency; });
     try { localStorage.setItem('p4d_pricing', JSON.stringify(state)); } catch (e) {}
   }
   document.querySelectorAll('[data-interval]').forEach(function (b) { b.addEventListener('click', function () { state.interval = b.dataset.interval; render(); }); });
-  document.querySelectorAll('[data-currency]').forEach(function (b) { b.addEventListener('click', function () { state.currency = b.dataset.currency; render(); }); });
   render();
 })();
 </script>
 </body>
-</html>`;
+</html>`, region);
 }
