@@ -106,7 +106,7 @@ export default function ProjectDashboard() {
             {own && <button onClick={() => navigate(`/projects/${p.id}/setup`)}>Set-up package</button>}
             {own && (
               <button onClick={() => navigate(`/projects/${p.id}/pm-service`)}>
-                Remote PM team{!['professional', 'business'].includes(me.company.billing?.plan) && <span className="premium-tag">Professional</span>}
+                Done-for-you services{!['starter', 'professional', 'business'].includes(me.company.billing?.plan) && <span className="premium-tag">Starter</span>}
               </button>
             )}
             {me.user.role === 'admin' && <button className="danger" onClick={deleteProject}>Delete project</button>}

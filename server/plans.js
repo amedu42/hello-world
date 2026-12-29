@@ -57,7 +57,13 @@ export const ADDON_DEFAULT_PRICES = {
   credits_10: { NGN: 50000, USD: 35 },
   setup: { NGN: 100000, USD: 100 },
 };
-export const PM_DEFAULT_PRICES = { pm_service: { NGN: 450000, USD: 750 }, pm_service_professional: { NGN: 550000, USD: 900 } };
+export const PM_DEFAULT_PRICES = {
+  pm_service: { NGN: 450000, USD: 750 },
+  pm_service_professional: { NGN: 550000, USD: 900 },
+  // Done-for-you services (pmService.js), per project per month.
+  svc_reports: { NGN: 150000, USD: 250 },
+  svc_reports_valuations: { NGN: 250000, USD: 400 },
+};
 
 /**
  * Founding offer: the first FOUNDING_COMPANIES companies to pay for Professional or Business pay the founding price for

@@ -74,7 +74,7 @@ export function TopAction({ children }) {
 const SECTION_LABELS = {
   '': 'Overview', tasks: 'Tasks & programme', reports: 'Daily reports', 'report-today': "Today's report", 'progress-reports': 'Progress reports', costs: 'Costs',
   attendance: 'Attendance', materials: 'Materials', site: 'Site', quality: 'Quality & safety', risks: 'Risks', communication: 'Communication',
-  meetings: 'Communication', clients: 'Client portal', setup: 'Set-up package', 'pm-service': 'Remote PM team', 'programme-generator': 'Tasks & programme',
+  meetings: 'Communication', clients: 'Client portal', setup: 'Set-up package', 'pm-service': 'Done-for-you services', 'programme-generator': 'Tasks & programme',
 };
 const PAGE_LABELS = { '/': 'Projects', '/team': 'Team', '/settings': 'Company settings', '/billing': 'Plan & billing', '/account': 'Your account', '/notifications': 'Notifications', '/invitations': 'Invitations', '/admin': 'Platform admin' };
 const LAST_KEY = 'p4d:lastProject';

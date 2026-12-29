@@ -1,11 +1,14 @@
-// Remote project management team (Professional and Business add-on, per project per month; Professional pays more).
-// Flow: the customer requests it for a project -> the platform admin approves (or declines) after agreeing the
+// Done-for-you services, per project per month: the Reports service (Starter and above), Reports + valuations
+// (Professional and above) and the Remote PM team (Professional and Business; Professional pays more).
+// Flow: the customer requests one for a project -> the platform admin approves (or declines) after agreeing the
 // scope -> the customer pays monthly by Paystack -> while paid, the platform company's team can work on that
-// project (see projectScope in auth.js). Each service gets its own Paystack plan so renewals map to one project.
+// project (see projectScope in auth.js); once a reviewer is assigned, only they and the platform admin can.
+// What the team views or changes there is logged for the customer (service_access_log).
+// Each service gets its own Paystack plan so renewals map to one project. One service per project at a time.
 import express from 'express';
 import { db } from './db.js';
-import { companyProject, isPlatformAdmin } from './auth.js';
-import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail } from './mail.js';
+import { companyProject, isPlatformAdmin, platformCompanyId } from './auth.js';
+import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail, serviceReviewerEmail } from './mail.js';
 import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
@@ -32,6 +35,49 @@ export const PM_SCOPE = [
   'A weekly progress call with your team',
 ];
 
+export const SERVICE_TYPES = {
+  reports: {
+    key: 'reports',
+    name: 'Reports service',
+    team: 'our reports team',
+    min_plan: 'starter',
+    price_key: 'svc_reports',
+    blurb: 'Weekly and monthly client reports prepared from your site data, reviewed, signed and published on time.',
+    scope: [
+      'Weekly progress reports prepared from your daily site reports',
+      'Monthly client reports with progress, photos and look-ahead',
+      'Reviewed and signed by a Proj4D engineer before they are published',
+      'Published to your client portal on time, every time',
+      'Reminders to your site team when site data is missing',
+    ],
+  },
+  reports_valuations: {
+    key: 'reports_valuations',
+    name: 'Reports + valuations',
+    team: 'our reports and QS team',
+    min_plan: 'professional',
+    price_key: 'svc_reports_valuations',
+    blurb: 'Everything in the Reports service, plus the monthly valuation and payment application, prepared and signed by a QS.',
+    scope: [
+      'Everything in the Reports service',
+      'Monthly valuation of work done against your budget',
+      'Payment application prepared and signed by a Proj4D QS',
+      'Variations and cost reports kept up to date',
+    ],
+  },
+  pm: { key: 'pm', name: 'Remote PM team', team: 'our project management team', min_plan: 'professional', price_key: null, blurb: 'Our experienced project managers run the project with your site team, inside Proj4D.', scope: PM_SCOPE },
+};
+const ORDER = ['reports', 'reports_valuations', 'pm'];
+const typeOf = (s) => SERVICE_TYPES[s?.service_type] || SERVICE_TYPES.pm;
+/** The price key for a service type on the company's plan, or null when its plan can't have it. */
+function priceKey(type, companyId) {
+  const plan = planOf(companyId);
+  if (plan.rank < PLANS[type.min_plan].rank) return null;
+  return type.key === 'pm' ? PM_PRICE_KEYS[plan.key] || null : type.price_key;
+}
+/** The price to show: the company's own, or the entry plan's before upgrading. */
+const shownKey = (type, companyId) => priceKey(type, companyId) || (type.key === 'pm' ? PM_PRICE_KEYS[type.min_plan] : type.price_key);
+
 /** The add-on's monthly price for a price key: { NGN: { monthly }, USD: { monthly } }. */
 const pricesFor = (key) => {
   const set = priceList()[key];
@@ -39,10 +85,6 @@ const pricesFor = (key) => {
   const d = PM_DEFAULT_PRICES[key];
   return { NGN: { monthly: d.NGN }, USD: { monthly: d.USD } };
 };
-/** The price key for a company's plan, or null when its plan can't add the PM team. */
-const pmKey = (companyId) => PM_PRICE_KEYS[planOf(companyId).key] || null;
-/** The cheapest plan that can add the PM team (for upgrade messages and the price shown before upgrading). */
-const pmPlan = () => Object.values(PLANS).sort((a, b) => a.rank - b.rank).find((x) => PM_PRICE_KEYS[x.key]);
 const allPrices = () => Object.fromEntries(Object.entries(PM_PRICE_KEYS).map(([plan, key]) => [plan, pricesFor(key)]));
 
 /** The current (latest not-finished) service for a project, if any. */
@@ -54,10 +96,16 @@ const lastService = (projectId) => db.prepare('SELECT * FROM pm_services WHERE p
 /** Paid period still running (3 days' grace for renewals being retried). */
 const running = (s) => s && ['active', 'cancelled'].includes(s.status) && s.current_period_end && Date.parse(s.current_period_end) + 3 * 86400000 > Date.now();
 
+const reviewerOf = (s) => (s?.reviewer_user_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(s.reviewer_user_id) || null : null);
+
 function serviceView(s) {
   if (!s) return null;
+  const r = reviewerOf(s);
   return {
     id: s.id,
+    type: typeOf(s).key,
+    type_name: typeOf(s).name,
+    reviewer: r ? { id: r.id, name: r.name } : null,
     status: running(s) ? s.status : s.status === 'active' || s.status === 'cancelled' ? 'ended' : s.status,
     notes: s.notes,
     contact_phone: s.contact_phone,
@@ -104,9 +152,9 @@ async function activate(t) {
   const fresh = db.prepare('SELECT * FROM pm_services WHERE id = ?').get(s.id);
   const p = db.prepare('SELECT p.name, c.name AS company FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(s.project_id);
   if (s.requested_by_email) {
-    sendMail({ to: s.requested_by_email, ...pmActivatedEmail({ name: s.requested_by, project: p.name, renews: fmt(fresh.current_period_end), link: `${base(null)}/projects/${s.project_id}` }) }).catch(() => {});
+    sendMail({ to: s.requested_by_email, ...pmActivatedEmail({ name: s.requested_by, project: p.name, renews: fmt(fresh.current_period_end), link: `${base(null)}/projects/${s.project_id}`, service: typeOf(s).name, team: typeOf(s).team }) }).catch(() => {});
   }
-  alertAdmin({ title: `PM team started: ${p.name}`, body: `${p.company} paid ${money((t.amount || 0) / 100, t.currency)}` });
+  alertAdmin({ title: `${typeOf(s).name} started: ${p.name}`, body: `${p.company} paid ${money((t.amount || 0) / 100, t.currency)}` });
   return fresh;
 }
 
@@ -150,7 +198,7 @@ onPaystackEvent(async (event, data) => {
     if (!s) return false;
     db.prepare("UPDATE pm_services SET subscription_status = 'attention' WHERE id = ?").run(s.id);
     const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(s.project_id);
-    alertAdmin({ title: `PM team payment failed: ${p?.name}`, body: 'Paystack will retry the card.' });
+    alertAdmin({ title: `${typeOf(s).name} payment failed: ${p?.name}`, body: 'Paystack will retry the card.' });
     return true;
   }
   return false;
@@ -162,24 +210,45 @@ export const pmRouter = express.Router();
 
 const ownProject = (req) => {
   const p = companyProject(req, req.params.id);
-  if (p.company_id !== req.company.id) throw new HttpError(403, 'Only the company that owns this project can manage its PM team service.');
+  if (p.company_id !== req.company.id) throw new HttpError(403, 'Only the company that owns this project can manage its services.');
   return p;
 };
 
+/** Who on the platform team can open the project now, and what they have done there (company admins only). */
+function accessView(req, p, s) {
+  if (!s || !running(s)) return null;
+  const r = reviewerOf(s);
+  const log = req.user.role === 'admin'
+    ? db.prepare('SELECT user_name, method, area, at FROM service_access_log WHERE project_id = ? ORDER BY id DESC LIMIT 40').all(p.id).map((x) => ({ ...x }))
+    : [];
+  return { who: r ? r.name : 'The Proj4D team', reviewer: Boolean(r), until: s.current_period_end, log };
+}
+
 function customerView(req, p) {
   const s = currentService(p.id) || lastService(p.id);
+  const cur = companyCurrency(p.company_id) || 'USD'; // prices only in the company's own currency (US dollars until it says where it is based)
+  const priceOf = (key) => pricesIn({ x: pricesFor(key) }, cur).x?.[cur]?.monthly ?? null;
   return {
     project: { id: p.id, name: p.name },
-    eligible: Boolean(pmKey(p.company_id)),
     is_admin: req.user.role === 'admin',
     currency: companyCurrency(p.company_id),
     payments_enabled: paystackEnabled(),
-    // Only in the company's own currency (US dollars until it says where it is based).
-    prices: pricesIn({ x: pricesFor(pmKey(p.company_id) || PM_PRICE_KEYS[pmPlan().key]) }, companyCurrency(p.company_id) || 'USD').x || {}, // this company's price (or the entry plan's, before upgrading)
-    plan_prices: pricesIn(allPrices(), companyCurrency(p.company_id) || 'USD'), // { professional: {...}, business: {...} }
-    min_plan: pmPlan().name,
-    scope: PM_SCOPE,
+    services: ORDER.map((k) => {
+      const t = SERVICE_TYPES[k];
+      return {
+        type: k,
+        name: t.name,
+        blurb: t.blurb,
+        scope: t.scope,
+        min_plan: PLANS[t.min_plan].name,
+        eligible: Boolean(priceKey(t, p.company_id)),
+        price: priceOf(shownKey(t, p.company_id)),
+        // The PM team costs less on Business; say so to Professional customers.
+        business_price: k === 'pm' ? priceOf(PM_PRICE_KEYS.business) : null,
+      };
+    }),
     service: serviceView(s),
+    access: accessView(req, p, s),
   };
 }
 
@@ -191,19 +260,21 @@ pmRouter.post(
   '/projects/:id/pm-service/request',
   wrap(async (req, res) => {
     const p = ownProject(req);
-    if (req.user.role !== 'admin') throw new HttpError(403, 'Ask a company admin to request the PM team.');
-    if (!pmKey(p.company_id)) throw new HttpError(402, `The remote PM team is available on the ${pmPlan().name} and Business plans. Upgrade on the Plan & billing page.`);
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Ask a company admin to request a service.');
+    const type = SERVICE_TYPES[req.body?.type || 'pm'];
+    if (!type) throw new HttpError(400, 'Choose a service.');
+    if (!priceKey(type, p.company_id)) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above. Upgrade on the Plan & billing page.`);
     const cur = currentService(p.id);
-    if (cur && (cur.status !== 'cancelled' || running(cur))) throw new HttpError(409, 'There is already a PM team request or service for this project.');
+    if (cur && (cur.status !== 'cancelled' || running(cur))) throw new HttpError(409, `This project already has a ${typeOf(cur).name} request or service. Cancel it first to change service.`);
     const notes = String(req.body?.notes || '').trim().slice(0, 3000);
     const phone = String(req.body?.phone || '').trim().slice(0, 40);
     const id = db
-      .prepare('INSERT INTO pm_services (project_id, company_id, notes, contact_phone, requested_by, requested_by_email) VALUES (?,?,?,?,?,?)')
-      .run(p.id, p.company_id, notes, phone, req.user.name, req.user.email).lastInsertRowid;
+      .prepare('INSERT INTO pm_services (project_id, company_id, service_type, notes, contact_phone, requested_by, requested_by_email) VALUES (?,?,?,?,?,?,?)')
+      .run(p.id, p.company_id, type.key, notes, phone, req.user.name, req.user.email).lastInsertRowid;
     alertAdmin({
-      title: `PM team request: ${p.name}`,
+      title: `${type.name} request: ${p.name}`,
       body: `${req.company.name} · ${req.user.name}`,
-      email: pmRequestAlertEmail({ company: req.company.name, project: p.name, requester: req.user.name, email: req.user.email, phone, notes, adminLink: `${base(req)}/admin` }),
+      email: pmRequestAlertEmail({ company: req.company.name, project: p.name, requester: req.user.name, email: req.user.email, phone, notes, adminLink: `${base(req)}/admin`, service: type.name }),
     });
     res.status(201).json({ ...customerView(req, p), id });
   })
@@ -221,19 +292,21 @@ pmRouter.post(
   '/projects/:id/pm-service/checkout',
   wrap(async (req, res) => {
     const p = ownProject(req);
-    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can pay for the PM team.');
-    if (!pmKey(p.company_id)) throw new HttpError(402, `The remote PM team is available on the ${pmPlan().name} and Business plans.`);
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can pay for a service.');
     if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to start the service.');
     const s = currentService(p.id);
     if (!s || s.status !== 'approved') throw new HttpError(400, 'The request needs to be approved before payment.');
+    const type = typeOf(s);
+    const key = priceKey(type, p.company_id);
+    if (!key) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above.`);
     const currency = checkoutCurrency(p.company_id);
-    const amount = pricesFor(pmKey(p.company_id))[currency]?.monthly;
+    const amount = pricesFor(key)[currency]?.monthly;
     if (!(amount > 0)) throw new HttpError(400, 'That currency is not available.');
     // One Paystack plan per service (currency and price), so every renewal maps to this project. A new one is made if the
     // price changed since (a new price, or the company changed plan before paying).
     let code = s.currency === currency && Number(s.amount) === amount ? s.paystack_plan_code : null;
     if (!code) {
-      const plan = await paystack('POST', '/plan', { name: `Proj4D PM team – ${p.name} (#${s.id})`.slice(0, 100), interval: 'monthly', amount: toMinor(amount), currency, send_invoices: true, send_sms: false });
+      const plan = await paystack('POST', '/plan', { name: `Proj4D ${type.name} – ${p.name} (#${s.id})`.slice(0, 100), interval: 'monthly', amount: toMinor(amount), currency, send_invoices: true, send_sms: false });
       code = plan.plan_code;
       db.prepare('UPDATE pm_services SET paystack_plan_code = ?, currency = ?, amount = ? WHERE id = ?').run(code, currency, amount, s.id);
     }
@@ -251,7 +324,7 @@ pmRouter.post(
         project_id: p.id,
         company_id: req.company.id,
         custom_fields: [
-          { display_name: 'Service', variable_name: 'service', value: 'Remote project management team' },
+          { display_name: 'Service', variable_name: 'service', value: type.name },
           { display_name: 'Project', variable_name: 'project', value: p.name },
         ],
       },
@@ -285,13 +358,13 @@ pmRouter.post(
   '/projects/:id/pm-service/cancel',
   wrap(async (req, res) => {
     const p = ownProject(req);
-    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can cancel the PM team.');
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can cancel a service.');
     const s = currentService(p.id);
-    if (!s || s.status !== 'active') throw new HttpError(400, 'There is no active PM team service to cancel.');
+    if (!s || s.status !== 'active') throw new HttpError(400, 'There is no active service to cancel.');
     await disableSubscription(s.paystack_subscription_code, s.paystack_email_token);
     db.prepare("UPDATE pm_services SET status = 'cancelled', subscription_status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(s.id);
     const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
-    alertAdmin({ title: `PM team cancelled: ${p.name}`, body: `${company} cancelled; access ends ${fmt(s.current_period_end)}` });
+    alertAdmin({ title: `${typeOf(s).name} cancelled: ${p.name}`, body: `${company} cancelled; access ends ${fmt(s.current_period_end)}` });
     res.json(customerView(req, p));
   })
 );
@@ -301,6 +374,16 @@ pmRouter.post(
 export const pmAdminRouter = express.Router();
 pmAdminRouter.use((req, _res, next) => (isPlatformAdmin(req.user) ? next() : next(new HttpError(403, 'Not allowed.'))));
 
+/** Active members of the platform owner's company: the people who can be assigned as reviewers. */
+function platformTeam() {
+  const cid = platformCompanyId();
+  if (!cid) return [];
+  return db
+    .prepare("SELECT u.id, u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' ORDER BY lower(u.name)")
+    .all(cid)
+    .map((u) => ({ ...u }));
+}
+
 pmAdminRouter.get('/', (_req, res) => {
   const rows = db
     .prepare(
@@ -308,7 +391,11 @@ pmAdminRouter.get('/', (_req, res) => {
        ORDER BY CASE s.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 WHEN 'active' THEN 2 WHEN 'cancelled' THEN 3 ELSE 4 END, s.id DESC LIMIT 200`
     )
     .all();
-  res.json({ services: rows.map((r) => ({ ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email })), prices: allPrices() });
+  res.json({
+    services: rows.map((r) => ({ ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email })),
+    prices: allPrices(),
+    reviewers: platformTeam(),
+  });
 });
 
 pmAdminRouter.put(
@@ -320,15 +407,29 @@ pmAdminRouter.put(
     const message = String(req.body?.message || '').trim().slice(0, 2000);
     const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(s.project_id);
     const link = `${base(req)}/projects/${s.project_id}/pm-service`;
-    if (action === 'approve' || action === 'decline') {
+    const type = typeOf(s);
+    if (action === 'assign') {
+      // Assign (or clear) the reviewer. While one is set, only they and the platform admin can open the project.
+      const uid = req.body?.reviewer_user_id ? Number(req.body.reviewer_user_id) : null;
+      const person = uid ? platformTeam().find((u) => u.id === uid) : null;
+      if (uid && !person) throw new HttpError(400, 'Choose someone in your team.');
+      db.prepare('UPDATE pm_services SET reviewer_user_id = ? WHERE id = ?').run(uid, s.id);
+      if (person && person.id !== s.reviewer_user_id) {
+        const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(s.company_id)?.name || '';
+        sendMail({ to: person.email, ...serviceReviewerEmail({ name: person.name, service: type.name, project: p.name, company, link: `${base(req)}/projects/${s.project_id}` }) }).catch((e) => console.error('Reviewer email failed:', e.message));
+        sendToUser(person.id, { title: `You're reviewing ${p.name}`, body: `${type.name} · ${company}`, url: `/projects/${s.project_id}` }).catch(() => {});
+      }
+    } else if (action === 'approve' || action === 'decline') {
       if (s.status !== 'requested') throw new HttpError(400, 'Only new requests can be approved or declined.');
       const approved = action === 'approve';
       db.prepare("UPDATE pm_services SET status = ?, admin_message = ?, decided_at = datetime('now') WHERE id = ?").run(approved ? 'approved' : 'declined', message || null, s.id);
-      const pr = pricesFor(pmKey(s.company_id) || 'pm_service');
+      // The price in the customer's own currency only.
+      const cur = companyCurrency(s.company_id) || 'USD';
+      const amount = pricesFor(shownKey(type, s.company_id))[cur]?.monthly;
       if (s.requested_by_email) {
         sendMail({
           to: s.requested_by_email,
-          ...pmDecisionEmail({ name: s.requested_by, project: p.name, approved, message, price: `${money(pr.NGN.monthly, 'NGN')} or ${money(pr.USD.monthly, 'USD')} a month`, link }),
+          ...pmDecisionEmail({ name: s.requested_by, project: p.name, approved, message, price: `${money(amount, cur)} a month`, link, service: type.name, team: type.team }),
         }).catch((e) => console.error('PM decision email failed:', e.message));
       }
     } else if (action === 'end') {
@@ -343,3 +444,46 @@ pmAdminRouter.put(
     res.json({ service: serviceView(r) });
   })
 );
+
+// ================================================================== access log
+
+// What a request did, in words the customer understands, from the first path segment after the project.
+const AREAS = {
+  reports: 'Daily reports', 'report-today': 'Daily reports', 'progress-reports': 'Progress reports', costs: 'Cost control', 'cost-budget': 'Cost control',
+  applications: 'Payments', variations: 'Variations', activities: 'Tasks and programme', programme: 'Tasks and programme', 'programme-generator': 'Tasks and programme',
+  attendance: 'Attendance', workers: 'Attendance', materials: 'Materials', 'material-movements': 'Materials', quality: 'Quality', inspections: 'Quality',
+  snags: 'Quality', ncrs: 'Quality', risks: 'Risks', incidents: 'Safety', rfis: 'RFIs', instructions: 'Site instructions', meetings: 'Meetings',
+  documents: 'Documents', clients: 'Client portal', photos: 'Photos',
+};
+function areaOf(url) {
+  const m = url.match(/^\/api\/projects\/\d+\/([\w-]+)/) || url.match(/^\/api\/([\w-]+)\/\d+/);
+  return (m && AREAS[m[1]]) || 'Project';
+}
+
+/**
+ * Logs the platform team's requests into customers' projects they reach through a service: every change, and at
+ * most one "viewed" entry per person and project an hour. Runs after the response so it never slows the request.
+ */
+export function logManagedAccess(req, res, next) {
+  if (!req.managedProjectIds?.length || !req.originalUrl.startsWith('/api/')) return next();
+  res.on('finish', () => {
+    try {
+      if (res.statusCode >= 400) return;
+      const url = req.originalUrl.split('?')[0];
+      const m = url.match(/^\/api\/projects\/(\d+)/);
+      const pid = req.currentProjectId ?? (m ? Number(m[1]) : null);
+      if (!pid || !req.managedProjectIds.includes(pid)) return;
+      const proj = db.prepare('SELECT company_id FROM projects WHERE id = ?').get(pid);
+      if (!proj || proj.company_id === req.company?.id) return;
+      const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+      const area = areaOf(url);
+      if (!write && db.prepare("SELECT 1 FROM service_access_log WHERE project_id = ? AND user_id = ? AND method = 'GET' AND at > datetime('now', '-1 hour')").get(pid, req.user.id)) return;
+      db.prepare('INSERT INTO service_access_log (project_id, service_id, user_id, user_name, method, area) VALUES (?,?,?,?,?,?)').run(
+        pid, currentService(pid)?.id ?? null, req.user.id, req.user.name, write ? 'change' : 'GET', area
+      );
+    } catch (e) {
+      console.error('Access log failed:', e.message);
+    }
+  });
+  next();
+}

@@ -965,12 +965,12 @@ function PriceEditor() {
                 ))}
               </tr>
             ))}
-            {[['pm_service_professional', 'Professional'], ['pm_service', 'Business']].map(([k, label]) => (
+            {[['svc_reports', 'Reports service', 'Starter and above'], ['svc_reports_valuations', 'Reports + valuations', 'Professional and above'], ['pm_service_professional', 'Remote PM team', 'Professional'], ['pm_service', 'Remote PM team', 'Business']].map(([k, name, label]) => (
               <tr key={k}>
-                <td><b>Remote PM team</b><div className="muted small">per project · {label}</div></td>
+                <td><b>{name}</b><div className="muted small">per project · {label}</div></td>
                 {['NGN', 'USD'].map((c) => (
                   <td key={c} className="num" colSpan={2}>
-                    <input className="price-input" type="number" min="1" value={val(k, c, 'monthly')} aria-label={`PM team ${label} ${c} monthly`}
+                    <input className="price-input" type="number" min="1" value={val(k, c, 'monthly')} aria-label={`${name} ${label} ${c} monthly`}
                       onChange={(e) => { setSaved(false); setDraft((d) => ({ ...d, [key(k, c, 'monthly')]: e.target.value })); }} /> <span className="muted small">/ month</span>
                   </td>
                 ))}
@@ -1046,11 +1046,20 @@ function SetupPackages() {
 
 const PM_STATUS = { requested: ['risk', 'New request'], approved: ['active', 'Approved, awaiting payment'], active: ['ahead', 'Active'], cancelled: ['risk', 'Cancelled (ending)'], ended: ['', 'Ended'], declined: ['behind', 'Declined'] };
 
-/** Remote PM team requests and services (platform admin). */
+/** Done-for-you service requests and services (platform admin): reports, reports + valuations, remote PM team. */
 function PmRequests() {
   const [rows, setRows] = useState(null);
+  const [team, setTeam] = useState([]);
   const [error, setError] = useState(null);
-  const load = useCallback(() => api.get('/api/admin/pm-services').then((d) => setRows(d.services)).catch((e) => setError(e.message)), []);
+  const load = useCallback(() => api.get('/api/admin/pm-services').then((d) => { setRows(d.services); setTeam(d.reviewers || []); }).catch((e) => setError(e.message)), []);
+  const assign = async (s, uid) => {
+    try {
+      await api.put(`/api/admin/pm-services/${s.id}`, { action: 'assign', reviewer_user_id: uid ? Number(uid) : null });
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
   useEffect(() => {
     load();
   }, [load]);
@@ -1072,26 +1081,38 @@ function PmRequests() {
   const fresh = rows.filter((r) => r.status === 'requested').length;
   return (
     <section className="card">
-      <h2 className="no-margin">Remote PM team {fresh > 0 && <span className="status-tag behind">{fresh} new</span>}</h2>
+      <h2 className="no-margin">Done-for-you services {fresh > 0 && <span className="status-tag behind">{fresh} new</span>}</h2>
+      <p className="muted small">Once you assign a reviewer, only they and you can open the customer's project. With no reviewer, your whole team can.</p>
       <ErrorNote error={error} onClose={() => setError(null)} />
       {rows.length === 0 ? (
-        <p className="muted">No requests yet. Professional and Business customers request the PM team from a project's More menu.</p>
+        <p className="muted">No requests yet. Customers request a service from a project's Project options menu.</p>
       ) : (
         <div className="table-scroll">
           <table className="table stack-mobile">
-            <thead><tr><th>Project</th><th>Requested by</th><th>Notes</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Project</th><th>Service</th><th>Requested by</th><th>Notes</th><th>Status</th><th>Reviewer</th><th /></tr></thead>
             <tbody>
               {rows.map((r) => {
                 const [cls, label] = PM_STATUS[r.status] || ['', r.status];
                 return (
                   <tr key={r.id}>
                     <td className="cell-title"><b>{r.project_name}</b><div className="muted small">{r.company_name}</div></td>
+                    <td data-label="Service" className="small"><b>{r.type_name}</b></td>
                     <td data-label="Requested by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">{fmtDateTime(r.requested_at)}</div></td>
                     <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
                     <td data-label="Status">
                       <span className={`status-tag ${cls}`}>{label}</span>
                       {r.current_period_end && ['active', 'cancelled'].includes(r.status) && <div className="muted small">Paid to {fmtDateTime(r.current_period_end).split(',')[0]}{r.currency ? ` · ${r.currency}` : ''}</div>}
                       {r.subscription_status === 'attention' && <div className="bad-text small">Payment failed</div>}
+                    </td>
+                    <td data-label="Reviewer">
+                      {['requested', 'approved', 'active', 'cancelled'].includes(r.status) ? (
+                        <select className="inline-select" value={r.reviewer?.id || ''} onChange={(e) => assign(r, e.target.value)} aria-label={`Reviewer for ${r.project_name}`}>
+                          <option value="">Whole team</option>
+                          {team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                        </select>
+                      ) : (
+                        <span className="small">{r.reviewer?.name || '–'}</span>
+                      )}
                     </td>
                     <td className="right nowrap">
                       {r.status === 'requested' && (
@@ -1101,7 +1122,7 @@ function PmRequests() {
                         </>
                       )}
                       {['approved', 'active', 'cancelled'].includes(r.status) && (
-                        <button className="btn ghost sm danger-text" onClick={() => act(r, 'end', `End the PM team service for ${r.project_name} now? Your team loses access immediately and Paystack billing stops.`)}>End now</button>
+                        <button className="btn ghost sm danger-text" onClick={() => act(r, 'end', `End the ${r.type_name} for ${r.project_name} now? Your team loses access immediately and Paystack billing stops.`)}>End now</button>
                       )}
                     </td>
                   </tr>
