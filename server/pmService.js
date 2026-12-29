@@ -12,7 +12,7 @@ import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMai
 import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
-import './serviceDocs.js'; // service_deliverables (reviewer time)
+import { WEEKDAYS, dueLabel, nextDue, readSchedule, saveSchedule, scheduleOf } from './serviceDocs.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -99,10 +99,24 @@ const running = (s) => s && ['active', 'cancelled'].includes(s.status) && s.curr
 
 const reviewerOf = (s) => (s?.reviewer_user_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(s.reviewer_user_id) || null : null);
 
+/** What the service delivers and when: its schedule and the next due date of each deliverable. */
+function scheduleView(s) {
+  const sc = scheduleOf(s);
+  const kinds = typeOf(s).key === 'reports_valuations' ? ['weekly', 'monthly', 'valuation'] : ['weekly', 'monthly'];
+  const next = nextDue(kinds, sc);
+  const names = { weekly: 'Weekly progress report', monthly: 'Monthly progress report', valuation: 'Valuation and payment application' };
+  return {
+    ...sc,
+    weekday_name: WEEKDAYS[sc.weekly_day],
+    items: kinds.map((k) => ({ kind: k, name: names[k], next: next[k] ? dueLabel(next[k].at, sc.timezone) : null })),
+  };
+}
+
 function serviceView(s) {
   if (!s) return null;
   const r = reviewerOf(s);
   return {
+    schedule: scheduleView(s),
     id: s.id,
     type: typeOf(s).key,
     type_name: typeOf(s).name,
@@ -281,6 +295,23 @@ pmRouter.post(
   })
 );
 
+// The deliverables' due days and time, set per project by the customer's admins (or by the platform admin).
+function applySchedule(s, body) {
+  try {
+    saveSchedule(s.id, readSchedule(body || {}, scheduleOf(s)));
+  } catch (e) {
+    throw new HttpError(e.status || 400, e.message);
+  }
+}
+pmRouter.put('/projects/:id/pm-service/schedule', (req, res) => {
+  const p = ownProject(req);
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change the schedule.');
+  const s = currentService(p.id);
+  if (!s || ['ended', 'declined'].includes(s.status)) throw new HttpError(400, 'There is no service on this project.');
+  applySchedule(s, req.body);
+  res.json(customerView(req, p));
+});
+
 pmRouter.post('/projects/:id/pm-service/withdraw', (req, res) => {
   const p = ownProject(req);
   const s = currentService(p.id);
@@ -413,7 +444,9 @@ pmAdminRouter.put(
     const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(s.project_id);
     const link = `${base(req)}/projects/${s.project_id}/pm-service`;
     const type = typeOf(s);
-    if (action === 'assign') {
+    if (action === 'schedule') {
+      applySchedule(s, req.body);
+    } else if (action === 'assign') {
       // Assign (or clear) the reviewer. While one is set, only they and the platform admin can open the project.
       const uid = req.body?.reviewer_user_id ? Number(req.body.reviewer_user_id) : null;
       const person = uid ? platformTeam().find((u) => u.id === uid) : null;

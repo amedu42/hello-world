@@ -1,6 +1,7 @@
 // The done-for-you services review queue (platform team).
-// Each running service gets dated deliverables: a weekly report due every Friday, a monthly report due on the 5th for
-// the month before, and (Reports + valuations) a valuation due on the 25th. Two days before a due date the draft is
+// Each running service gets dated deliverables on its own schedule (set per project; by default a weekly report due
+// Monday 08:00 for the week before, a monthly report due on the 5th for the month before, and for Reports + valuations
+// a valuation due on the 25th, in the project's time zone). Two days before a due date the draft is
 // made automatically; the reviewer checks, publishes and signs it in the usual editor, then marks it done here with
 // the time spent. An hourly check reminds the site team when daily reports are missing before a due date, and alerts
 // the reviewer and the platform admin once when something is overdue.
@@ -12,7 +13,7 @@ import { createApplicationDraft } from './costs.js';
 import { signaturesFor } from './signatures.js';
 import { sendToUser } from './notifications.js';
 import { appUrl, sendMail, serviceAlertEmail } from './mail.js';
-import './serviceDocs.js'; // creates service_deliverables
+import { addDays, dueLabel, localToday, periodFor, scheduleOf, serviceTz, zonedInstant } from './serviceDocs.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -30,26 +31,21 @@ const BY_SERVICE = { reports: ['weekly', 'monthly'], reports_valuations: ['weekl
 const SERVICE_NAMES = { reports: 'Reports service', reports_valuations: 'Reports + valuations', pm: 'Remote PM team' };
 const DRAFT_DAYS = 2; // drafts are made this many days before the due date; reminders go out in the same window
 
-// ------------------------------------------------------------------ dates (UTC, YYYY-MM-DD)
+// ------------------------------------------------------------------ dates
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const todayISO = () => iso(Date.now());
-const addDays = (d, n) => iso(Date.parse(d + 'T00:00:00Z') + n * 86400000);
 const dow = (d) => new Date(d + 'T00:00:00Z').getUTCDay();
-const daysUntil = (d) => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(todayISO() + 'T00:00:00Z')) / 86400000);
 const fmt = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
-
-/** The period a deliverable due on `due` covers, or null if nothing of that kind is due that day. */
-function periodFor(kind, due) {
-  const [y, m, day] = due.split('-').map(Number);
-  if (kind === 'weekly') return dow(due) === 5 ? { from: addDays(due, -6), to: due } : null; // Saturday to Friday
-  if (kind === 'monthly') {
-    if (day !== 5) return null;
-    const first = iso(Date.UTC(y, m - 2, 1));
-    return { from: first, to: iso(Date.UTC(y, m - 1, 0)) }; // the whole month before
-  }
-  if (kind === 'valuation') return day === 25 ? { from: iso(Date.UTC(y, m - 2, 26)), to: due } : null; // valued to the 25th
-  return null;
-}
+const HOUR = 3600000;
+/** When a deliverable is due (rows made before due times existed are due at the end of their day). */
+const dueAt = (d) => Date.parse(d.due_at || d.due_date + 'T23:59:59Z');
+const hoursLeft = (d) => (dueAt(d) - Date.now()) / HOUR;
+const daysLeft = (d) => Math.ceil(hoursLeft(d) / 24);
+/** "Mon 4 Jan 2027, 08:00 (Europe/London)" for a deliverable row that carries its service's due_tz, requested_by_email and svc_company. */
+const whenDue = (d) => {
+  const tz = serviceTz({ due_tz: d.due_tz, requested_by_email: d.requested_by_email, company_id: d.svc_company });
+  return d.due_at ? `${dueLabel(d.due_at, tz)} (${tz.replace(/_/g, ' ')} time)` : whenDue(d);
+};
 
 const runningServices = () =>
   db
@@ -61,18 +57,21 @@ const runningServices = () =>
 
 /** Make the deliverables due in the next week (and the last week, in case the server was down). */
 export function ensureDeliverables() {
-  const today = todayISO();
-  const ins = db.prepare('INSERT OR IGNORE INTO service_deliverables (service_id, project_id, kind, period_from, period_to, due_date, doc_type) VALUES (?,?,?,?,?,?,?)');
+  const ins = db.prepare('INSERT OR IGNORE INTO service_deliverables (service_id, project_id, kind, period_from, period_to, due_date, due_at, doc_type) VALUES (?,?,?,?,?,?,?,?)');
   for (const s of runningServices()) {
-    const start = (s.activated_at || '').slice(0, 10) || today;
-    const until = iso(Date.parse(s.current_period_end));
+    const sc = scheduleOf(s);
+    const today = localToday(sc.timezone);
+    const start = Date.parse((s.activated_at || '').replace(' ', 'T') + (s.activated_at?.includes('Z') ? '' : 'Z')) || Date.now();
+    const until = Date.parse(s.current_period_end);
+    const from = Math.max(start, Date.parse(s.schedule_set_at || 0) || 0); // a changed schedule only applies from then on
     for (let i = -7; i <= 7; i++) {
       const due = addDays(today, i);
-      if (due < start || due > until) continue;
       for (const kind of BY_SERVICE[s.service_type] || BY_SERVICE.pm) {
-        const per = periodFor(kind, due);
+        const per = periodFor(kind, due, sc);
         if (!per) continue;
-        ins.run(s.id, s.project_id, kind, per.from, per.to, due, KINDS[kind].doc);
+        const at = zonedInstant(due, sc.due_time, sc.timezone);
+        if (Date.parse(at) < from || Date.parse(at) > until) continue; // only while the service runs, on the current schedule
+        ins.run(s.id, s.project_id, kind, per.from, per.to, due, at, KINDS[kind].doc);
       }
     }
   }
@@ -113,7 +112,7 @@ function docState(d) {
 function state(d, doc) {
   const ready = doc && doc.finished && doc.signed;
   if (d.status === 'done') return ready ? 'done' : 'reopened'; // unpublished or withdrawn since: its signature was voided
-  if (d.due_date < todayISO()) return 'overdue';
+  if (hoursLeft(d) < 0) return 'overdue';
   return doc && !doc.missing ? 'ready' : 'waiting';
 }
 
@@ -161,32 +160,32 @@ export function runServiceChecks() {
   const today = todayISO();
   const open = db
     .prepare(
-      `SELECT d.*, s.service_type, s.reviewer_user_id, p.name AS project_name FROM service_deliverables d JOIN pm_services s ON s.id = d.service_id JOIN projects p ON p.id = d.project_id
+      `SELECT d.*, s.service_type, s.reviewer_user_id, s.due_tz, s.requested_by_email, s.company_id AS svc_company, p.name AS project_name FROM service_deliverables d JOIN pm_services s ON s.id = d.service_id JOIN projects p ON p.id = d.project_id
        WHERE d.status = 'due' AND s.status IN ('active', 'cancelled') AND p.deleted_at IS NULL`
     )
     .all();
   for (const d of open) {
     try {
-      const left = daysUntil(d.due_date);
+      const left = hoursLeft(d);
       // Drafts two days ahead.
-      if (!d.doc_id && left <= DRAFT_DAYS && !d.draft_error) {
+      if (!d.doc_id && left <= DRAFT_DAYS * 24 && !d.draft_error) {
         try {
           makeDraft(d);
         } catch {}
       }
       // Missing site data: remind the site team once, in the same window.
-      if (!d.reminded_at && left >= 0 && left <= DRAFT_DAYS) {
+      if (!d.reminded_at && left >= 0 && left <= DRAFT_DAYS * 24) {
         const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(d.project_id);
         const from = d.kind === 'valuation' ? addDays(today, -7) : d.period_from;
         const missing = missingDays(p.id, from, addDays(today, -1) < d.period_to ? addDays(today, -1) : d.period_to);
         if (missing.length >= 2) {
           tell(siteTeam(p), {
             title: `Daily reports missing: ${p.name}`,
-            body: `${missing.length} working days have no daily report. Proj4D needs them for the ${KINDS[d.kind].name.toLowerCase()} due ${fmt(d.due_date)}.`,
+            body: `${missing.length} working days have no daily report. Proj4D needs them for the ${KINDS[d.kind].name.toLowerCase()} due ${whenDue(d)}.`,
             url: `/projects/${p.id}`,
             email: {
               subject: `Daily reports needed for ${p.name}`,
-              lead: `Proj4D is preparing the ${KINDS[d.kind].name.toLowerCase()} for ${p.name}, due ${fmt(d.due_date)}. These working days have no daily report yet: ${missing.map(fmt).join(', ')}. Please file them so the report is complete and on time.`,
+              lead: `Proj4D is preparing the ${KINDS[d.kind].name.toLowerCase()} for ${p.name}, due ${whenDue(d)}. These working days have no daily report yet: ${missing.map(fmt).join(', ')}. Please file them so the report is complete and on time.`,
               button: 'Open the project',
             },
           });
@@ -194,13 +193,13 @@ export function runServiceChecks() {
         db.prepare("UPDATE service_deliverables SET reminded_at = datetime('now') WHERE id = ?").run(d.id);
       }
       // Overdue: tell the reviewer (or the whole platform team's admin) once.
-      if (d.due_date < today && !d.overdue_alerted_at) {
+      if (left < 0 && !d.overdue_alerted_at) {
         const reviewer = d.reviewer_user_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(d.reviewer_user_id) : null;
         tell([reviewer, adminUser()], {
           title: `Overdue: ${KINDS[d.kind].name}`,
-          body: `${d.project_name}: due ${fmt(d.due_date)} (${SERVICE_NAMES[d.service_type] || 'service'}).`,
+          body: `${d.project_name}: due ${whenDue(d)} (${SERVICE_NAMES[d.service_type] || 'service'}).`,
           url: '/review-queue',
-          email: { subject: `Overdue: ${KINDS[d.kind].name} for ${d.project_name}`, lead: `The ${KINDS[d.kind].name.toLowerCase()} for ${d.project_name} was due ${fmt(d.due_date)} and isn't done yet.`, button: 'Open the review queue' },
+          email: { subject: `Overdue: ${KINDS[d.kind].name} for ${d.project_name}`, lead: `The ${KINDS[d.kind].name.toLowerCase()} for ${d.project_name} was due ${whenDue(d)} and isn't done yet.`, button: 'Open the review queue' },
         });
         db.prepare("UPDATE service_deliverables SET overdue_alerted_at = datetime('now') WHERE id = ?").run(d.id);
       }
@@ -233,12 +232,12 @@ function itemsFor(req) {
   const everyone = isPlatformAdmin(req.user);
   const rows = db
     .prepare(
-      `SELECT d.*, s.service_type, s.reviewer_user_id, p.name AS project_name, c.name AS company_name, u.name AS reviewer_name
+      `SELECT d.*, s.service_type, s.reviewer_user_id, s.due_tz, s.requested_by_email, s.company_id AS svc_company, p.name AS project_name, c.name AS company_name, u.name AS reviewer_name
        FROM service_deliverables d JOIN pm_services s ON s.id = d.service_id JOIN projects p ON p.id = d.project_id JOIN companies c ON c.id = p.company_id
        LEFT JOIN users u ON u.id = s.reviewer_user_id
        WHERE p.deleted_at IS NULL AND (d.status = 'due' OR d.done_at > datetime('now', '-30 days'))
          AND (? = 1 OR s.reviewer_user_id IS NULL OR s.reviewer_user_id = ?)
-       ORDER BY CASE d.status WHEN 'due' THEN 0 ELSE 1 END, d.due_date, d.id`
+       ORDER BY CASE d.status WHEN 'due' THEN 0 ELSE 1 END, COALESCE(d.due_at, d.due_date), d.id`
     )
     .all(everyone ? 1 : 0, req.user.id);
   return rows.map((d) => {
@@ -254,7 +253,9 @@ function itemsFor(req) {
       period_from: d.period_from,
       period_to: d.period_to,
       due_date: d.due_date,
-      days_left: daysUntil(d.due_date),
+      days_left: daysLeft(d),
+      due_at: d.due_at,
+      due_label: whenDue(d),
       state: state(d, doc),
       doc,
       draft_error: d.draft_error,

@@ -6,6 +6,7 @@ import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { SignatureCard } from '../components/Signature.jsx';
 import { MoreMenu, PageHead, SearchBox, Seg, SettingsTabs } from '../components/SectionPage.jsx';
 import { countryName } from '../countries.js';
+import ServiceSchedule from '../components/ServiceSchedule.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1051,6 +1052,7 @@ function PmRequests() {
   const [rows, setRows] = useState(null);
   const [team, setTeam] = useState([]);
   const [error, setError] = useState(null);
+  const [sched, setSched] = useState(null); // service id whose schedule is open
   const load = useCallback(() => api.get('/api/admin/pm-services').then((d) => { setRows(d.services); setTeam(d.reviewers || []); }).catch((e) => setError(e.message)), []);
   const assign = async (s, uid) => {
     try {
@@ -1094,9 +1096,18 @@ function PmRequests() {
               {rows.map((r) => {
                 const [cls, label] = PM_STATUS[r.status] || ['', r.status];
                 return (
-                  <tr key={r.id}>
+                  <Fragment key={r.id}>
+                  <tr>
                     <td className="cell-title"><b>{r.project_name}</b><div className="muted small">{r.company_name}</div></td>
-                    <td data-label="Service" className="small"><b>{r.type_name}</b></td>
+                    <td data-label="Service" className="small">
+                      <b>{r.type_name}</b>
+                      {r.schedule && ['requested', 'approved', 'active', 'cancelled'].includes(r.status) && (
+                        <div className="muted">
+                          Weekly: {r.schedule.weekday_name.slice(0, 3)} {r.schedule.due_time}{' '}
+                          <button className="link-btn" onClick={() => setSched(sched === r.id ? null : r.id)} aria-expanded={sched === r.id} aria-label={`Schedule for ${r.project_name}`}>{sched === r.id ? 'Close' : 'Schedule'}</button>
+                        </div>
+                      )}
+                    </td>
                     <td data-label="Requested by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">{fmtDateTime(r.requested_at)}</div></td>
                     <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
                     <td data-label="Status">
@@ -1132,6 +1143,22 @@ function PmRequests() {
                       )}
                     </td>
                   </tr>
+                  {sched === r.id && (
+                    <tr className="svc-schedule-row">
+                      <td colSpan={7}>
+                        <ServiceSchedule
+                          title={`Schedule for ${r.project_name}`}
+                          schedule={r.schedule}
+                          editable
+                          onSave={async (body) => {
+                            await api.put(`/api/admin/pm-services/${r.id}`, { action: 'schedule', ...body });
+                            await load();
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

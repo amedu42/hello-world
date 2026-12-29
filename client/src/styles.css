@@ -2357,3 +2357,13 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
   .queue-side { justify-items: start; }
   .queue-actions, .queue-done { justify-content: flex-start; justify-items: start; }
 }
+
+/* Done-for-you service schedule */
+.svc-schedule { display: grid; gap: 10px; }
+.svc-schedule-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.svc-schedule-head h2 { font-size: 17px; }
+.svc-schedule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.svc-schedule-list li { display: grid; gap: 1px; }
+.svc-schedule-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
+.svc-schedule-form .svc-schedule-note, .svc-schedule-form .svc-schedule-actions, .svc-schedule-form [role='alert'] { grid-column: 1 / -1; justify-content: flex-start; }
+.svc-schedule-row td { background: #f7f9fc; }

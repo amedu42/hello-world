@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api.js';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
 import { CompanyCountry } from '../components/CompanyCountry.jsx';
+import ServiceSchedule from '../components/ServiceSchedule.jsx';
 
 const money = (amount, cur) => (amount == null ? '–' : (cur === 'USD' ? '$' : '₦') + Number(amount).toLocaleString());
 const d = (iso) => (iso ? fmtDate(iso.slice(0, 10)) : '–');
@@ -201,6 +202,18 @@ export default function PmServicePage() {
         </div>
       )}
 
+      {s && ['requested', 'approved', 'active', 'cancelled'].includes(status) && s.schedule && (
+        <section className="card">
+          <ServiceSchedule
+            schedule={s.schedule}
+            editable={data.is_admin}
+            onSave={async (body) => {
+              setData(await api.put(`${base}/schedule`, body));
+              setNotice('Schedule saved.');
+            }}
+          />
+        </section>
+      )}
       {data.access && (
         <section className="card svc-access">
           <h2 className="no-margin">Who from Proj4D can open this project</h2>

@@ -15,9 +15,11 @@ const STATE = {
 const hours = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim() : `${m} min`);
 const dueText = (it) => {
   if (it.state === 'done') return `Done ${fmtDate(it.done_at.slice(0, 10))}`;
-  if (it.days_left < 0) return `${-it.days_left} day${it.days_left === -1 ? '' : 's'} overdue`;
-  if (it.days_left === 0) return 'Due today';
-  return `Due in ${it.days_left} day${it.days_left === 1 ? '' : 's'}`;
+  if (it.state === 'overdue' || it.state === 'reopened') {
+    const late = Math.max(1, 1 - it.days_left);
+    return it.state === 'overdue' ? `${late} day${late === 1 ? '' : 's'} overdue` : 'Reopened';
+  }
+  return it.days_left <= 1 ? 'Due within a day' : `Due in ${it.days_left} days`;
 };
 
 export default function ReviewQueuePage() {
@@ -52,7 +54,7 @@ export default function ReviewQueuePage() {
         <div>
           <h1>Review queue</h1>
           <p className="muted">
-            Reports and valuations due on customers' done-for-you services. Drafts are made two days before the due date, and the site team is reminded if daily reports are missing. Check the draft, publish and sign it, then mark it done with the time you spent.
+            Reports and valuations due on customers' done-for-you services. Each project's schedule sets the due dates. Drafts are made two days before, and the site team is reminded if daily reports are missing. Check the draft, publish and sign it, then mark it done with the time you spent.
           </p>
         </div>
       </div>
@@ -78,7 +80,7 @@ export default function ReviewQueuePage() {
                     <Link to={`/projects/${it.project.id}`}>{it.project.name}</Link> <span className="muted">· {it.project.company} · {it.service}</span>
                   </p>
                   <p className="muted small no-margin">
-                    {it.period_from ? `${fmtDate(it.period_from)} to ${fmtDate(it.period_to)}` : `To ${fmtDate(it.period_to)}`} · due {fmtDate(it.due_date)}
+                    {it.period_from ? `${fmtDate(it.period_from)} to ${fmtDate(it.period_to)}` : `To ${fmtDate(it.period_to)}`} · due {it.due_label}
                     {' · '}{it.reviewer ? `Reviewer: ${it.reviewer}` : 'Whole team'}
                     {it.minutes ? ` · ${hours(it.minutes)} recorded` : ''}
                   </p>
