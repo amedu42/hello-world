@@ -8,11 +8,12 @@
 import express from 'express';
 import { db } from './db.js';
 import { companyProject, isPlatformAdmin, platformCompanyId } from './auth.js';
-import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail, serviceReviewerEmail } from './mail.js';
+import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail, serviceReviewerEmail, servicePriceDropEmail, serviceScheduleEmail } from './mail.js';
 import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 import { WEEKDAYS, dueLabel, nextDue, readSchedule, saveSchedule, scheduleOf } from './serviceDocs.js';
+import { formatMoney } from './currency.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -296,19 +297,46 @@ pmRouter.post(
 );
 
 // The deliverables' due days and time, set per project by the customer's admins (or by the platform admin).
-function applySchedule(s, body) {
+const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+/** What changed between two schedules, in words ("Weekly report: Monday 08:00 → Wednesday 09:30"). */
+function scheduleChanges(a, b, withValuation) {
+  const out = [];
+  const tz = (x) => x.timezone.replace(/_/g, ' ');
+  const at = (x, day) => `${day} ${x.due_time}`;
+  const pair = (label, from, to) => from !== to && out.push(`${label}: ${from} → ${to}`);
+  pair('Weekly report', at(a, WEEKDAYS[a.weekly_day]), at(b, WEEKDAYS[b.weekly_day]));
+  pair('Monthly report', at(a, `the ${ordinal(a.monthly_day)}`), at(b, `the ${ordinal(b.monthly_day)}`));
+  if (withValuation) pair('Valuation', at(a, `the ${ordinal(a.valuation_day)}`), at(b, `the ${ordinal(b.valuation_day)}`));
+  pair('Time zone', tz(a), tz(b));
+  return out;
+}
+
+/** Save a new schedule and tell the reviewer (or, with none assigned, the platform admin), unless they made the change. */
+function applySchedule(req, s, body) {
+  const before = scheduleOf(s);
+  let after;
   try {
-    saveSchedule(s.id, readSchedule(body || {}, scheduleOf(s)));
+    after = readSchedule(body || {}, before);
+    saveSchedule(s.id, after);
   } catch (e) {
     throw new HttpError(e.status || 400, e.message);
   }
+  const changes = scheduleChanges(before, after, typeOf(s).key === 'reports_valuations');
+  if (!changes.length || !['approved', 'active', 'cancelled'].includes(s.status)) return;
+  const to = reviewerOf(s) || (ADMIN_EMAIL() ? db.prepare('SELECT id, name, email FROM users WHERE email = ?').get(ADMIN_EMAIL()) : null);
+  if (!to || to.id === req.user.id) return;
+  const p = db.prepare('SELECT p.name, c.name AS company FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(s.project_id);
+  const by = req.company.id === s.company_id ? `${req.user.name} (${p.company})` : req.user.name;
+  const service = typeOf(s).name;
+  sendToUser(to.id, { title: `Schedule changed: ${p.name}`, body: changes.join(' · '), url: '/review-queue', urgency: 'high' }).catch(() => {});
+  sendMail({ to: to.email, ...serviceScheduleEmail({ name: to.name, by, service, project: p.name, changes, link: `${base(req)}/review-queue` }) }).catch((e) => console.error('Schedule email failed:', e.message));
 }
 pmRouter.put('/projects/:id/pm-service/schedule', (req, res) => {
   const p = ownProject(req);
   if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can change the schedule.');
   const s = currentService(p.id);
   if (!s || ['ended', 'declined'].includes(s.status)) throw new HttpError(400, 'There is no service on this project.');
-  applySchedule(s, req.body);
+  applySchedule(req, s, req.body);
   res.json(customerView(req, p));
 });
 
@@ -445,7 +473,7 @@ pmAdminRouter.put(
     const link = `${base(req)}/projects/${s.project_id}/pm-service`;
     const type = typeOf(s);
     if (action === 'schedule') {
-      applySchedule(s, req.body);
+      applySchedule(req, s, req.body);
     } else if (action === 'assign') {
       // Assign (or clear) the reviewer. While one is set, only they and the platform admin can open the project.
       const uid = req.body?.reviewer_user_id ? Number(req.body.reviewer_user_id) : null;
@@ -524,4 +552,34 @@ export function logManagedAccess(req, res, next) {
     }
   });
   next();
+}
+
+// ------------------------------------------------------------------ moving subscribers to lower prices
+
+/**
+ * Running services paying more than today's price move down to it: their Paystack plan is updated (Paystack applies
+ * it to the subscription from the next charge) and the customer is emailed. Prices only ever move down here; a higher
+ * price applies to new requests only. Runs at start-up; a service Paystack couldn't update is tried again next time.
+ */
+export async function repriceServices() {
+  const rows = db.prepare("SELECT * FROM pm_services WHERE status = 'active' AND subscription_status IN ('active', 'attention') AND paystack_plan_code IS NOT NULL AND amount > 0").all();
+  for (const s of rows) {
+    try {
+      const key = priceKey(typeOf(s), s.company_id);
+      const price = key ? pricesFor(key)[s.currency]?.monthly : null;
+      if (!(price > 0) || price >= Number(s.amount)) continue;
+      if (!paystackEnabled()) continue; // nothing to update without Paystack; try again once it's set up
+      await paystack('PUT', `/plan/${encodeURIComponent(s.paystack_plan_code)}`, { amount: toMinor(price), update_existing_subscriptions: true });
+      db.prepare('UPDATE pm_services SET amount = ? WHERE id = ?').run(price, s.id);
+      const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(s.project_id);
+      const to = db.prepare('SELECT name, email FROM users WHERE email = ?').get(s.requested_by_email);
+      if (to) {
+        const fmt = (n) => formatMoney(n, s.currency);
+        await sendMail({ to: to.email, ...servicePriceDropEmail({ name: to.name, service: typeOf(s).name, project: p?.name || 'your project', oldPrice: fmt(Number(s.amount)), newPrice: fmt(price), link: `${appUrl(null) || ''}/projects/${s.project_id}/pm-service` }) });
+      }
+      console.log(`Service #${s.id}: moved from ${s.amount} to ${price} ${s.currency} a month`);
+    } catch (e) {
+      console.error(`Could not move service #${s.id} to the new price:`, e.message);
+    }
+  }
 }

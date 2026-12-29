@@ -27,7 +27,7 @@ import { partnersRouter } from './partners.js';
 import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
-import { currentService, logManagedAccess, pmAdminRouter, pmRouter } from './pmService.js';
+import { currentService, logManagedAccess, pmAdminRouter, pmRouter, repriceServices } from './pmService.js';
 import { serviceQueueRouter, startServiceChecks } from './serviceQueue.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
@@ -931,4 +931,5 @@ app.use((err, _req, res, _next) => {
 const PORT = Number(process.env.PORT) || 3001;
 startReminderScheduler();
 startServiceChecks();
+setTimeout(() => repriceServices().catch((e) => console.error('Repricing failed:', e.message)), 8000).unref();
 app.listen(PORT, () => console.log(`Proj4D API on http://localhost:${PORT}  (AI ${aiEnabled() ? 'enabled' : 'disabled – set ANTHROPIC_API_KEY to enable'})`));
