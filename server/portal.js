@@ -28,6 +28,8 @@ import { portalCompleteAction, portalMeeting, portalMeetingsView, sendMeetingPdf
 import { addComment, clientAuthor, commentById, commentCounts, commentTarget, deleteComment, editComment, STATUS as COMMENT_STATUS, threadsFor } from './comments.js';
 import { portalConfirm, portalInstruction, portalInstructionsView, portalIssue, portalWithdraw, sendInstructionFile, sendInstructionPdf, sendInstructionRegister } from './instructions.js';
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
+import { costCurrency } from './costCurrency.js';
+import { currencySymbol } from './currency.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -223,7 +225,7 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
   if (costsOn && (project.cost_share_certificates || certifier)) {
     const pos = paymentPosition(project.id);
     out.certificates = {
-      currency: project.cost_currency || 'NGN',
+      currency: costCurrency(project),
       works_value: pos.works_value,
       gross_certified: pos.gross_certified,
       retention_held: pos.retention_held,
@@ -235,7 +237,7 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
   }
   if (costsOn && certifier) {
     out.certifier = {
-      currency: project.cost_currency || 'NGN',
+      currency: costCurrency(project),
       variations: db
         .prepare("SELECT id FROM variations WHERE project_id = ? AND status = 'submitted' ORDER BY number")
         .all(project.id)
@@ -286,7 +288,7 @@ export function buildPortalView(project, company, settings, mode, { certifier = 
   if (settings.risks && planOf(project.company_id).features.risks) out.risks = riskReport(project, asOf) || { counts: null, risks: [], safety: null };
   if (costsOn && settings.variations) {
     const vr = reportVariations(project.id, asOf);
-    out.variations = vr ? { currency: project.cost_currency || 'NGN', ...vr } : { currency: project.cost_currency || 'NGN', list: [] };
+    out.variations = vr ? { currency: costCurrency(project), ...vr } : { currency: costCurrency(project), list: [] };
   }
   const eot = completionDates(project);
   if (eot.days) out.completion = { original: eot.original, revised: eot.revised, days: eot.days };
@@ -872,7 +874,7 @@ portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
   if (wantsSign(req)) requireSaved(signer);
   const out = certifyApplication(a, b, { method: 'portal', by: String(b.cert_by || req.portalClient.name).trim(), org: b.cert_org });
   maybeSign(req, { type: 'certificate', id: a.id, slot: 'certified', signer });
-  const cur = p.cost_currency === 'USD' ? '$' : '₦';
+  const cur = currencySymbol(costCurrency(p));
   notifyCostAlert({
     project: p,
     key: `certified:${a.id}`,

@@ -19,6 +19,7 @@ import { completionDates, reportVariations } from './variations.js';
 import { riskReport } from './risks.js';
 import { qualityReport } from './quality.js';
 import { requireSaved, signDoc, signaturesPublic, userSigner, voidSignatures, wantsSign } from './signatures.js';
+import { costCurrency } from './costCurrency.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS progress_reports (
@@ -429,14 +430,14 @@ export function computeReportData(project, type, from, to) {
   // Variations (cost control): submitted and decided variations. Client-facing: no drafts, no costs.
   if (project.company_id && planOf(project.company_id).features.costs) {
     const vr = reportVariations(project.id, asOf);
-    if (vr) data.variations = { currency: project.cost_currency || 'NGN', ...vr };
+    if (vr) data.variations = { currency: costCurrency(project), ...vr };
   }
   // Payments (cost control): certified payment certificates up to the report date. Client-safe: no costs, budget or margins.
   if (project.company_id && planOf(project.company_id).features.costs) {
     const pos = paymentPosition(project.id, asOf);
     if (pos.certificates) {
       data.payments = {
-        currency: project.cost_currency || 'NGN',
+        currency: costCurrency(project),
         works_value: pos.works_value,
         gross_certified: pos.gross_certified,
         retention_held: pos.retention_held,

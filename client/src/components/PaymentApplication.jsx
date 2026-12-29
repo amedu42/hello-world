@@ -2,9 +2,10 @@
 // mode: 'draft' edits what is applied for; 'certify' edits the certified figures next to what was applied for;
 // 'view' shows both read-only.
 import { Field } from './ui.jsx';
+import { currencySymbol, formatMoney } from '../currency.js';
+const symOf = (c) => currencySymbol(c).trim();
 
-const SYM = { NGN: '₦', USD: '$' };
-export const money = (n, cur = 'NGN') => (n == null ? '–' : `${n < 0 ? '−' : ''}${SYM[cur] || ''}${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 0 })}`);
+export const money = (n, cur) => formatMoney(n, cur);
 const num = (v) => Number(String(v ?? '').replace(/[,\s]/g, '')) || 0;
 export const APP_STATUS = { draft: ['Draft', 'risk'], submitted: ['Awaiting certification', 'risk'], certified: ['Certified', 'ahead'], paid: ['Paid', 'ahead'] };
 
@@ -99,9 +100,9 @@ export function ApplicationFigures({ a, cur, mode, onChange }) {
       {editAdj && (
         <div className="adj-grid">
           <Field label="Retention (%)"><input inputMode="decimal" value={a[field('retention_pct')] ?? ''} onChange={(e) => onChange({ ...a, [field('retention_pct')]: e.target.value })} /></Field>
-          <Field label={`Materials on site (${SYM[cur]})`} hint="Value to date, if the contract pays for them"><input inputMode="decimal" value={a[field('mos')] ?? ''} onChange={(e) => onChange({ ...a, [field('mos')]: e.target.value })} placeholder="0" /></Field>
-          <Field label={`Advance recovered to date (${SYM[cur]})`}><input inputMode="decimal" value={a[field('advance')] ?? ''} onChange={(e) => onChange({ ...a, [field('advance')]: e.target.value })} placeholder="0" /></Field>
-          <Field label={`Other deductions to date (${SYM[cur]})`} hint="Penalties, withholdings, contra charges"><input inputMode="decimal" value={a[field('other_ded')] ?? ''} onChange={(e) => onChange({ ...a, [field('other_ded')]: e.target.value })} placeholder="0" /></Field>
+          <Field label={`Materials on site (${symOf(cur)})`} hint="Value to date, if the contract pays for them"><input inputMode="decimal" value={a[field('mos')] ?? ''} onChange={(e) => onChange({ ...a, [field('mos')]: e.target.value })} placeholder="0" /></Field>
+          <Field label={`Advance recovered to date (${symOf(cur)})`}><input inputMode="decimal" value={a[field('advance')] ?? ''} onChange={(e) => onChange({ ...a, [field('advance')]: e.target.value })} placeholder="0" /></Field>
+          <Field label={`Other deductions to date (${symOf(cur)})`} hint="Penalties, withholdings, contra charges"><input inputMode="decimal" value={a[field('other_ded')] ?? ''} onChange={(e) => onChange({ ...a, [field('other_ded')]: e.target.value })} placeholder="0" /></Field>
           {num(a[field('other_ded')]) > 0 && <Field label="Reason for other deductions" className="span2"><input value={a[field('other_note')] || ''} maxLength={200} onChange={(e) => onChange({ ...a, [field('other_note')]: e.target.value })} /></Field>}
         </div>
       )}
