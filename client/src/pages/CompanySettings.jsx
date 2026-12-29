@@ -4,6 +4,7 @@ import { useAuth } from '../App.jsx';
 import { ErrorNote, Spinner } from '../components/ui.jsx';
 import { PageHead, SettingsTabs } from '../components/SectionPage.jsx';
 import { prepareImage } from '../images.js';
+import { CountrySelect } from '../components/CompanyCountry.jsx';
 
 const DEFAULT_BAND = '#16324f';
 const PRESETS = ['#16324f', '#1f5fa8', '#0f766e', '#1f6f43', '#b42318', '#c2410c', '#f2a900', '#6d28d9', '#334155', '#111827'];
@@ -34,6 +35,7 @@ export default function CompanySettings() {
   const isAdmin = me.user.role === 'admin';
   const [name, setName] = useState(me.company.name);
   const [color, setColor] = useState(me.company.primary_color || '');
+  const [country, setCountry] = useState(me.company.country || '');
   const [hexText, setHexText] = useState(me.company.primary_color || '');
   const [logoUrl, setLogoUrl] = useState(me.company.has_logo ? `/api/company/logo?v=${me.company.logo_version}` : null);
   const [busy, setBusy] = useState(null);
@@ -45,13 +47,15 @@ export default function CompanySettings() {
   }, [color]);
 
   const P = palette(color);
-  const dirty = name.trim() !== me.company.name || (color || null) !== (me.company.primary_color || null);
+  const dirty = name.trim() !== me.company.name || (color || null) !== (me.company.primary_color || null) || (country || '') !== (me.company.country || '');
+  // The currency is set by the first country chosen; a later change of country doesn't change it.
+  const keepsCurrency = me.company.currency && country && (country === 'NG') !== (me.company.currency === 'NGN');
 
   const save = async () => {
     setBusy('save');
     setError(null);
     try {
-      await api.put('/api/company', { name, primary_color: color || null });
+      await api.put('/api/company', { name, primary_color: color || null, ...(country && country !== me.company.country ? { country } : {}) });
       await reload();
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -120,6 +124,12 @@ export default function CompanySettings() {
             </div>
 
             <div className="set-sec">
+              <label className="set-label" htmlFor="set-country">Country where your company is based</label>
+              <CountrySelect id="set-country" value={country} onChange={setCountry} />
+              {keepsCurrency && <p className="muted small">Your plan prices stay in {me.company.currency === 'NGN' ? 'naira' : 'US dollars'}. Contact us if your billing currency should change too.</p>}
+            </div>
+
+            <div className="set-sec">
               <div className="set-label">Logo</div>
               <div className="logo-row">
                 <div className="logo-box">{logoUrl ? <img src={logoUrl} alt="Company logo" /> : <span className="muted small">No logo</span>}</div>
@@ -166,7 +176,7 @@ export default function CompanySettings() {
           {dirty && (
             <div className="set-bar">
               <span>You have unsaved changes</span>
-              <button className="btn ghost" onClick={() => { setName(me.company.name); setColor(me.company.primary_color || ''); }} disabled={busy === 'save'}>Discard</button>
+              <button className="btn ghost" onClick={() => { setName(me.company.name); setColor(me.company.primary_color || ''); setCountry(me.company.country || ''); }} disabled={busy === 'save'}>Discard</button>
               <button className="btn primary" onClick={save} disabled={busy === 'save' || !name.trim()}>{busy === 'save' ? 'Saving…' : 'Save changes'}</button>
             </div>
           )}

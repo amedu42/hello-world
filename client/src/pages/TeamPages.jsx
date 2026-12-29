@@ -5,6 +5,7 @@ import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { SignatureCard } from '../components/Signature.jsx';
 import { MoreMenu, PageHead, SearchBox, Seg, SettingsTabs } from '../components/SectionPage.jsx';
+import { countryName } from '../countries.js';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -582,6 +583,17 @@ export function AdminPage() {
                             {data.plans.filter((p) => p.key !== 'free').map((p) => (
                               <option key={p.key} value={p.key}>Free {p.name}</option>
                             ))}
+                          </select>
+                          <select
+                            className="inline-select"
+                            value={c.in_nigeria == null ? '' : c.in_nigeria ? 'NGN' : 'USD'}
+                            aria-label={`Billing currency for ${c.name}`}
+                            title={`Billing currency${c.country ? ` (based in ${countryName(c.country)})` : ''}`}
+                            onChange={(e) => e.target.value && setBilling(c, { currency: e.target.value }, `Bill ${c.name} in ${e.target.value === 'NGN' ? 'naira' : 'US dollars'} from now on? An existing subscription keeps its currency until it ends.`)}
+                          >
+                            <option value="" disabled>Currency not set</option>
+                            <option value="NGN">Bills in NGN</option>
+                            <option value="USD">Bills in USD</option>
                           </select>
                           <button className="btn ghost sm" onClick={() => setBilling(c, { extend_trial_days: 7 }, `Add 7 trial days for ${c.name}?`)}>+7 trial days</button>
                           <button className="btn ghost sm" onClick={() => giveCredits(c)} title="Give or take away AI programme credits">Credits{c.billing.credits ? ` (${c.billing.credits})` : ''}</button>

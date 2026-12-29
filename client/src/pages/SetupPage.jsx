@@ -89,7 +89,7 @@ export default function SetupPage() {
                 <b>{money(data.prices[data.currency || 'NGN'], data.currency || 'NGN')}</b><span> per project, one-off</span>
               </div>
               <p className="muted small">
-                {data.currency ? 'Including VAT.' : `Including VAT. ${money(data.prices.USD, 'USD')} for companies outside Nigeria.`} Paid once by Paystack (card, bank transfer or USSD).
+                Including VAT. Paid once online{data.currency === 'NGN' ? ' by card, bank transfer or USSD' : ' by card'}.
               </p>
             </>
           )}
@@ -118,10 +118,10 @@ export default function SetupPage() {
               ) : (
                 <form className="stack" onSubmit={(e) => { e.preventDefault(); pay(); }}>
                   <Field label="About the project" hint="What you have already (programme, BOQ, drawings) and what you'd like us to set up.">
-                    <textarea rows={4} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. Duplex in Abuja. We have the BOQ in Excel and a programme in MS Project; please set up the client portal for the owner." />
+                    <textarea rows={4} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. Two-storey house. We have the BOQ in Excel and a programme in MS Project; please set up the client portal for the owner." />
                   </Field>
-                  <Field label="Phone / WhatsApp for our call"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+234…" /></Field>
-                  {!data.free && !data.currency && <CompanyCountry currency={null} canEdit onChange={(c) => setData((x) => ({ ...x, currency: c }))} onError={setError} />}
+                  <Field label="Phone / WhatsApp for our call"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Phone number with country code" /></Field>
+                  {!data.free && !data.currency && <CompanyCountry canEdit onChange={() => api.get(base).then(setData)} onError={setError} />}
                   {!data.free && !data.payments_enabled && <div className="note info">Online payment isn't switched on yet. <Link to="/home#demo">Contact us</Link> to book the set-up.</div>}
                   {data.free ? (
                     <button className="btn primary" disabled={busy}>{busy ? 'Booking…' : 'Book my free set-up'}</button>

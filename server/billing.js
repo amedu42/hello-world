@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db } from './db.js';
 import { isPlatformAdmin, requireCompany, requireUser } from './auth.js';
 import { appUrl, foundingEndingEmail, foundingMoveFailedEmail, sendMail } from './mail.js';
-import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, ADDON_DEFAULT_PRICES, TRIAL_DAYS, billingSummary, checkoutCurrency, companyCurrency, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
+import { CURRENCIES, FOUNDING_MONTHS, FOUNDING_PLANS, INTERVALS, PAID, PLANS, PM_PRICE_KEYS, ADDON_DEFAULT_PRICES, TRIAL_DAYS, billingSummary, checkoutCurrency, companyCurrency, pricesIn, setCompanyCountry, foundingOffer, foundingPlaces, foundingPriceList, priceList } from './plans.js';
 
 const SECRET = () => process.env.PAYSTACK_SECRET_KEY || '';
 const BASE = (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/+$/, '');
@@ -235,15 +235,19 @@ billingRouter.get('/', (req, res) => {
     .prepare("SELECT reference, plan, interval, currency, amount, status, paid_at, channel FROM payments WHERE company_id = ? AND status = 'success' ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 50")
     .all(req.company.id)
     .map((r) => ({ ...r }));
+  // A company sees only the prices in its own currency (US dollars until it says where it is based).
+  const shown = companyCurrency(req.company.id) || 'USD';
+  const admin = isPlatformAdmin(req.user);
   res.json({
     billing: billingSummary(req.company.id),
     plans: Object.values(PLANS),
-    prices: priceList(),
-    founding_prices: foundingPriceList(),
+    prices: admin ? priceList() : pricesIn(priceList(), shown),
+    founding_prices: admin ? foundingPriceList() : pricesIn(foundingPriceList(), shown),
     founding_months: FOUNDING_MONTHS,
     ...(isPlatformAdmin(req.user) ? { founding_amounts: foundingAmounts(), founding_places: foundingPlaces() } : {}),
-    currencies: CURRENCIES,
+    currencies: admin ? CURRENCIES : [shown],
     currency: companyCurrency(req.company.id), // null until the company says where it is based
+    country: db.prepare('SELECT country FROM companies WHERE id = ?').get(req.company.id).country,
     trial_days: TRIAL_DAYS,
     payments_enabled: paystackEnabled(),
     payments,
@@ -252,14 +256,11 @@ billingRouter.get('/', (req, res) => {
 });
 
 // Where the company is based, which sets the currency it pays in: Nigeria (naira) or outside Nigeria (US dollars).
+// Where the company is based (for companies from before signup asked). Its first country sets the currency it pays in.
 billingRouter.put('/country', requireCompanyAdmin, (req, res) => {
-  const v = req.body?.in_nigeria;
-  if (v !== true && v !== false) throw new HttpError(400, 'Choose Nigeria or outside Nigeria.');
-  const c = db.prepare('SELECT in_nigeria, billing_currency, current_period_end FROM companies WHERE id = ?').get(req.company.id);
-  const paying = c.billing_currency && Date.parse(c.current_period_end || 0) > Date.now();
-  if (c.in_nigeria != null && Boolean(c.in_nigeria) !== v && paying) throw new HttpError(409, 'Your subscription is paid in ' + (c.billing_currency === 'NGN' ? 'naira' : 'US dollars') + '. Contact us to change where your company is based.');
-  db.prepare('UPDATE companies SET in_nigeria = ? WHERE id = ?').run(v ? 1 : 0, req.company.id);
-  res.json({ currency: companyCurrency(req.company.id) });
+  const currency = setCompanyCountry(req.company.id, String(req.body?.country || '').toUpperCase());
+  res.cookie('p4d_region', currency === 'NGN' ? 'ng' : 'intl', { path: '/', maxAge: 365 * 86400000, sameSite: 'lax' });
+  res.json({ currency, country: db.prepare('SELECT country FROM companies WHERE id = ?').get(req.company.id).country });
 });
 
 billingRouter.post(
@@ -394,6 +395,10 @@ billingRouter.put('/admin/companies/:cid', requirePlatformAdmin, (req, res) => {
   if (b.plan_override !== undefined) {
     const v = PAID.includes(b.plan_override) ? b.plan_override : null;
     db.prepare('UPDATE companies SET plan_override = ? WHERE id = ?').run(v, c.id);
+  }
+  if (b.currency !== undefined) {
+    if (!CURRENCIES.includes(b.currency)) throw new HttpError(400, 'Choose NGN or USD.');
+    db.prepare('UPDATE companies SET in_nigeria = ? WHERE id = ?').run(b.currency === 'NGN' ? 1 : 0, c.id);
   }
   if (b.extend_trial_days) {
     const days = Math.min(90, Math.max(1, Math.round(Number(b.extend_trial_days))));

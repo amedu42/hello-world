@@ -7,7 +7,7 @@ import express from 'express';
 import { db } from './db.js';
 import { isPlatformAdmin, projectScope } from './auth.js';
 import { appUrl, sendMail } from './mail.js';
-import { ADDON_DEFAULT_PRICES, CURRENCIES, PAID, checkoutCurrency, companyCurrency, foundingStatus, priceList } from './plans.js';
+import { ADDON_DEFAULT_PRICES, CURRENCIES, PAID, checkoutCurrency, companyCurrency, foundingStatus, priceList, pricesIn } from './plans.js';
 import { onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -194,7 +194,8 @@ function creditsView(req) {
     .prepare('SELECT change, reason, note, created_at FROM programme_credits WHERE company_id = ? ORDER BY id DESC LIMIT 20')
     .all(req.company.id)
     .map((r) => ({ ...r }));
-  return { balance: creditBalance(req.company.id), packs: creditPacks(), currency: companyCurrency(req.company.id), history, payments_enabled: paystackEnabled(), is_admin: req.user.role === 'admin' };
+  const cur = companyCurrency(req.company.id) || 'USD';
+  return { balance: creditBalance(req.company.id), packs: creditPacks().map((pk) => ({ ...pk, prices: { [cur]: pk.prices[cur] } })), currency: companyCurrency(req.company.id), history, payments_enabled: paystackEnabled(), is_admin: req.user.role === 'admin' };
 }
 
 addonsRouter.get('/credits', (req, res) => res.json(creditsView(req)));
@@ -259,7 +260,7 @@ const setupOut = (s) =>
 function setupView(req, p) {
   return {
     project: { id: p.id, name: p.name },
-    prices: setupPrices(),
+    prices: pricesIn({ x: setupPrices() }, companyCurrency(p.company_id) || 'USD').x || {},
     free: freeSetupAvailable(p.company_id),
     currency: companyCurrency(p.company_id),
     scope: SETUP_SCOPE,

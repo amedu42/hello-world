@@ -1,4 +1,5 @@
 // Subscription plans, prices and what each company is entitled to.
+import { isCountry } from './countries.js';
 import { db } from './db.js';
 
 export const TRIAL_DAYS = 14;
@@ -134,6 +135,11 @@ export function migrateBilling() {
     // Companies that have paid already: the currency they paid in tells us.
     db.exec("UPDATE companies SET in_nigeria = CASE billing_currency WHEN 'NGN' THEN 1 WHEN 'USD' THEN 0 END WHERE billing_currency IS NOT NULL");
   }
+  // The country the company says it is based in (ISO code), chosen at signup and in Company settings.
+  if (!cols.includes('country')) {
+    db.exec('ALTER TABLE companies ADD COLUMN country TEXT');
+    db.exec("UPDATE companies SET country = 'NG' WHERE in_nigeria = 1");
+  }
   if (foundingIsNew && !isNew) {
     // Companies already paying for Professional or Business in naira paid the old prices, which become the founding
     // prices: they become founding companies from today.
@@ -254,9 +260,21 @@ export function companyCurrency(companyId) {
   const c = db.prepare('SELECT in_nigeria FROM companies WHERE id = ?').get(companyId);
   return c?.in_nigeria == null ? null : c.in_nigeria ? 'NGN' : 'USD';
 }
+/**
+ * Set where a company is based. The first country chosen (normally at signup) sets its currency: naira for Nigeria,
+ * US dollars anywhere else. Changing the country later doesn't change the currency; the platform admin can.
+ */
+export function setCompanyCountry(companyId, code) {
+  if (!isCountry(code)) throw Object.assign(new Error('Choose the country where your company is based.'), { status: 400 });
+  db.prepare('UPDATE companies SET country = ?, in_nigeria = COALESCE(in_nigeria, ?) WHERE id = ?').run(code, code === 'NG' ? 1 : 0, companyId);
+  return companyCurrency(companyId);
+}
+/** Only the prices in one currency, so a company (or visitor) sees just its own: { key: { [currency]: {...} } }. */
+export const pricesIn = (list, currency) =>
+  Object.fromEntries(Object.entries(list || {}).filter(([, byCur]) => byCur?.[currency] != null).map(([k, byCur]) => [k, { [currency]: byCur[currency] }]));
 export class CountryNeeded extends Error {
   constructor() {
-    super('Tell us where your company is based first: Nigeria (naira) or outside Nigeria (US dollars).');
+    super('Choose the country where your company is based first.');
     this.status = 400;
     this.code = 'country_needed';
   }

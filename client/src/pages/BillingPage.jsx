@@ -24,13 +24,6 @@ const MODULES = [
 ];
 const limitText = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
 
-const guessCurrency = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos' ? 'NGN' : 'USD';
-  } catch {
-    return 'NGN';
-  }
-};
 // Symbols written out: some browsers show "NGN" instead of "₦".
 const money = (amount, currency) =>
   (currency === 'NGN' ? '₦' : '$') +
@@ -62,7 +55,7 @@ export default function BillingPage() {
     try {
       const [d, credits] = await Promise.all([api.get('/api/billing'), api.get('/api/credits')]);
       setData({ ...d, credits });
-      setCurrency(d.currency || guessCurrency()); // shown in the guessed currency until the company says where it is based
+      setCurrency(d.currency || 'USD'); // US dollars until the company says where it is based
       if (d.billing.subscription?.interval) setPeriod((i) => (i === 'monthly' ? d.billing.subscription.interval : i));
     } catch (e) {
       setError(e.message);
@@ -135,10 +128,10 @@ export default function BillingPage() {
     document.querySelector('.company-country')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return true;
   };
-  const setCountry = (c) => {
+  const setCountry = () => {
     setError(null);
-    setData((d) => ({ ...d, currency: c }));
-    setCurrency(c);
+    setAskCountry(false);
+    load();
   };
   const choose = (plan) =>
     !needCountry() &&
@@ -258,7 +251,7 @@ export default function BillingPage() {
             </label>
           ))}
         </div>
-        <CompanyCountry currency={data.currency} canEdit={data.is_admin} onChange={setCountry} onError={setError} />
+        {!data.currency && <CompanyCountry canEdit={data.is_admin} onChange={setCountry} onError={setError} />}
         {askCountry && !data.currency && <div className="note warn country-ask">{countryPrompt}</div>}
       </div>
 
@@ -324,8 +317,8 @@ export default function BillingPage() {
         })}
       </div>
       <p className="muted small">
-        Prices include VAT. Your naira price is held for at least 12 months while your subscription renews. Companies in Nigeria pay in naira; companies outside Nigeria pay in US dollars.
-        Payments are processed securely by Paystack (card, bank transfer or USSD). Subscriptions renew automatically and you can cancel any time; you keep your plan until
+        Prices include VAT. Your price is held for at least 12 months while your subscription renews.
+        Payments are processed securely by Paystack ({currency === 'NGN' ? 'card, bank transfer or USSD' : 'card'}). Subscriptions renew automatically and you can cancel any time; you keep your plan until
         the end of the period you paid for. If you go over the Free plan's limits after a trial or cancellation, nothing is deleted: extra members are paused until you upgrade,
         and records from features your plan doesn't include stay saved until you upgrade again. <a href="/pricing#compare">Compare everything each plan includes</a>.
       </p>

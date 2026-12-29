@@ -6,7 +6,7 @@ import express from 'express';
 import { db } from './db.js';
 import { companyProject, isPlatformAdmin } from './auth.js';
 import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail } from './mail.js';
-import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList } from './plans.js';
+import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 
@@ -174,8 +174,9 @@ function customerView(req, p) {
     is_admin: req.user.role === 'admin',
     currency: companyCurrency(p.company_id),
     payments_enabled: paystackEnabled(),
-    prices: pricesFor(pmKey(p.company_id) || PM_PRICE_KEYS[pmPlan().key]), // this company's price (or the entry plan's, before upgrading)
-    plan_prices: allPrices(), // { professional: {...}, business: {...} }
+    // Only in the company's own currency (US dollars until it says where it is based).
+    prices: pricesIn({ x: pricesFor(pmKey(p.company_id) || PM_PRICE_KEYS[pmPlan().key]) }, companyCurrency(p.company_id) || 'USD').x || {}, // this company's price (or the entry plan's, before upgrading)
+    plan_prices: pricesIn(allPrices(), companyCurrency(p.company_id) || 'USD'), // { professional: {...}, business: {...} }
     min_plan: pmPlan().name,
     scope: PM_SCOPE,
     service: serviceView(s),

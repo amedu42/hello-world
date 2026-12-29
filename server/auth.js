@@ -5,7 +5,8 @@ import path from 'node:path';
 import { db, tx, UPLOAD_DIR, memberOnProject, adminOnProject } from './db.js';
 import { EventEmitter } from 'node:events';
 import { appUrl, companyInviteEmail, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
-import { PLANS, TRIAL_DAYS, activePartner, allowedUserIds, billingSummary, migrateBilling, planOf } from './plans.js';
+import { PLANS, TRIAL_DAYS, activePartner, allowedUserIds, billingSummary, companyCurrency, migrateBilling, planOf } from './plans.js';
+import { isCountry } from './countries.js';
 
 // ------------------------------------------------------------------ schema
 
@@ -260,7 +261,7 @@ export function loadSession(req, _res, next) {
       if (company.id !== row.session_company) db.prepare('UPDATE sessions SET company_id = ? WHERE token_hash = ?').run(company.id, row.token_hash);
       // Everything downstream reads the active company and the person's role in it.
       req.user = { ...row, company_id: company.id, role: company.member_role };
-      req.company = { id: company.id, name: company.name, logo_filename: company.logo_filename, primary_color: company.primary_color };
+      req.company = { id: company.id, name: company.name, logo_filename: company.logo_filename, primary_color: company.primary_color, country: company.country, in_nigeria: company.in_nigeria };
       req.sessionHash = row.token_hash;
       // The platform owner's team also works on customers' projects that have an active PM team service.
       req.managedProjectIds = company.id === platformCompanyId() ? activeManagedProjectIds() : [];
@@ -444,7 +445,8 @@ authRouter.get('/me', (req, res) => {
   if (!req.company) {
     return res.json({ user: publicUser(req.user), company: null, companies: [], invitations: pendingInvitations(req.user.id), platform_admin: false });
   }
-  const { id, name, logo_filename, primary_color } = req.company;
+  const { id, name, logo_filename, primary_color, country } = req.company;
+  setRegionCookie(res, req.company);
   res.json({
     user: publicUser(req.user),
     company: {
@@ -453,6 +455,8 @@ authRouter.get('/me', (req, res) => {
       has_logo: Boolean(logo_filename),
       logo_version: logo_filename || null,
       primary_color: primary_color || null,
+      country: country || null,
+      currency: companyCurrency(id),
       billing: billingSummary(id),
     },
     platform_admin: isPlatformAdmin(req.user),
@@ -510,6 +514,12 @@ authRouter.post('/invitations/:id/decline', requireUser, (req, res) => {
   res.json({ ok: true });
 });
 
+// Which prices the public pages show this browser: naira only for companies in Nigeria, US dollars for everyone else.
+export function setRegionCookie(res, company) {
+  if (company?.in_nigeria == null) return;
+  res.cookie('p4d_region', company.in_nigeria ? 'ng' : 'intl', { path: '/', maxAge: 365 * 86400000, sameSite: 'lax' });
+}
+
 authRouter.post(
   '/signup',
   wrap(async (req, res) => {
@@ -521,6 +531,8 @@ authRouter.post(
     if (!company) throw new AuthError(400, 'Enter your company name.');
     if (!name) throw new AuthError(400, 'Enter your name.');
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
+    const country = String(b.country || '').toUpperCase();
+    if (!isCountry(country)) throw new AuthError(400, 'Choose the country where your company is based.');
     checkPassword(b.password);
     if (b.accept_terms !== true) throw new AuthError(400, 'Please accept the Terms of Service and Privacy Policy.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError(409, 'An account with this email already exists. Log in instead; another company can invite that account to join them.');
@@ -532,8 +544,8 @@ authRouter.post(
       // Every new company starts with a free trial of all paid features (no card needed).
       const trialEnds = new Date(Date.now() + trialDays * 86400000).toISOString();
       const cid = db
-        .prepare('INSERT INTO companies (name, trial_ends_at, trial_days, partner_id, in_nigeria) VALUES (?, ?, ?, ?, ?)')
-        .run(company, trialEnds, trialDays, partner?.id ?? null, b.in_nigeria === true ? 1 : b.in_nigeria === false ? 0 : null).lastInsertRowid;
+        .prepare('INSERT INTO companies (name, trial_ends_at, trial_days, partner_id, country, in_nigeria) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(company, trialEnds, trialDays, partner?.id ?? null, country, country === 'NG' ? 1 : 0).lastInsertRowid;
       // Without email sending there's no way to confirm the address, so the account counts as verified.
       const verifiedNow = !mailEnabled() || (PLATFORM_ADMIN_EMAIL && email === PLATFORM_ADMIN_EMAIL);
       const uid = db
@@ -550,6 +562,7 @@ authRouter.post(
     });
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     startSession(req, res, userId, user.company_id);
+    setRegionCookie(res, { in_nigeria: country === 'NG' });
     let verificationSent = false;
     if (!user.email_verified_at) verificationSent = await sendVerification(req, user).catch((e) => (console.error('Verification email failed:', e.message), false));
     authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent, partner, trialDays });

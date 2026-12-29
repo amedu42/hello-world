@@ -433,7 +433,20 @@ const MENU_JS = `var btn = document.querySelector('.menu-btn'), menu = document.
   menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
   document.querySelectorAll('[data-show-more]').forEach(function (b) { b.addEventListener('click', function () { var t = document.getElementById(b.getAttribute('data-show-more')); t.hidden = false; b.hidden = true; var f = t.querySelector('summary'); if (f) f.focus(); }); });`;
 
-const headTags = ({ title, desc, canonical, path = '/', og }) => `<meta charset="UTF-8" />
+// Two versions of the public pages: 'ng' for visitors in Nigeria (naira prices) and 'intl' for everyone else (US
+// dollar prices only, no Nigeria-specific wording). The p4d_region cookie picks one; a visitor without it gets 'intl',
+// and a browser set to Nigerian time sets the cookie to 'ng' and reloads once.
+export const pageRegion = (req) => (/(?:^|;\s*)p4d_region=ng(?:;|$)/.test(req.headers.cookie || '') ? 'ng' : 'intl');
+const INTL_WORDING = [
+  [/ministries, departments and agencies \(MDAs\)/g, 'government agencies'],
+  [/government agencies \(MDAs\)/g, 'government agencies'],
+];
+const localise = (html, region) => (region === 'ng' ? html : INTL_WORDING.reduce((s, [re, to]) => s.replace(re, to), html));
+const regionScript = (region) =>
+  `<script>(function(){try{if(/(^|;\\s*)p4d_region=/.test(document.cookie))return;var ng=Intl.DateTimeFormat().resolvedOptions().timeZone==='Africa/Lagos';document.cookie='p4d_region='+(ng?'ng':'intl')+';path=/;max-age=31536000;samesite=lax';if(ng${region === 'ng' ? '&&false' : ''})location.reload();}catch(e){}})();</script>`;
+
+const headTags = ({ title, desc, canonical, path = '/', og, region = 'intl' }) => `<meta charset="UTF-8" />
+${regionScript(region)}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}" />
@@ -470,7 +483,7 @@ const media = (m) => {
 // The questions shown first on the homepage; the rest open with "See all".
 const TOP_FAQ = ['How much does Proj4D cost?', 'Can AI really create our work programme?', 'Which reports can Proj4D produce?', 'Do I need to install anything?', 'Is our data private?', 'Can our clients follow the project?'];
 
-export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'Proj4D', contactEmail = '', canonical = '' } = {}) {
+export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'Proj4D', contactEmail = '', canonical = '', region = 'intl' } = {}) {
   const app = (p) => `${appOrigin}${p}`;
   const wa = String(whatsapp).replace(/[^\d]/g, '');
   const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent("Hi, I'd like to know more about Proj4D.")}` : '';
@@ -493,10 +506,10 @@ export function renderLanding({ appOrigin = '', whatsapp = '', businessName = 'P
     q === 'Can AI really create our work programme?' ? 'faq-ai' : '',
   ]);
 
-  return `<!doctype html>
+  return localise(`<!doctype html>
 <html lang="en">
 <head>
-${headTags({ title, desc, canonical, path: '/', og })}
+${headTags({ title, desc, canonical, path: '/', og, region })}
 <link rel="preload" as="image" href="/home/hero-dashboard.webp" fetchpriority="high" />
 <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
 <style>
@@ -708,7 +721,7 @@ ${footerHtml(app, businessName)}
 })();
 </script>
 </body>
-</html>`;
+</html>`, region);
 }
 
 // ------------------------------------------------------------------ Plans & pricing page
@@ -750,26 +763,46 @@ const PRICING_FAQ = [
   ['Do you offer custom plans?', 'Yes. Enterprise is for large contractors, developers, groups of companies and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training, and a named account manager. Pricing depends on the number of projects and users. Book a demo, choose Enterprise, and we’ll prepare a proposal.'],
 ];
 
+// The pricing FAQ for each version of the page (see pageRegion): outside Nigeria there's no founding offer (its prices
+// are in naira) and payment is by card in US dollars.
+const PRICING_FAQ_BY_REGION = {
+  ng: {
+    'How do I pay?': 'Paid plans are billed in naira through Paystack by card, bank transfer or USSD, monthly or yearly. Card subscriptions renew automatically until you cancel.',
+  },
+  intl: {
+    'What is the founding offer?': null,
+    'How do I pay?': 'Paid plans are billed in US dollars by card, monthly or yearly, and renew automatically until you cancel. You choose the country where your company is based when you sign up.',
+    'Do prices include VAT, and can they go up?': 'Prices include any VAT that applies. Your price is held for at least 12 months: while your subscription renews, it renews at the price you subscribed at. After that we may change prices with at least 30 days’ notice by email.',
+    'What is the set-up package?': 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details.',
+  },
+};
+const pricingFaqFor = (region) => {
+  const o = PRICING_FAQ_BY_REGION[region] || {};
+  return PRICING_FAQ.filter(([q]) => o[q] !== null).map(([q, a]) => [q, o[q] ?? a]);
+};
+
 /** Public plans and pricing page, rendered on each request so it always shows the current prices. */
-export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null } = {}) {
+export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonical = '', plans, prices, trialDays = TRIAL_DAYS, founding = null, region = 'intl' } = {}) {
   const app = (p) => `${appOrigin}${p}`;
+  // One currency per version of the page: naira for visitors in Nigeria, US dollars for everyone else.
+  const CUR = region === 'ng' ? 'NGN' : 'USD';
+  const CURS = [CUR];
+  const cur = CUR.toLowerCase();
   const title = 'Plans and pricing – Proj4D';
-  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. Pay in naira or US dollars, monthly or yearly. ${trialDays}-day free trial, no card needed.`;
+  const desc = `Proj4D plans for construction teams: a Free plan, and Starter, Professional and Business plans with AI work programmes, cost control, quality and safety, and client reports. ${region === 'ng' ? 'Pay in naira, monthly or yearly.' : 'Monthly or yearly billing.'} ${trialDays}-day free trial, no card needed.`;
   const og = canonical ? `${canonical}/home/og-image.png` : '/home/og-image.png';
   const limit = (n, word) => (n == null ? `Unlimited ${word}` : n === 1 ? `1 ${word.replace(/s$/, '')}` : `Up to ${n} ${word}`);
   const both = (key, interval) =>
-    ['NGN', 'USD']
-      .map((c) => {
-        const a = prices[key]?.[c]?.[interval];
-        return a == null ? '' : `<span data-only-currency="${c.toLowerCase()}"${c === 'USD' ? ' hidden' : ''}>${esc(money(a, c))}</span>`;
-      })
-      .join('');
+    CURS.map((c) => {
+      const a = prices[key]?.[c]?.[interval];
+      return a == null ? '' : `<span>${esc(money(a, c))}</span>`;
+    }).join('');
   const pmPrice = (plan) => {
     const pm = prices[PM_PRICE_KEYS[plan]] || {};
-    return pm.NGN?.monthly ? `${money(pm.NGN.monthly, 'NGN')} (${money(pm.USD?.monthly || 0, 'USD')})` : 'Ask us';
+    return pm[CUR]?.monthly ? money(pm[CUR].monthly, CUR) : 'Ask us';
   };
   const priceAttrs = (key) =>
-    ['NGN', 'USD']
+    CURS
       .flatMap((c) =>
         ['monthly', 'annually'].map((i) => {
           const a = prices[key]?.[c]?.[i];
@@ -781,7 +814,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   // Founding offer (while places are left): a note on the cards that have a founding price, per currency and period.
   const fp = founding && founding.places?.left > 0 ? founding.prices || {} : {};
   const foundingNote = (key) => {
-    const attrs = ['NGN', 'USD']
+    const attrs = CURS
       .flatMap((c) =>
         ['monthly', 'annually'].map((i) => {
           const a = fp[key]?.[c]?.[i];
@@ -794,8 +827,8 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     return attrs.length ? `<div class="founding" ${attrs.join(' ')}></div>` : '';
   };
   // The banner quotes naira prices, so it only shows while naira is selected.
-  const foundingBanner = ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
-    ? `<p class="founding-banner" data-only-currency="ngn">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
+  const foundingBanner = region === 'ng' && ['professional', 'business'].some((k) => fp[k]?.NGN?.monthly != null)
+    ? `<p class="founding-banner">${icon('check')} <span><b>Founding offer:</b> the first ${founding.places.limit} companies to choose Professional or Business pay ${['professional', 'business']
         .filter((k) => fp[k]?.NGN?.monthly != null)
         .map((k) => `${money(fp[k].NGN.monthly, 'NGN')}`)
         .join(' or ')} a month for their first ${founding.months} months instead of ${['professional', 'business']
@@ -821,7 +854,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
         <h2>${esc(p.name)}</h2>
         <p class="blurb">${esc(p.blurb)}</p>
         <div class="price" ${free ? '' : priceAttrs(p.key)}>
-          <span class="amount">${free ? '₦0' : esc(money(prices[p.key]?.NGN?.monthly ?? 0, 'NGN'))}</span><span class="per">${free ? 'forever' : 'a month'}</span>
+          <span class="amount">${esc(money(free ? 0 : prices[p.key]?.[CUR]?.monthly ?? 0, CUR))}</span><span class="per">${free ? 'forever' : 'a month'}</span>
         </div>
         <div class="price-note">${free ? 'No card, no time limit' : '<span class="pm"></span>'}</div>
         ${foundingNote(p.key)}
@@ -925,12 +958,13 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
   // On a phone the table shows one plan at a time.
   const planColumnCss = plans.map((_, i) => `.compare-wrap[data-plan="${i}"] .compare .c${i}`).join(', ');
   const PRICING_FAQ_SHOWN = ['How does the free trial work?', 'What do we get on the Free plan?', 'What is the founding offer?', 'How do I pay?', 'Do prices include VAT, and can they go up?', 'Can I change or cancel my plan?', 'What happens if we go over a plan’s limits?', 'Do client portal users pay?', 'Do you offer custom plans?'];
-  const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => PRICING_FAQ.find((f) => f[0] === q)).filter(Boolean), ...PRICING_FAQ.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
+  const faqSrc = pricingFaqFor(region);
+  const pricingFaq = [...PRICING_FAQ_SHOWN.map((q) => faqSrc.find((f) => f[0] === q)).filter(Boolean), ...faqSrc.filter((f) => !PRICING_FAQ_SHOWN.includes(f[0]))];
 
-  return `<!doctype html>
+  return localise(`<!doctype html>
 <html lang="en">
 <head>
-${headTags({ title, desc, canonical, path: '/pricing', og })}
+${headTags({ title, desc, canonical, path: '/pricing', og, region })}
 <style>
 ${CSS}
 .p-hero { background: linear-gradient(180deg, #f4f7fb, #fff); padding: 64px 0 40px; text-align: center; }
@@ -1049,10 +1083,6 @@ ${navHtml(app, 'pricing')}
         <button type="button" data-interval="monthly" aria-pressed="true">Monthly</button>
         <button type="button" data-interval="annually" aria-pressed="false">Yearly <span class="save">2 months free</span></button>
       </div>
-      <div class="seg" role="group" aria-label="Where your company is based">
-        <button type="button" data-currency="ngn" aria-pressed="true">₦ In Nigeria</button>
-        <button type="button" data-currency="usd" aria-pressed="false">$ Outside Nigeria</button>
-      </div>
     </div>
   </div>
 </section>
@@ -1071,8 +1101,8 @@ ${navHtml(app, 'pricing')}
       </div>
       <a class="btn" href="/?interest=enterprise#demo">Contact us</a>
     </article>
-    <div class="pay-logos"><span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span><span>${icon('check')} Cancel any time</span></div>
-    <p class="price-terms">Prices include VAT. Your naira price is held for at least 12 months while your subscription renews. Companies in Nigeria pay in naira; US dollar prices are for companies outside Nigeria.</p>
+    <div class="pay-logos">${region === 'ng' ? `<span>${icon('shield')} Secure payments by Paystack</span><span>${icon('check')} Card, bank transfer or USSD</span>` : `<span>${icon('shield')} Secure card payments</span><span>${icon('check')} Prices in US dollars</span>`}<span>${icon('check')} Cancel any time</span></div>
+    <p class="price-terms">${region === 'ng' ? 'Prices include VAT. Your naira price is held for at least 12 months while your subscription renews.' : 'Prices include any VAT that applies. Your price is held for at least 12 months while your subscription renews.'}</p>
   </div>
 </section>
 
@@ -1126,7 +1156,7 @@ ${navHtml(app, 'pricing')}
       <p>Can’t find your answer? <a href="/home#demo">Talk to us</a>.</p>
     </div>
     <div>
-    ${faqHtml(pricingFaq, PRICING_FAQ_SHOWN.length, 'pfaq-rest', `See all ${pricingFaq.length} questions`)}
+    ${faqHtml(pricingFaq, PRICING_FAQ_SHOWN.filter((q) => faqSrc.some((f) => f[0] === q)).length, 'pfaq-rest', `See all ${pricingFaq.length} questions`)}
     </div>
   </div>
 </section>
@@ -1159,31 +1189,27 @@ ${footerHtml(app, businessName)}
       document.querySelectorAll('button[data-plan]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
     });
   });
-  var state = { interval: 'monthly', currency: 'ngn' };
-  try { if (Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Africa/Lagos') state.currency = 'usd'; } catch (e) {}
-  try { var saved = JSON.parse(localStorage.getItem('p4d_pricing') || 'null'); if (saved) state = saved; } catch (e) {}
+  var state = { interval: 'monthly', currency: '${cur}' };
+  try { var saved = JSON.parse(localStorage.getItem('p4d_pricing') || 'null'); if (saved && saved.interval) state.interval = saved.interval; } catch (e) {}
   function render() {
     document.querySelectorAll('[data-interval]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.interval === state.interval); });
-    document.querySelectorAll('[data-currency]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.currency === state.currency); });
     var yearly = state.interval === 'annually';
     document.querySelectorAll('.tier').forEach(function (card) {
       var price = card.querySelector('.price'), amount = card.querySelector('.amount'), per = card.querySelector('.per'), pm = card.querySelector('.pm');
       var key = 'data-' + state.currency + '-' + state.interval;
-      if (!price.hasAttribute(key)) { amount.textContent = state.currency === 'ngn' ? '₦0' : '$0'; return; }
+      if (!price.hasAttribute(key)) { amount.textContent = '${CUR === 'NGN' ? '₦' : '$'}0'; return; }
       amount.textContent = price.getAttribute(key);
       per.textContent = yearly ? 'a year' : 'a month';
       if (pm) pm.textContent = yearly ? price.getAttribute(key + '-pm') + ' a month, billed yearly' : 'Billed monthly · cancel any time';
       var f = card.querySelector('.founding');
       if (f) { var ft = f.getAttribute(key); f.textContent = ft || ''; f.hidden = !ft; }
     });
-    document.querySelectorAll('[data-only-currency]').forEach(function (el) { el.hidden = el.dataset.onlyCurrency !== state.currency; });
     try { localStorage.setItem('p4d_pricing', JSON.stringify(state)); } catch (e) {}
   }
   document.querySelectorAll('[data-interval]').forEach(function (b) { b.addEventListener('click', function () { state.interval = b.dataset.interval; render(); }); });
-  document.querySelectorAll('[data-currency]').forEach(function (b) { b.addEventListener('click', function () { state.currency = b.dataset.currency; render(); }); });
   render();
 })();
 </script>
 </body>
-</html>`;
+</html>`, region);
 }

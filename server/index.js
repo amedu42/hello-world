@@ -20,7 +20,7 @@ import { commentsRouter } from './comments.js';
 import { requireSaved, signDoc, signatureRoutes, signaturesFor, signaturesPublic, signaturesRouter, userSigner, voidSignatures } from './signatures.js';
 import { notifyReportSaved, pushRouter, startReminderScheduler } from './notifications.js';
 import { demoAdminRouter, publicRouter } from './demo.js';
-import { renderLanding, renderPricing } from './landing.js';
+import { pageRegion, renderLanding, renderPricing } from './landing.js';
 import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { partnersRouter } from './partners.js';
@@ -30,7 +30,7 @@ import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSetti
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
-import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList } from './plans.js';
+import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList, setCompanyCountry } from './plans.js';
 import { idempotency, requestKeysRouter } from './requestKeys.js';
 import { slowRequests, startServerWatch } from './slowLog.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
@@ -750,6 +750,7 @@ app.put('/api/company', (req, res) => {
     if (c && !HEX.test(c)) throw new HttpError(400, 'Colour must be a hex value like #1F5FA8');
     db.prepare('UPDATE companies SET primary_color = ? WHERE id = ?').run(c ? c.toLowerCase() : null, req.company.id);
   }
+  if (b.country !== undefined) setCompanyCountry(req.company.id, String(b.country || '').toUpperCase());
   res.json({ ok: true });
 });
 
@@ -850,23 +851,25 @@ app.get('/uploads/:file', (req, res) => {
 // Visitors who aren't logged in see the homepage at "/"; logged-in users get the app.
 // "/home" always shows the homepage. APP_ORIGIN prefixes its links when the app lives on another domain.
 const siteUrl = (process.env.HOMEPAGE_URL || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
-let landingHtml = null;
-const landing = () =>
-  (landingHtml ??= renderLanding({
+const landingHtml = {}; // one per region (see pageRegion)
+const landing = (region) =>
+  (landingHtml[region] ??= renderLanding({
+    region,
     appOrigin: (process.env.APP_ORIGIN || '').replace(/\/+$/, ''),
     whatsapp: process.env.CONTACT_WHATSAPP || '',
     businessName: process.env.LEGAL_BUSINESS_NAME || 'Proj4D',
     contactEmail: process.env.CONTACT_EMAIL || process.env.LEGAL_CONTACT_EMAIL || '',
     canonical: siteUrl,
   }));
-const sendLanding = (_req, res) => {
-  res.set('Cache-Control', 'no-cache').type('html').send(landing());
+const sendLanding = (req, res) => {
+  res.set('Cache-Control', 'no-cache').set('Vary', 'Cookie').type('html').send(landing(pageRegion(req)));
 };
 app.get('/home', sendLanding);
 // Plans and pricing: rendered per request so price changes in Platform admin show straight away.
-app.get('/pricing', (_req, res) => {
-  res.set('Cache-Control', 'no-cache').type('html').send(
+app.get('/pricing', (req, res) => {
+  res.set('Cache-Control', 'no-cache').set('Vary', 'Cookie').type('html').send(
     renderPricing({
+      region: pageRegion(req),
       appOrigin: (process.env.APP_ORIGIN || '').replace(/\/+$/, ''),
       businessName: process.env.LEGAL_BUSINESS_NAME || 'Proj4D',
       canonical: siteUrl,
