@@ -119,6 +119,27 @@ CREATE INDEX IF NOT EXISTS idx_items_report ON report_items(report_id);
 }
 // The monthly price of each PM team service's Paystack plan (the price depends on the company's plan).
 if (!db.prepare('PRAGMA table_info(pm_services)').all().some((c) => c.name === 'amount')) db.exec('ALTER TABLE pm_services ADD COLUMN amount REAL');
+// Done-for-you services share pm_services: service_type pm | reports | reports_valuations; reviewer_user_id is the
+// platform team member assigned to it (only they and the platform admin can open the project while one is set).
+{
+  const cols = db.prepare('PRAGMA table_info(pm_services)').all().map((c) => c.name);
+  if (!cols.includes('service_type')) db.exec("ALTER TABLE pm_services ADD COLUMN service_type TEXT NOT NULL DEFAULT 'pm'");
+  if (!cols.includes('reviewer_user_id')) db.exec('ALTER TABLE pm_services ADD COLUMN reviewer_user_id INTEGER');
+}
+// What the platform team viewed or changed in a customer's project (shown to the customer's admins).
+db.exec(`
+CREATE TABLE IF NOT EXISTS service_access_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  service_id INTEGER,
+  user_id INTEGER,
+  user_name TEXT,
+  method TEXT NOT NULL,
+  area TEXT,
+  at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sal_project ON service_access_log(project_id, at);
+`);
 
 // Progress updated straight from the task list (without a daily report).
 db.exec(`

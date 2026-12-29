@@ -27,7 +27,7 @@ import { partnersRouter } from './partners.js';
 import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
-import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
+import { currentService, logManagedAccess, pmAdminRouter, pmRouter } from './pmService.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList, setCompanyCountry } from './plans.js';
@@ -75,6 +75,7 @@ app.use(
   })
 );
 app.use(loadSession);
+app.use(logManagedAccess); // the platform team's visits and changes in customers' projects, for the customer to see
 app.use(sameOrigin);
 app.use(idempotency); // a save sent again after a dead connection runs only once
 app.use('/api', requestKeysRouter);

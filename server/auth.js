@@ -264,7 +264,7 @@ export function loadSession(req, _res, next) {
       req.company = { id: company.id, name: company.name, logo_filename: company.logo_filename, primary_color: company.primary_color, country: company.country, in_nigeria: company.in_nigeria };
       req.sessionHash = row.token_hash;
       // The platform owner's team also works on customers' projects that have an active PM team service.
-      req.managedProjectIds = company.id === platformCompanyId() ? activeManagedProjectIds() : [];
+      req.managedProjectIds = company.id === platformCompanyId() ? activeManagedProjectIds(row.id, isPlatformAdmin(row)) : [];
       // null = every project of the company; otherwise only the projects this member was added to.
       req.projectIds = company.member_role !== 'admin' && company.project_access === 'selected' ? memberProjectIds(company.id, row.id) : null;
       // Projects this member administers (global admins administer every project).
@@ -362,14 +362,16 @@ export function platformCompanyId() {
  * Projects the platform team works on: a running remote PM team service (paid period not over, with 3 days' grace), or a
  * paid set-up package that isn't finished yet (addons.js).
  */
-export function activeManagedProjectIds() {
+export function activeManagedProjectIds(userId = null, everyone = true) {
   const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
+  // A service with an assigned reviewer is open to that reviewer (and the platform admin) only.
   return db
     .prepare(
       `SELECT project_id FROM pm_services WHERE status IN ('active', 'cancelled') AND current_period_end IS NOT NULL AND current_period_end > ?
+         AND (? = 1 OR reviewer_user_id IS NULL OR reviewer_user_id = ?)
        UNION SELECT project_id FROM setup_packages WHERE status IN ('paid', 'in_progress')`
     )
-    .all(cutoff)
+    .all(cutoff, everyone ? 1 : 0, userId)
     .map((r) => r.project_id);
 }
 
