@@ -7,6 +7,7 @@ import { SignatureCard } from '../components/Signature.jsx';
 import { MoreMenu, PageHead, SearchBox, Seg, SettingsTabs } from '../components/SectionPage.jsx';
 import { countryName } from '../countries.js';
 import ServiceSchedule from '../components/ServiceSchedule.jsx';
+import ProgrammeCosts from '../components/ProgrammeCosts.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -624,6 +625,7 @@ export function AdminPage() {
           <SetupPackages />
           <Partners />
           <AIUsage />
+          <ProgrammeCosts />
           <PriceEditor />
           <DemoRequests />
         </>

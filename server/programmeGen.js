@@ -13,6 +13,7 @@ import { aiEnabled, describeAIError, generateProgrammePlan } from './ai.js';
 import { renderProgrammePdf } from './programmePdf.js';
 import { companyCurrency, planOf, programmeAllowance } from './plans.js';
 import { creditBalance, creditPacks, hasCredits, refundCredit, useCredit } from './addons.js';
+import { finishProgrammeRun, startProgrammeRun, withAIRef } from './aiUsage.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS programme_drafts (
@@ -701,7 +702,17 @@ programmeGenRouter.post(
 
     // Runs in the background; the page polls for the result.
     const who = req.user.name;
-    (async () => {
+    // Recorded for the platform admin's cost per programme: what went in, what came out, what the AI calls cost.
+    const startedAt = Date.now();
+    const run = startProgrammeRun({
+      companyId: req.company.id,
+      projectId: p.id,
+      paidWith: isPlatformAdmin(req.user) && a.left <= 0 ? 'platform' : paidWithCredit ? 'credit' : 'allowance',
+      plan: planOf(req.company.id).key,
+      files: d.files.length,
+      bytes: d.files.reduce((t, f) => t + (f.size || 0), 0),
+    });
+    withAIRef(`programme_run:${run}`, async () => {
       try {
         const cal = makeCalendar(d.inputs);
         const docs = await documentBlocks(d.files);
@@ -709,13 +720,15 @@ programmeGenRouter.post(
         const plan = planFromAI(out);
         if (!plan.tasks.length) throw new Error('The AI did not return any tasks. Add more detail to the notes or documents and try again.');
         saveDraft(p.id, { status: 'ready', plan, error: null, generated_at: new Date().toISOString(), generated_by: who });
+        finishProgrammeRun(run, { status: 'done', tasks: plan.tasks.length, startedAt });
       } catch (e) {
         console.error('Programme generation failed:', e);
         db.prepare('DELETE FROM programme_generations WHERE id = ?').run(gen);
         refundCredit(gen);
         saveDraft(p.id, { status: 'failed', error: describeAIError(e) });
+        finishProgrammeRun(run, { status: 'failed', error: describeAIError(e), startedAt });
       }
-    })();
+    });
   })
 );
 
