@@ -58,11 +58,11 @@ export const ADDON_DEFAULT_PRICES = {
   setup: { NGN: 100000, USD: 100 },
 };
 export const PM_DEFAULT_PRICES = {
-  pm_service: { NGN: 450000, USD: 750 },
-  pm_service_professional: { NGN: 550000, USD: 900 },
+  pm_service: { NGN: 250000, USD: 420 },
+  pm_service_professional: { NGN: 250000, USD: 420 },
   // Done-for-you services (pmService.js), per project per month.
-  svc_reports: { NGN: 150000, USD: 250 },
-  svc_reports_valuations: { NGN: 250000, USD: 400 },
+  svc_reports: { NGN: 50000, USD: 85 },
+  svc_reports_valuations: { NGN: 120000, USD: 200 },
 };
 
 /**
@@ -216,6 +216,14 @@ export function migrateBilling() {
   for (const [key, byCur] of Object.entries(PM_DEFAULT_PRICES)) for (const [cur, amount] of Object.entries(byCur)) insPm.run(key, cur, amount);
   // Lower credit prices (once): credit prices still at the first defaults move to the new ones.
   db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime(\'now\')))');
+  // Lower done-for-you service prices (once): prices still at the earlier defaults move to the new ones;
+  // prices changed in Platform admin stay as they are.
+  if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'service_prices_2026_12'").get()) {
+    const earlier = { pm_service: { NGN: 450000, USD: 750 }, pm_service_professional: { NGN: 550000, USD: 900 }, svc_reports: { NGN: 150000, USD: 250 }, svc_reports_valuations: { NGN: 250000, USD: 400 } };
+    const up = db.prepare("UPDATE plan_prices SET amount = ? WHERE plan = ? AND currency = ? AND interval = 'monthly' AND amount = ?");
+    for (const [key, byCur] of Object.entries(earlier)) for (const [cur, old] of Object.entries(byCur)) up.run(PM_DEFAULT_PRICES[key][cur], key, cur, old);
+    db.prepare("INSERT INTO migrations (name) VALUES ('service_prices_2026_12')").run();
+  }
   if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'credit_prices_2026_12'").get()) {
     const first = { credits_1: { NGN: 15000, USD: 10 }, credits_5: { NGN: 60000, USD: 40 }, credits_10: { NGN: 100000, USD: 70 } };
     const up = db.prepare("UPDATE plan_prices SET amount = ? WHERE plan = ? AND currency = ? AND interval = 'once' AND amount = ?");
