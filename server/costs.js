@@ -10,7 +10,7 @@ import Papa from 'papaparse';
 import { db, tx, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
 import { planOf, planWith } from './plans.js';
-import { costCurrency, costCurrencyChoices, isCostCurrency } from './costCurrency.js';
+import { costCurrency, costCurrencyChoices, defaultCostCurrency, isCostCurrency } from './costCurrency.js';
 import { formatMoney } from './currency.js';
 import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
@@ -102,6 +102,20 @@ CREATE TABLE IF NOT EXISTS payment_application_items (
 CREATE INDEX IF NOT EXISTS idx_pai ON payment_application_items(application_id, sort_order);
 `);
 if (!db.prepare('PRAGMA table_info(cost_lines)').all().some((c) => c.name === 'variation_id')) db.exec('ALTER TABLE cost_lines ADD COLUMN variation_id INTEGER'); // kind = 'variation'
+// Once: projects outside Nigeria still on the old naira default, with no figures yet, move to the company's own currency
+// (naira is now a choice for everyone, so the default would otherwise read as chosen).
+db.exec("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime('now')))");
+if (!db.prepare("SELECT 1 FROM migrations WHERE name = 'cost_currency_own'").get()) {
+  tx(() => {
+    const rows = db
+      .prepare(`SELECT p.id, p.company_id FROM projects p JOIN companies c ON c.id = p.company_id
+                WHERE p.cost_currency = 'NGN' AND c.in_nigeria = 0 AND COALESCE(c.country, '') != 'NG'
+                  AND NOT EXISTS (SELECT 1 FROM cost_lines l WHERE l.project_id = p.id) AND NOT EXISTS (SELECT 1 FROM costs k WHERE k.project_id = p.id)`)
+      .all();
+    for (const r of rows) db.prepare('UPDATE projects SET cost_currency = ? WHERE id = ?').run(defaultCostCurrency(r.company_id), r.id);
+    db.prepare("INSERT INTO migrations (name) VALUES ('cost_currency_own')").run();
+  });
+}
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
 
