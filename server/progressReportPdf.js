@@ -5,6 +5,7 @@ import { UPLOAD_DIR } from './db.js';
 import { drawBrandHeader, drawFooters, reportPalette } from './pdf.js';
 import { makeDoc, sectionTitle, summaryBoxes, table } from './attendancePdf.js';
 import { signatureBlock, signaturesFor } from './signatures.js';
+import { preparedByService } from './serviceDocs.js';
 
 const fmt = (iso) => (iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '–');
 const fmtShort = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
@@ -486,8 +487,11 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
   // Sign-off
   sectionTitle(doc, C, 'Approval');
   const sigs = draft ? {} : signaturesFor('progress_report', report.id);
+  const byService = preparedByService('progress_report', report.id); // a done-for-you report: Proj4D prepared it, the reviewer signs
   signatureBlock(doc, C, [
-    { label: 'Prepared by', sig: sigs.prepared, fallback: report.content.prepared_by ? `${report.content.prepared_by}: signature and date` : undefined },
+    byService
+      ? { label: 'Prepared by Proj4D, reviewed and signed by', sig: sigs.prepared, fallback: 'Proj4D reviewer: signature and date' }
+      : { label: 'Prepared by', sig: sigs.prepared, fallback: report.content.prepared_by ? `${report.content.prepared_by}: signature and date` : undefined },
     { label: 'Reviewed / approved by', sig: sigs.approved },
   ]);
 

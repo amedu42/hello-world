@@ -462,6 +462,7 @@ authRouter.get('/me', (req, res) => {
       billing: billingSummary(id),
     },
     platform_admin: isPlatformAdmin(req.user),
+    platform_team: req.company.id === platformCompanyId(), // can open the done-for-you review queue
     project_access: req.projectIds == null ? 'all' : 'selected',
     companies: usableCompanies(req.user.id).map((c) => ({ id: c.id, name: c.name, role: c.member_role, current: c.id === req.company.id })),
     invitations: pendingInvitations(req.user.id),

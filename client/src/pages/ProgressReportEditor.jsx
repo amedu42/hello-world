@@ -208,7 +208,7 @@ export default function ProgressReportEditor() {
               {!r.signatures?.approved && r.project.my_role === 'admin' && <button className="btn ghost sm" disabled={!!busy} onClick={async () => { const ok = await confirmSign({ title: 'Approve this report', text: 'Sign as having reviewed and approved it.', action: 'Sign', as: 'Reviewed / approved by' }); if (ok?.sign) action('sign', async () => apply(await api.post(`${base}/sign`, { slot: 'approved' }))); }}>Sign as approved</button>}
             </div>
           </div>
-          {Object.keys(r.signatures || {}).length ? <SignedBy signatures={r.signatures} labels={{ prepared: 'Prepared by', approved: 'Reviewed / approved by' }} /> : <p className="muted small">Not signed yet.</p>}
+          {Object.keys(r.signatures || {}).length ? <SignedBy signatures={r.signatures} labels={{ prepared: r.by_service ? 'Prepared by Proj4D, reviewed and signed by' : 'Prepared by', approved: 'Reviewed / approved by' }} /> : <p className="muted small">Not signed yet.</p>}
         </section>
       )}
       {!r.access && <div className="note info">Editing reports needs the Professional plan. You can still download this report.</div>}

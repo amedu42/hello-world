@@ -793,30 +793,34 @@ const readPct = (v) => {
 costsRouter.post('/projects/:id/applications', (req, res) => {
   const p = costProject(req, req.params.id);
   requireCostAdmin(req);
+  const id = createApplicationDraft(p, { date: isDate(req.body?.date) ? req.body.date : today(), preparedBy: req.user.name });
+  res.status(201).json(loadApplication(id));
+});
+
+/** A draft payment application valued from the recorded progress (also made by the done-for-you services queue). */
+export function createApplicationDraft(p, { date, preparedBy }) {
   if (db.prepare("SELECT 1 FROM payment_applications WHERE project_id = ? AND status IN ('draft','submitted')").get(p.id)) {
     throw new HttpError(409, 'There is already an application in draft or awaiting certification. Finish that one first.');
   }
   const lines = db.prepare("SELECT * FROM cost_lines WHERE project_id = ? AND kind != 'contingency' ORDER BY sort_order, id").all(p.id);
   if (!lines.length) throw new HttpError(400, 'Set up the budget first: applications value the work on each budget line.');
-  const date = isDate(req.body?.date) ? req.body.date : today();
   const last = db.prepare('SELECT * FROM payment_applications WHERE project_id = ? ORDER BY number DESC LIMIT 1').get(p.id);
   // Start from the recorded progress, never below what was certified (or applied for) last time.
   const lastItems = last ? new Map(db.prepare('SELECT line_id, pct, cert_pct FROM payment_application_items WHERE application_id = ?').all(last.id).map((i) => [i.line_id, i.cert_pct ?? i.pct])) : new Map();
   const prog = new Map(costSummary(p, date).lines.map((l) => [l.id, l.progress ?? 0]));
-  const id = tx(() => {
+  return tx(() => {
     const aid = db
       .prepare('INSERT INTO payment_applications (project_id, number, date, retention_pct, advance, other_ded, prepared_by) VALUES (?,?,?,?,?,?,?)')
-      .run(p.id, (last?.number || 0) + 1, date, last ? last.cert_retention_pct ?? last.retention_pct : 5, last ? last.cert_advance ?? last.advance : 0, last ? last.cert_other_ded ?? last.other_ded : 0, req.user.name).lastInsertRowid;
+      .run(p.id, (last?.number || 0) + 1, date, last ? last.cert_retention_pct ?? last.retention_pct : 5, last ? last.cert_advance ?? last.advance : 0, last ? last.cert_other_ded ?? last.other_ded : 0, preparedBy).lastInsertRowid;
     lines.forEach((l, i) => {
       const progress = prog.get(l.id) ?? 0;
       db.prepare('INSERT INTO payment_application_items (application_id, line_id, name, budget, progress, pct, sort_order) VALUES (?,?,?,?,?,?,?)').run(
         aid, l.id, l.name, l.budget, progress, r4(Math.max(progress, lastItems.get(l.id) ?? 0)), i
       );
     });
-    return aid;
+    return Number(aid);
   });
-  res.status(201).json(loadApplication(id));
-});
+}
 
 costsRouter.get('/applications/:aid', (req, res) => res.json(applicationFor(req, req.params.aid).a));
 

@@ -417,6 +417,52 @@ ${link}`;
   return { subject: `You're reviewing ${project} (${service})`, text, html };
 }
 
+/** Done-for-you services: overdue deliverables (to the reviewer) and missing daily reports (to the site team). */
+export function serviceAlertEmail({ name, subject, lead, button: label, link }) {
+  const text = `Hi ${name},
+
+${lead}
+
+${link}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(lead)}</p>
+  <p style="margin:22px 0">${button(link, label)}</p>`);
+  return { subject, text, html };
+}
+
+/** A running service's monthly price went down (existing subscribers move to the new price). */
+export function servicePriceDropEmail({ name, service, project, oldPrice, newPrice, link }) {
+  const text = `Hi ${name},
+
+Good news: we've lowered the price of the ${service}. From your next monthly payment, ${project} is billed ${newPrice} a month instead of ${oldPrice}. You don't need to do anything; the service carries on as before.
+
+${link}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>Good news: we've lowered the price of the <b>${esc(service)}</b>. From your next monthly payment, <b>${esc(project)}</b> is billed <b>${esc(newPrice)} a month</b> instead of ${esc(oldPrice)}.</p>
+  <p>You don't need to do anything; the service carries on as before.</p>
+  <p style="margin:22px 0">${button(link, 'View the service')}</p>`);
+  return { subject: `Lower price for the ${service} on ${project}`, text, html };
+}
+
+/** A service's schedule changed (to the reviewer, or the platform admin when no reviewer is assigned). */
+export function serviceScheduleEmail({ name, by, service, project, changes, link }) {
+  const text = `Hi ${name},
+
+${by} changed when reports are due for the ${service} on ${project}:
+
+${changes.map((c) => `- ${c}`).join('\n')}
+
+Reports and valuations already drafted keep their date; the rest of your review queue has moved to the new schedule.
+
+${link}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(by)} changed when reports are due for the <b>${esc(service)}</b> on <b>${esc(project)}</b>:</p>
+  <ul>${changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+  <p>Reports and valuations already drafted keep their date; the rest of your review queue has moved to the new schedule.</p>
+  <p style="margin:22px 0">${button(link, 'Open the review queue')}</p>`);
+  return { subject: `Schedule changed: ${project}`, text, html };
+}
+
 // ------------------------------------------------------------------ team invitations
 
 export function teamInviteEmail({ name, company, inviter, link, days }) {
