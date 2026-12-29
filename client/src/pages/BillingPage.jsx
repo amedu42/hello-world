@@ -35,7 +35,8 @@ function paymentLabel(p, plans) {
     return `${n} AI programme ${n === 1 ? 'credit' : 'credits'}`;
   }
   if (p.plan === 'setup') return 'Set-up package';
-  const name = p.plan?.startsWith('pm_service') ? 'Remote PM team' : plans.find((x) => x.key === p.plan)?.name || p.plan;
+  const services = { svc_reports: 'Reports service', svc_reports_valuations: 'Reports + valuations' };
+  const name = p.plan?.startsWith('pm_service') ? 'Remote PM team' : services[p.plan] || plans.find((x) => x.key === p.plan)?.name || p.plan;
   return `${name} (${p.interval === 'annually' ? 'yearly' : 'monthly'})`;
 }
 

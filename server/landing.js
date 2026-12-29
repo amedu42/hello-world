@@ -121,7 +121,7 @@ const FAQ = [
   ['Can our clients follow the project?', 'Yes. On Starter you can invite one client per project to the client portal. On Professional (up to 10 per project) and Business (unlimited) you can also invite certifiers and consultants. They see progress against the programme, milestones, published reports and photos for that project only, branded with your logo, and get an email whenever you publish a report. Depending on their role they also certify payment applications, approve variations, answer RFIs, release hold points, issue site instructions and comment on reports. You choose whether to also share daily reports, site issues, attendance, materials, quality and risks.'],
   ['Do you have a plan for large contractors and government agencies?', 'Yes. Enterprise is for large contractors, developers and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training for your teams, and a named account manager. Pricing depends on the number of projects and users. Book a demo and choose Enterprise, and we’ll prepare a proposal.'],
   ['Can you set up a project for us?', 'Yes, with the set-up package, a one-off service for one project on any plan. We set up the project details, team and working days; import your programme or build it with AI and check it with you; import the budget from your BOQ (Professional and Business); and set up the client portal and invite your client (Starter and above). Then we train your site and office team in an online session. Buy it from the project’s More menu and pay online, and we call you within one working day to agree the details. See the plans and pricing page for the price.'],
-  ['Can Proj4D run a project for us?', 'Yes. On the Professional and Business plans you can add our remote project management team to any project for a monthly fee per project (lower on Business). Our project managers work inside Proj4D with your site team: they keep the programme up to date, review daily reports, prepare and publish client reports, track milestones and hold a weekly progress call with you. Request it from the project, and we agree the scope with you before it starts.'],
+  ['Can Proj4D do our reports or run a project for us?', 'Yes, with our done-for-you services, per project per month. The Reports service (Starter and above) prepares your weekly and monthly client reports from your site data; Reports + valuations (Professional and above) adds the monthly valuation and payment application; and the Remote PM team (Professional and above) runs the project with your site team, with a weekly progress call. A named Proj4D reviewer checks and signs everything before it goes to your client. Request a service from the project, and we agree the scope with you before it starts.'],
   ['Can someone work with more than one company?', 'Yes. Quantity surveyors, consultants and subcontractors keep a single Proj4D login. When a company invites someone who already has an account, they get an invitation by email and in the app, and join that company’s team only once they accept. They then switch between companies from the menu, with a separate role in each, and each company only ever sees its own projects. Each company’s plan counts only the people on its own team.'],
   ['Can reports carry our branding?', 'Yes. Add your logo and brand colour once and every report and register uses them. On the Professional and Business plans the “Made with Proj4D” footer is removed, so reports carry your brand only.'],
   ['Does it work without internet?', 'Proj4D needs a connection to save. If the signal drops it tells you, and an unfinished daily report is kept on the phone until you submit it.'],
@@ -265,6 +265,12 @@ section { padding: 96px 0 0; }
 .pm-band h2 { color: #fff; font-size: 26px; line-height: 1.25; }
 .pm-band p { color: #c9d6e4; margin: 8px 0 0; }
 .pm-band > div { flex: 1; }
+.svc-band { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.svc-band li { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.svc-band b { color: #fff; }
+.svc-band span { color: #c9d6e4; font-size: 14px; line-height: 1.45; }
+.svc-band em { font-style: normal; color: #9fc1e6; font-size: 13px; margin-top: auto; padding-top: 6px; }
+.pm-band > .svc-band-cta { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; }
 
 /* how it works */
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; position: relative; }
@@ -378,6 +384,8 @@ footer a:hover { color: #fff; }
   .card { padding: 20px; }
   .pm-band { flex-direction: column; align-items: stretch; gap: 16px; padding: 26px; }
   .pm-band .ic { display: none; }
+  .svc-band { grid-template-columns: 1fr; }
+  .pm-band > .svc-band-cta { flex-direction: row; flex-wrap: wrap; }
   .pm-band h2 { font-size: 21px; }
   .steps { grid-template-columns: 1fr; gap: 18px; }
   .steps::before { display: none; }
@@ -404,7 +412,7 @@ const navHtml = (app, page = 'home') => {
   <div class="wrap">
     <a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="34" height="34" />Proj4D</a>
     <nav class="nav-links" aria-label="Main">
-      <a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing"${cur('pricing')}>Pricing</a><a href="${h}#faq">FAQ</a>
+      <a href="${h}#features">Features</a><a href="${h}#pm-team">Done-for-you services</a><a href="/pricing"${cur('pricing')}>Pricing</a><a href="${h}#faq">FAQ</a>
     </nav>
     <div class="nav-cta">
       <a class="nav-login" href="${app('/login')}">Log in</a>
@@ -413,7 +421,7 @@ const navHtml = (app, page = 'home') => {
     </div>
   </div>
   <div class="mobile-menu" id="mobile-menu">
-    <a href="${h}#features">Features</a><a href="${h}#pm-team">Remote PM team</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a class="m-only" href="${app('/login')}">Log in</a>
+    <a href="${h}#features">Features</a><a href="${h}#pm-team">Done-for-you services</a><a href="/pricing">Pricing</a><a href="${h}#faq">FAQ</a><a href="${h}#demo">Book a demo</a><a class="m-only" href="${app('/login')}">Log in</a>
   </div>
 </header>`;
 };
@@ -421,7 +429,7 @@ const navHtml = (app, page = 'home') => {
 const footerHtml = (app, businessName) => `<footer>
   <div class="wrap foot-grid">
     <div><a class="brand" href="/home"><img src="/icons/icon-192.png" alt="" width="30" height="30" />Proj4D</a><p>Construction project management for contractors, from drawings to handover.</p></div>
-    <nav aria-label="Product"><b>Product</b><a href="/home#features">Features</a><a href="/pricing">Pricing</a><a href="/home#pm-team">Remote PM team</a><a href="${app('/signup')}">Start free trial</a></nav>
+    <nav aria-label="Product"><b>Product</b><a href="/home#features">Features</a><a href="/pricing">Pricing</a><a href="/home#pm-team">Done-for-you services</a><a href="${app('/signup')}">Start free trial</a></nav>
     <nav aria-label="Company"><b>Company</b><a href="/home#demo">Book a demo</a><a href="${app('/login')}">Log in</a><a href="/home#faq">FAQ</a></nav>
     <nav aria-label="Legal"><b>Legal</b><a href="${app('/terms')}">Terms of Service</a><a href="${app('/privacy')}">Privacy Policy</a></nav>
   </div>
@@ -613,11 +621,19 @@ ${navHtml(app)}
     <div class="pm-band">
       <span class="ic">${icon('pm')}</span>
       <div>
-        <span class="eyebrow">Remote PM team · Professional and Business</span>
-        <h2>Short on project managers? We’ll run it with you.</h2>
-        <p>Our experienced project managers work inside Proj4D with your site team, on one project, for as long as you need them: programme updates, report review, client reports and a weekly call.</p>
+        <span class="eyebrow">Done-for-you services · per project</span>
+        <h2>Short on time or staff? We’ll do the paperwork with you.</h2>
+        <p>Our team works inside Proj4D from your site data. Every report and valuation is checked and signed by a named Proj4D reviewer before it goes to your client.</p>
+        <ul class="svc-band">
+          <li><b>Reports service</b><span>Weekly and monthly client reports, prepared, reviewed and published on time.</span><em>Starter and above</em></li>
+          <li><b>Reports + valuations</b><span>Everything in the Reports service, plus the monthly valuation and payment application.</span><em>Professional and above</em></li>
+          <li><b>Remote PM team</b><span>Experienced project managers run the project with your site team, with a weekly call.</span><em>Professional and above</em></li>
+        </ul>
       </div>
-      <a class="btn btn-ghost" href="?interest=pm_team#demo">Talk to us</a>
+      <div class="svc-band-cta">
+        <a class="btn btn-ghost" href="/pricing#services">See prices</a>
+        <a class="btn btn-ghost" href="?interest=pm_team#demo">Talk to us</a>
+      </div>
     </div>
   </div>
 </section>
@@ -668,7 +684,7 @@ ${navHtml(app)}
           <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
         </div>
         <div class="f"><label for="d-interest">Interested in</label>
-          <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Remote PM team</option></select>
+          <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Done-for-you services</option></select>
         </div>
         <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" rows="2" placeholder="e.g. AI programmes, daily reports and monthly client reports for 4 sites."></textarea></div>
         <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
@@ -759,7 +775,7 @@ const PRICING_FAQ = [
   ],
   ['Can we pay per programme instead of a monthly plan?', 'Yes. Buy AI programme credits on the Plan & billing page: one at a time or in packs of 5 or 10 (cheaper per programme). Each credit pays for one AI work programme, on any plan including Free, once your plan’s monthly allowance has run out. Credits never expire, and a generation that fails gives its credit back.'],
   ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details. Founding companies on a yearly Professional or Business plan get their first set-up package free.'],
-  ['What is the remote PM team?', 'An optional add-on for Professional and Business customers: our experienced project managers run a project with your site team inside Proj4D: programme set-up and updates, daily report review, weekly and monthly client reports, milestone tracking and a weekly progress call. It is priced per project per month, with a lower price on Business (shown in the comparison above), you request it from the project, and we agree the scope with you before you start.'],
+  ['What are the done-for-you services?', 'Optional services, per project per month, where our team works inside Proj4D from your site data. The Reports service (Starter and above) prepares your weekly and monthly client reports; Reports + valuations (Professional and above) adds the monthly valuation and payment application; the Remote PM team (Professional and above) runs the project with your site team, with a weekly progress call. Every report and valuation is checked and signed by a named Proj4D reviewer, and you choose the days they are due. You request a service from the project, we agree the scope with you, then you pay online. Prices are on the pricing page.'],
   ['Do you offer custom plans?', 'Yes. Enterprise is for large contractors, developers, groups of companies and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training, and a named account manager. Pricing depends on the number of projects and users. Book a demo, choose Enterprise, and we’ll prepare a proposal.'],
 ];
 
@@ -801,6 +817,7 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     const pm = prices[PM_PRICE_KEYS[plan]] || {};
     return pm[CUR]?.monthly ? money(pm[CUR].monthly, CUR) : 'Ask us';
   };
+  const svcPrice = (key) => (prices[key]?.[CUR]?.monthly ? money(prices[key][CUR].monthly, CUR) : 'Ask us');
   const priceAttrs = (key) =>
     CURS
       .flatMap((c) =>
@@ -927,7 +944,9 @@ export function renderPricing({ appOrigin = '', businessName = 'Proj4D', canonic
     ['Support', [
       ['Email and WhatsApp support', () => yes],
       ['Priority support', (p) => (p.key === 'business' ? yes : no)],
-      ['Remote project management team (optional add-on)', (p) => (PM_PRICE_KEYS[p.key] ? `${pmPrice(p.key)} / project / month` : no)],
+      ['Reports service (optional, per project)', (p) => ((PLANS[p.key]?.rank ?? -1) >= PLANS.starter.rank ? `${svcPrice('svc_reports')} / project / month` : no)],
+      ['Reports + valuations (optional, per project)', (p) => ((PLANS[p.key]?.rank ?? -1) >= PLANS.professional.rank ? `${svcPrice('svc_reports_valuations')} / project / month` : no)],
+      ['Remote project management team (optional, per project)', (p) => (PM_PRICE_KEYS[p.key] ? `${pmPrice(p.key)} / project / month` : no)],
     ]],
   ];
   // The table opens on a few headline rows; "Show all features" swaps them for the full list.
@@ -1123,12 +1142,29 @@ ${navHtml(app, 'pricing')}
         <ul class="addon-prices"><li><span>Per project, one-off</span><b>${both('setup', 'once')}</b></li></ul>
         <a class="more-link" href="${app('/signup')}">Start, then buy from a project ${icon('arrow')}</a>
       </article>
-      <article class="addon">
-        <div class="head"><span class="ic">${icon('pm')}</span><h3>Remote PM team</h3></div>
-        <p>Our project managers run a project with your site team: programme updates, report review, client reports and a weekly call.</p>
-        <ul class="addon-prices">${['professional', 'business'].map((k) => `<li><span>${PLANS[k].name}, per project / month</span><b>${both(PM_PRICE_KEYS[k], 'monthly')}</b></li>`).join('')}</ul>
-        <a class="more-link" href="/?interest=pm_team#demo">Talk to us ${icon('arrow')}</a>
-      </article>
+    </div>
+  </div>
+</section>
+
+<section id="services">
+  <div class="wrap">
+    <h2 class="sec-title">Done-for-you services</h2>
+    <p class="sec-sub">Our team prepares the work from your site data; a named Proj4D reviewer checks and signs it. Per project, billed monthly, cancel any time.</p>
+    <div class="addon-grid">
+      ${[
+        ['svc_reports', 'Reports service', 'starter', 'Weekly and monthly client reports from your daily site reports, reviewed, signed and published to your client portal on time.'],
+        ['svc_reports_valuations', 'Reports + valuations', 'professional', 'Everything in the Reports service, plus the monthly valuation and payment application, prepared and signed by a Proj4D QS.'],
+        [PM_PRICE_KEYS.professional, 'Remote PM team', 'professional', 'Our project managers run the project with your site team: programme updates, report review, client reports and a weekly call.'],
+      ]
+        .map(
+          ([key, name, plan, text]) => `<article class="addon">
+        <div class="head"><span class="ic">${icon(key === 'svc_reports_valuations' ? 'gantt' : 'pm')}</span><h3>${esc(name)}</h3></div>
+        <p>${esc(text)}</p>
+        <ul class="addon-prices"><li><span>${esc(PLANS[plan].name)} and above, per project / month</span><b>${both(key, 'monthly')}</b></li></ul>
+        <a class="more-link" href="${key.startsWith('svc') ? app('/signup') : '/?interest=pm_team#demo'}">${key.startsWith('svc') ? 'Start, then request from a project' : 'Talk to us'} ${icon('arrow')}</a>
+      </article>`
+        )
+        .join('\n      ')}
     </div>
   </div>
 </section>

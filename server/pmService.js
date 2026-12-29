@@ -98,6 +98,9 @@ const lastService = (projectId) => db.prepare('SELECT * FROM pm_services WHERE p
 /** Paid period still running (3 days' grace for renewals being retried). */
 const running = (s) => s && ['active', 'cancelled'].includes(s.status) && s.current_period_end && Date.parse(s.current_period_end) + 3 * 86400000 > Date.now();
 
+/** What a service's payments are recorded as (shown in the customer's billing history). */
+const payKey = (s) => (typeOf(s).key === 'pm' ? 'pm_service' : typeOf(s).price_key);
+const PAY_KEYS = ['pm_service', 'svc_reports', 'svc_reports_valuations'];
 const reviewerOf = (s) => (s?.reviewer_user_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(s.reviewer_user_id) || null : null);
 
 /** What the service delivers and when: its schedule and the next due date of each deliverable. */
@@ -159,7 +162,7 @@ async function activate(t) {
   db.prepare(
     `INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status, paid_at, channel) VALUES (?,?,?,?,?,?,?,?,?)
      ON CONFLICT(reference) DO UPDATE SET status = excluded.status, paid_at = excluded.paid_at, amount = excluded.amount, channel = excluded.channel`
-  ).run(s.company_id, t.reference, 'pm_service', 'monthly', t.currency, (t.amount || 0) / 100, 'success', t.paid_at || t.paidAt || null, t.channel || null);
+  ).run(s.company_id, t.reference, payKey(s), 'monthly', t.currency, (t.amount || 0) / 100, 'success', t.paid_at || t.paidAt || null, t.channel || null);
   const sub = await findSubscription(t.customer?.id, s.paystack_plan_code);
   if (sub) {
     db.prepare('UPDATE pm_services SET paystack_subscription_code = ?, paystack_email_token = ? WHERE id = ?').run(sub.subscription_code, sub.email_token, s.id);
@@ -189,7 +192,7 @@ onPaystackEvent(async (event, data) => {
       const from = Math.max(Date.parse(s.current_period_end || 0) || 0, Date.parse(data.paid_at || '') || Date.now());
       db.prepare("UPDATE pm_services SET status = 'active', subscription_status = 'active', current_period_end = ? WHERE id = ?").run(addInterval(from, 'monthly'), s.id);
       db.prepare('INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status, paid_at, channel) VALUES (?,?,?,?,?,?,?,?,?)').run(
-        s.company_id, data.reference, 'pm_service', 'monthly', data.currency, (data.amount || 0) / 100, 'success', data.paid_at || null, data.channel || null
+        s.company_id, data.reference, payKey(s), 'monthly', data.currency, (data.amount || 0) / 100, 'success', data.paid_at || null, data.channel || null
       );
     }
     return true;
@@ -389,7 +392,7 @@ pmRouter.post(
         ],
       },
     });
-    db.prepare('INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status) VALUES (?,?,?,?,?,?,?)').run(req.company.id, reference, 'pm_service', 'monthly', currency, amount, 'pending');
+    db.prepare('INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status) VALUES (?,?,?,?,?,?,?)').run(req.company.id, reference, payKey(s), 'monthly', currency, amount, 'pending');
     res.json({ url: t.authorization_url, reference });
   })
 );
@@ -399,7 +402,7 @@ pmRouter.post(
   wrap(async (req, res) => {
     const p = ownProject(req);
     const reference = String(req.body?.reference || '');
-    const own = db.prepare("SELECT * FROM payments WHERE reference = ? AND company_id = ? AND plan = 'pm_service'").get(reference, req.company.id);
+    const own = db.prepare(`SELECT * FROM payments WHERE reference = ? AND company_id = ? AND plan IN (${PAY_KEYS.map(() => '?').join(',')})`).get(reference, req.company.id, ...PAY_KEYS);
     if (!own) throw new HttpError(404, 'Payment not found.');
     if (own.status !== 'success') {
       const t = await paystack('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
