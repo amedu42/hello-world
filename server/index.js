@@ -30,7 +30,7 @@ import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSetti
 import { currentService, pmAdminRouter, pmRouter } from './pmService.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
-import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList, setCompanyCountry } from './plans.js';
+import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList, setCompanyCountry, companyCurrency } from './plans.js';
 import { idempotency, requestKeysRouter } from './requestKeys.js';
 import { slowRequests, startServerWatch } from './slowLog.js';
 import './signupAlerts.js'; // emails and push notifications to the platform admin about new signups
@@ -222,6 +222,8 @@ app.post('/api/projects', (req, res) => {
   const r = db
     .prepare(`INSERT INTO projects (company_id, ${PROJECT_FIELDS.join(',')}) VALUES (?, ${PROJECT_FIELDS.map(() => '?').join(',')})`)
     .run(req.company.id, ...vals);
+  // Costs are kept in the company's own currency to start with (US dollars outside Nigeria).
+  db.prepare('UPDATE projects SET cost_currency = ? WHERE id = ?').run(companyCurrency(req.company.id) || 'USD', r.lastInsertRowid);
   res.status(201).json(getProject(req, r.lastInsertRowid));
 });
 

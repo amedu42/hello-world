@@ -524,9 +524,11 @@ function BudgetEditor({ data, onSaved }) {
           <div className="row gap wrap">
             <input ref={fileRef} type="file" accept={data.ai ? '.xlsx,.xlsm,.csv,.pdf' : '.xlsx,.xlsm,.csv'} hidden onChange={(e) => importFile(e.target.files[0])} />
             <button className="btn ghost sm" disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy === 'ai' ? 'Reading the BOQ with AI…' : data.ai ? 'Import BOQ (Excel, CSV or PDF)' : 'Import BOQ (Excel/CSV)'}</button>
-            <select className="inline-select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency">
-              {data.currencies.map((c) => <option key={c} value={c}>{c === 'NGN' ? '₦ Naira' : '$ US dollars'}</option>)}
-            </select>
+            {data.currencies.length > 1 && (
+              <select className="inline-select" value={currency} onChange={(e) => setCurrency(e.target.value)} aria-label="Currency">
+                {data.currencies.map((c) => <option key={c} value={c}>{c === 'NGN' ? '₦ Naira' : '$ US dollars'}</option>)}
+              </select>
+            )}
           </div>
         </div>
         <p className="muted small">

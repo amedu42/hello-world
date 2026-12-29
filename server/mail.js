@@ -34,7 +34,7 @@ export async function sendMail({ to, subject, text, html, icalEvent, attachments
 export function appUrl(req) {
   const configured = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
   if (configured) return configured.replace(/\/+$/, '');
-  if (process.env.NODE_ENV !== 'production') return `${req.protocol}://${req.get('host')}`;
+  if (req && process.env.NODE_ENV !== 'production') return `${req.protocol}://${req.get('host')}`;
   return null;
 }
 

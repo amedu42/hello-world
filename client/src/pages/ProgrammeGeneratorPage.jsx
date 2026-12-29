@@ -643,8 +643,8 @@ function ImportModal({ data, onClose, onDone }) {
 }
 
 const creditPrice = (pack) => {
-  const ngn = typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos';
-  return ngn ? `₦${Number(pack.prices.NGN).toLocaleString()}` : `$${pack.prices.USD}`;
+  // Packs come priced in the company's own currency only.
+  return pack.prices.NGN != null ? `₦${Number(pack.prices.NGN).toLocaleString()}` : `$${pack.prices.USD}`;
 };
 
 function allowanceText(a) {

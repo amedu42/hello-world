@@ -9,7 +9,7 @@ import multer from 'multer';
 import Papa from 'papaparse';
 import { db, tx, PROGRESS_ORDER, UPLOAD_DIR } from './db.js';
 import { companyProject, isPlatformAdmin, isProjectAdmin, projectScope } from './auth.js';
-import { planOf, planWith } from './plans.js';
+import { companyCurrency, planOf, planWith } from './plans.js';
 import './materials.js'; // creates the materials tables this module extends (load order on a fresh database)
 import { readXlsx } from './programme.js';
 import { aiEnabled, describeAIError, extractBoqWithAI } from './ai.js';
@@ -103,6 +103,13 @@ if (!db.prepare('PRAGMA table_info(cost_lines)').all().some((c) => c.name === 'v
 
 export const CATEGORIES = { labour: 'Labour', materials: 'Materials', plant: 'Plant and equipment', subcontract: 'Subcontract', overheads: 'Site overheads', other: 'Other' };
 export const COST_CURRENCIES = ['NGN', 'USD'];
+/** Currencies a project's costs can be kept in: naira only for companies billed in naira, or a project that already holds naira figures. */
+function costCurrencies(p) {
+  if (companyCurrency(p.company_id) !== 'USD') return COST_CURRENCIES;
+  const hasFigures = db.prepare('SELECT 1 FROM cost_lines WHERE project_id = ? UNION ALL SELECT 1 FROM costs WHERE project_id = ? LIMIT 1').get(p.id, p.id);
+  return p.cost_currency === 'NGN' && hasFigures ? COST_CURRENCIES : ['USD'];
+}
+const costCurrency = (p) => (costCurrencies(p).includes(p.cost_currency) ? p.cost_currency : 'USD');
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -342,7 +349,7 @@ export function costSummary(project, asOf = today()) {
     if (!acts.some((a) => a.start_date && a.end_date)) curve = curve.map((c) => ({ ...c, planned: null }));
   }
 
-  return { currency: project.cost_currency || 'NGN', as_of: asOf, lines: rows, totals, curve };
+  return { currency: costCurrency(project), as_of: asOf, lines: rows, totals, curve };
 }
 
 /** Lines to start a budget from: one per programme section, plus preliminaries and contingency. */
@@ -442,7 +449,7 @@ const mine = (projectId, userId) =>
 
 costsRouter.get('/projects/:id/costs', (req, res) => {
   const p = costProject(req, req.params.id);
-  const base = { project: { id: p.id, name: p.name, company_id: p.company_id }, currency: p.cost_currency || 'NGN', categories: CATEGORIES, lines: lineNames(p.id) };
+  const base = { project: { id: p.id, name: p.name, company_id: p.company_id }, currency: costCurrency(p), categories: CATEGORIES, lines: lineNames(p.id) };
   if (!isAdmin(req)) return res.json({ ...base, role: 'member', costs: mine(p.id, req.user.id) });
   const summary = costSummary(p);
   const materials = db
@@ -457,7 +464,7 @@ costsRouter.get('/projects/:id/costs', (req, res) => {
     sections: sectionsOf(p.id),
     suggested: summary.lines.length ? null : suggestedLines(p.id),
     materials,
-    currencies: COST_CURRENCIES,
+    currencies: costCurrencies(p),
     programme_boqs: programmeBoqs(p.id),
     ai: aiEnabled(),
     applications: applicationList(p.id),
@@ -475,7 +482,8 @@ costsRouter.put(
     requireCostAdmin(req);
     const b = req.body || {};
     if (b.currency !== undefined) {
-      if (!COST_CURRENCIES.includes(b.currency)) throw new HttpError(400, 'Choose naira or US dollars.');
+      const allowed = costCurrencies(p);
+      if (!allowed.includes(b.currency)) throw new HttpError(400, allowed.length > 1 ? 'Choose naira or US dollars.' : 'Costs are kept in US dollars.');
     }
     const incoming = (Array.isArray(b.lines) ? b.lines : []).filter((l) => l.kind !== 'variation'); // variation lines come from approved variations
     if (incoming.length > 300) throw new HttpError(400, 'A budget can have up to 300 lines. Combine some items into bill totals.');
@@ -528,7 +536,7 @@ costsRouter.post(
         try {
           const got = await extractBoqWithAI({ pdfPath: filePath });
           lines = got.lines;
-          currency = COST_CURRENCIES.includes(got.currency) ? got.currency : null;
+          currency = costCurrencies(p).includes(got.currency) ? got.currency : null;
           method = 'ai';
         } catch (e) {
           throw new HttpError(502, `The AI couldn't read this BOQ: ${describeAIError(e)}`);
@@ -837,7 +845,7 @@ costsRouter.post(
     let emailed = 0;
     const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
     const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name || '';
-    const fmt = (n) => `${p.cost_currency === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
+    const fmt = (n) => `${costCurrency(p) === 'USD' ? '$' : '₦'}${Math.round(n).toLocaleString('en-GB')}`;
     for (const c of certifiersOf(p.id)) {
       try {
         if (await sendMail({ to: c.email, ...applicationSubmittedEmail({ name: c.name, company, project: p.name, number: a.number, amount: fmt(f.due), link: `${base}/portal/projects/${p.id}` }) })) emailed++;
@@ -965,7 +973,7 @@ const fileName = (project, what, n, ext = 'pdf') => `${String(project.name).repl
 export function sendApplicationPdf(a, project, branding, res, inline) {
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_application', a.number)}"`);
-  renderApplicationPdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+  renderApplicationPdf({ project, application: a, currency: costCurrency(project), branding }, res);
 }
 /**
  * The certificate: the certifier's own document when the contractor attached one, otherwise the certificate PDF
@@ -978,7 +986,7 @@ export function sendCertificate(a, project, branding, res, inline) {
   }
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${fileName(project, 'Payment_certificate', a.number)}"`);
-  renderCertificatePdf({ project, application: a, currency: project.cost_currency || 'NGN', branding }, res);
+  renderCertificatePdf({ project, application: a, currency: costCurrency(project), branding }, res);
 }
 
 costsRouter.get('/applications/:aid/pdf', (req, res) => {
