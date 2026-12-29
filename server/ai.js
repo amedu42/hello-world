@@ -32,7 +32,27 @@ async function structured({ feature, system, content, schema, effort = 'medium',
     messages: [{ role: 'user', content }],
     output_config: { effort, format: betaZodOutputFormat(schema) },
   });
-  const response = await stream.finalMessage();
+  // Usage is also collected from the stream, so a call is recorded (and billed) even when the SDK can't parse its answer.
+  let started = null;
+  let stopReason = null;
+  const usage = {};
+  stream.on('streamEvent', (ev) => {
+    if (ev.type === 'message_start') {
+      started = ev.message;
+      Object.assign(usage, ev.message.usage);
+    } else if (ev.type === 'message_delta') {
+      stopReason = ev.delta?.stop_reason ?? stopReason;
+      for (const [k, v] of Object.entries(ev.usage || {})) if (v != null) usage[k] = v;
+    }
+  });
+  let response;
+  try {
+    response = await stream.finalMessage();
+  } catch (e) {
+    if (started) recordAIUsage(feature, { model: started.model, usage });
+    if (stopReason === 'max_tokens') throw new Error('The AI response was too long and got cut off. Try a smaller input.');
+    throw e;
+  }
   recordAIUsage(feature, response); // billed even when the answer below is unusable
   if (response.stop_reason === 'refusal') {
     throw new Error('The AI declined this request' + (response.stop_details?.explanation ? `: ${response.stop_details.explanation}` : '.'));

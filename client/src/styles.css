@@ -2367,3 +2367,12 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .svc-schedule-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
 .svc-schedule-form .svc-schedule-note, .svc-schedule-form .svc-schedule-actions, .svc-schedule-form [role='alert'] { grid-column: 1 / -1; justify-content: flex-start; }
 .svc-schedule-row td { background: #f7f9fc; }
+
+/* Platform admin: cost per AI programme */
+.cost-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.cost-stats > div { border: 1px solid var(--line, #d8dee6); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.cost-stats b { font-size: 20px; }
+.cost-h { font-size: 15px; margin: 18px 0 4px; }
+.rate-form { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rate-form input { width: 100px; }
+.cost-runs-btn { margin-top: 12px; }

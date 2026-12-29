@@ -6,7 +6,7 @@ import express from 'express';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { db } from './db.js';
 import { isPlatformAdmin, requireUser } from './auth.js';
-import { PLANS, companyBilling, programmeAllowance } from './plans.js';
+import { PLANS, companyBilling, priceList, programmeAllowance } from './plans.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS ai_usage (
@@ -23,6 +23,35 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 CREATE INDEX IF NOT EXISTS ai_usage_company ON ai_usage (company_id, created_at);
 `);
+// ref ties a call to the piece of work it was for (e.g. 'programme_run:12'), so one programme's cost can be added up.
+if (!db.prepare('PRAGMA table_info(ai_usage)').all().some((c) => c.name === 'ref')) db.exec('ALTER TABLE ai_usage ADD COLUMN ref TEXT');
+db.exec(`
+CREATE INDEX IF NOT EXISTS ai_usage_ref ON ai_usage (ref);
+-- Every AI programme attempt, kept even when it fails (the generation itself is then given back), with what went in,
+-- what came out and what the AI calls cost.
+CREATE TABLE IF NOT EXISTS programme_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER,
+  project_id INTEGER,
+  paid_with TEXT,                    -- allowance | credit | platform
+  plan TEXT,                         -- the company's plan at the time
+  files INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'running',   -- running | done | failed
+  tasks INTEGER,
+  calls INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  seconds REAL,
+  error TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS programme_runs_created ON programme_runs (created_at);
+CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT);
+`);
+// A restart interrupts any programme that was running.
+db.prepare("UPDATE programme_runs SET status = 'failed', error = 'Interrupted by a server restart' WHERE status = 'running'").run();
 
 export const AI_FEATURES = {
   programme: 'AI work programmes',
@@ -67,9 +96,10 @@ export function recordAIUsage(feature, response) {
   try {
     const u = response?.usage;
     if (!u) return;
-    const companyId = als.getStore()?.req?.company?.id ?? null;
+    const store = als.getStore();
+    const companyId = store?.req?.company?.id ?? null;
     db.prepare(
-      'INSERT INTO ai_usage (company_id, feature, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO ai_usage (company_id, feature, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_usd, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(
       companyId,
       feature || 'other',
@@ -78,11 +108,113 @@ export function recordAIUsage(feature, response) {
       u.output_tokens || 0,
       u.cache_creation_input_tokens || 0,
       u.cache_read_input_tokens || 0,
-      estimateCost(response.model, u)
+      estimateCost(response.model, u),
+      store?.ref ?? null
     );
   } catch (e) {
     console.error('Could not record AI usage:', e.message);
   }
+}
+
+/** Runs fn with every AI call inside it tagged with ref (and still counted to the request's company). */
+export const withAIRef = (ref, fn) => als.run({ ...(als.getStore() || {}), ref }, fn);
+
+/** Start recording one AI programme attempt; returns its id. */
+export function startProgrammeRun({ companyId, projectId, paidWith, plan, files, bytes }) {
+  return Number(
+    db.prepare('INSERT INTO programme_runs (company_id, project_id, paid_with, plan, files, bytes) VALUES (?,?,?,?,?,?)').run(companyId, projectId, paidWith, plan, files, bytes).lastInsertRowid
+  );
+}
+
+/** Finish an attempt: add up the AI calls tagged with it. Never throws. */
+export function finishProgrammeRun(id, { status, tasks = null, error = null, startedAt }) {
+  try {
+    const u = db
+      .prepare('SELECT COUNT(*) calls, COALESCE(SUM(input_tokens + cache_write_tokens + cache_read_tokens), 0) inp, COALESCE(SUM(output_tokens), 0) outp, COALESCE(SUM(cost_usd), 0) cost FROM ai_usage WHERE ref = ?')
+      .get(`programme_run:${id}`);
+    db.prepare('UPDATE programme_runs SET status = ?, tasks = ?, error = ?, calls = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?, seconds = ? WHERE id = ?').run(
+      status, tasks, error ? String(error).slice(0, 300) : null, u.calls, u.inp, u.outp, u.cost, startedAt ? Math.round((Date.now() - startedAt) / 100) / 10 : null, id
+    );
+  } catch (e) {
+    console.error('Could not record the programme run:', e.message);
+  }
+}
+
+// The naira to dollar rate used to compare naira prices with AI costs (set by the platform admin).
+const DEFAULT_NGN_PER_USD = 1550;
+export const ngnPerUsd = () => Number(db.prepare("SELECT value FROM platform_settings WHERE key = 'ngn_per_usd'").get()?.value) || DEFAULT_NGN_PER_USD;
+const NG_VAT = 0.075; // naira prices include VAT
+
+const median = (xs) => {
+  if (!xs.length) return 0;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+
+/**
+ * What an AI programme costs to make (from recorded attempts in the month, or all time) against what one earns: a
+ * credit (single or from a pack), or a plan's monthly price shared over its allowance (if the company uses it all).
+ */
+export function programmeCostReport(month) {
+  const range = month === 'all' ? ['0000', '9999'] : monthRange(month);
+  const runs = db
+    .prepare(
+      `SELECT r.*, c.name AS company_name, p.name AS project_name FROM programme_runs r LEFT JOIN companies c ON c.id = r.company_id LEFT JOIN projects p ON p.id = r.project_id
+       WHERE r.created_at >= ? AND r.created_at < ? AND r.status != 'running' ORDER BY r.id DESC`
+    )
+    .all(...range);
+  const done = runs.filter((r) => r.status === 'done');
+  const failed = runs.filter((r) => r.status === 'failed');
+  const costs = done.map((r) => r.cost_usd);
+  const sum = (xs) => xs.reduce((t, x) => t + x, 0);
+  // Failed attempts are given back to the customer, so their cost is spread over the programmes that worked.
+  const failedCost = sum(failed.map((r) => r.cost_usd));
+  const stats = {
+    done: done.length,
+    failed: failed.length,
+    average_usd: done.length ? sum(costs) / done.length : 0,
+    median_usd: median(costs),
+    highest_usd: costs.length ? Math.max(...costs) : 0,
+    failed_cost_usd: failedCost,
+    loaded_usd: done.length ? (sum(costs) + failedCost) / done.length : 0, // average including failures
+    worst_usd: done.length ? Math.max(...costs) + failedCost / done.length : 0, // the dearest programme, plus its share of failures
+    average_mb: done.length ? sum(done.map((r) => r.bytes)) / done.length / 1048576 : 0,
+    average_tasks: done.length ? sum(done.map((r) => r.tasks || 0)) / done.length : 0,
+    average_seconds: done.length ? sum(done.map((r) => r.seconds || 0)) / done.length : 0,
+  };
+  const rate = ngnPerUsd();
+  const prices = priceList();
+  const per = (key, interval, n) => ({ NGN: prices[key]?.NGN?.[interval] != null ? prices[key].NGN[interval] / n : null, USD: prices[key]?.USD?.[interval] != null ? prices[key].USD[interval] / n : null });
+  const earn = [
+    ['1 credit', per('credits_1', 'once', 1)],
+    ['Pack of 5 credits', per('credits_5', 'once', 5)],
+    ['Pack of 10 credits', per('credits_10', 'once', 10)],
+    ...['starter', 'professional', 'business'].map((k) => [`${PLANS[k].name} (${PLANS[k].programmes_per_month} a month, all used)`, per(k, 'monthly', PLANS[k].programmes_per_month)]),
+  ].map(([label, r]) => {
+    const ngnNet = r.NGN != null ? r.NGN / (1 + NG_VAT) / rate : null; // in dollars, after VAT
+    return {
+      label,
+      ngn: r.NGN,
+      usd: r.USD,
+      ngn_net_usd: ngnNet,
+      margin_ngn_usd: ngnNet != null && done.length ? ngnNet - stats.loaded_usd : null,
+      margin_usd: r.USD != null && done.length ? r.USD - stats.loaded_usd : null,
+      worst_ngn_usd: ngnNet != null && done.length ? ngnNet - stats.worst_usd : null,
+      worst_usd: r.USD != null && done.length ? r.USD - stats.worst_usd : null,
+    };
+  });
+  return {
+    month,
+    ngn_per_usd: rate,
+    vat: NG_VAT,
+    stats,
+    earn,
+    runs: runs.slice(0, 30).map((r) => ({
+      id: r.id, at: r.created_at, company: r.company_name, project: r.project_name, status: r.status, paid_with: r.paid_with, plan: r.plan ? PLANS[r.plan]?.name || r.plan : null,
+      files: r.files, mb: r.bytes / 1048576, tasks: r.tasks, calls: r.calls, input_tokens: r.input_tokens, output_tokens: r.output_tokens, cost_usd: r.cost_usd, seconds: r.seconds, error: r.error,
+    })),
+  };
 }
 
 // ---------- platform admin
@@ -148,4 +280,16 @@ aiUsageRouter.get('/admin/ai-usage', requireUser, requirePlatformAdmin, (req, re
   const month = MONTH_RE.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
   const first = db.prepare('SELECT MIN(created_at) t FROM ai_usage').get().t;
   res.json({ ...aiUsageReport(month), first_month: first ? first.slice(0, 7) : null });
+});
+
+aiUsageRouter.get('/admin/ai-programme-costs', requireUser, requirePlatformAdmin, (req, res) => {
+  const month = req.query.month === 'all' || MONTH_RE.test(req.query.month || '') ? req.query.month : new Date().toISOString().slice(0, 7);
+  res.json(programmeCostReport(month));
+});
+
+aiUsageRouter.put('/admin/ai-settings', requireUser, requirePlatformAdmin, express.json(), (req, res) => {
+  const rate = Number(req.body?.ngn_per_usd);
+  if (!(rate >= 100 && rate <= 100000)) return res.status(400).json({ error: 'Enter how many naira make one US dollar, e.g. 1550.' });
+  db.prepare("INSERT INTO platform_settings (key, value) VALUES ('ngn_per_usd', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(rate));
+  res.json({ ok: true, ngn_per_usd: rate });
 });
