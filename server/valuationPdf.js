@@ -3,6 +3,7 @@
 import { drawBrandHeader, drawFooters, fmtDate, reportPalette } from './pdf.js';
 import { makeDoc, sectionTitle, summaryBoxes, table } from './attendancePdf.js';
 import { signatureBlock, signaturesFor } from './signatures.js';
+import { preparedByService } from './serviceDocs.js';
 
 const amt = (n, cur) => (n == null ? '–' : `${n < 0 ? '-' : ''}${cur} ${Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const short = (n) => {
@@ -114,7 +115,7 @@ export function renderApplicationPdf({ project, application: a, currency = 'NGN'
   const sigs = signaturesFor('application', a.id);
   const cert = signaturesFor('certificate', a.id).certified;
   signatureBlock(doc, C, [
-    { label: 'Submitted by (for the contractor)', sig: draft ? null : sigs.submitted },
+    { label: preparedByService('application', a.id) ? 'Prepared by Proj4D, reviewed and signed by (for the contractor)' : 'Submitted by (for the contractor)', sig: draft ? null : sigs.submitted },
     { label: cert ? 'Certified by' : 'Received by (certifier)', sig: draft ? null : cert },
   ]);
   drawFooters(doc, C, [branding.name, project.name, `Payment Application No. ${a.number}`], branding);

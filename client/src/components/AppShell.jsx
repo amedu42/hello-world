@@ -76,7 +76,7 @@ const SECTION_LABELS = {
   attendance: 'Attendance', materials: 'Materials', site: 'Site', quality: 'Quality & safety', risks: 'Risks', communication: 'Communication',
   meetings: 'Communication', clients: 'Client portal', setup: 'Set-up package', 'pm-service': 'Done-for-you services', 'programme-generator': 'Tasks & programme',
 };
-const PAGE_LABELS = { '/': 'Projects', '/team': 'Team', '/settings': 'Company settings', '/billing': 'Plan & billing', '/account': 'Your account', '/notifications': 'Notifications', '/invitations': 'Invitations', '/admin': 'Platform admin' };
+const PAGE_LABELS = { '/': 'Projects', '/team': 'Team', '/settings': 'Company settings', '/billing': 'Plan & billing', '/account': 'Your account', '/notifications': 'Notifications', '/invitations': 'Invitations', '/admin': 'Platform admin', '/review-queue': 'Review queue' };
 const LAST_KEY = 'p4d:lastProject';
 
 /** Pages opened by their own address (a report) call this so the sidebar and tab bar show their project. */
@@ -166,6 +166,7 @@ export default function AppShell({ me, status, onLogout, banners, children }) {
     { to: '/notifications', label: 'Notifications', icon: 'bell' },
     { to: '/team', label: 'Team', icon: 'team' },
     ...(isAdmin ? [{ to: '/settings', label: 'Company settings', icon: 'settings' }] : []),
+    ...(me.platform_team ? [{ to: '/review-queue', label: 'Review queue', icon: 'reports' }] : []),
   ];
 
   return (

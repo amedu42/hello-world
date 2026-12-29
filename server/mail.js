@@ -417,6 +417,19 @@ ${link}`;
   return { subject: `You're reviewing ${project} (${service})`, text, html };
 }
 
+/** Done-for-you services: overdue deliverables (to the reviewer) and missing daily reports (to the site team). */
+export function serviceAlertEmail({ name, subject, lead, button: label, link }) {
+  const text = `Hi ${name},
+
+${lead}
+
+${link}`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(lead)}</p>
+  <p style="margin:22px 0">${button(link, label)}</p>`);
+  return { subject, text, html };
+}
+
 // ------------------------------------------------------------------ team invitations
 
 export function teamInviteEmail({ name, company, inviter, link, days }) {

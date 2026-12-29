@@ -27,6 +27,7 @@ import ProgressReportEditor from './pages/ProgressReportEditor.jsx';
 import ReportForm from './pages/ReportForm.jsx';
 import ReportView from './pages/ReportView.jsx';
 import { AccountPage, AdminPage, TeamPage } from './pages/TeamPages.jsx';
+import ReviewQueuePage from './pages/ReviewQueuePage.jsx';
 import { GoPage, InvitationBanner, InvitationsPage, NoCompanyScreen } from './pages/CompanyPages.jsx';
 
 const StatusCtx = createContext({ ai: false, features: {} });
@@ -201,6 +202,7 @@ export default function App() {
               <Route path="/invitations" element={<InvitationsPage me={me} reload={reload} />} />
               <Route path="/go" element={<GoPage me={me} />} />
               {me.platform_admin && <Route path="/admin" element={<AdminPage />} />}
+              {me.platform_team && <Route path="/review-queue" element={<ReviewQueuePage />} />}
               <Route path="*" element={<p className="muted">Page not found. <Link to="/">Back to projects</Link></p>} />
             </Routes>
             </SignConfirmProvider>

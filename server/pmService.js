@@ -12,6 +12,7 @@ import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMai
 import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
+import './serviceDocs.js'; // service_deliverables (reviewer time)
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -392,7 +393,11 @@ pmAdminRouter.get('/', (_req, res) => {
     )
     .all();
   res.json({
-    services: rows.map((r) => ({ ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email })),
+    services: rows.map((r) => {
+      // Reviewer time on the service's deliverables in the last 30 days, against what the customer pays a month.
+      const t = db.prepare("SELECT COALESCE(SUM(minutes), 0) m, COUNT(*) n FROM service_deliverables WHERE service_id = ? AND status = 'done' AND done_at > datetime('now', '-30 days')").get(r.id);
+      return { ...serviceView(r), project_id: r.project_id, project_name: r.project_name, company_name: r.company_name, requested_by_email: r.requested_by_email, amount: r.amount, minutes_30d: t.m, done_30d: t.n };
+    }),
     prices: allPrices(),
     reviewers: platformTeam(),
   });

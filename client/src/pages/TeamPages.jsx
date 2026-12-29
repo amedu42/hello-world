@@ -1103,6 +1103,12 @@ function PmRequests() {
                       <span className={`status-tag ${cls}`}>{label}</span>
                       {r.current_period_end && ['active', 'cancelled'].includes(r.status) && <div className="muted small">Paid to {fmtDateTime(r.current_period_end).split(',')[0]}{r.currency ? ` · ${r.currency}` : ''}</div>}
                       {r.subscription_status === 'attention' && <div className="bad-text small">Payment failed</div>}
+                      {['active', 'cancelled'].includes(r.status) && (
+                        <div className="muted small" title="Reviewer time recorded on deliverables marked done in the last 30 days">
+                          {r.done_30d} done · {r.minutes_30d >= 60 ? `${(r.minutes_30d / 60).toFixed(1)} h` : `${r.minutes_30d} min`} in 30 days
+                          {r.minutes_30d > 0 && r.amount ? ` · ${r.currency === 'NGN' ? '₦' : '$'}${Math.round(r.amount / (r.minutes_30d / 60)).toLocaleString()} per hour` : ''}
+                        </div>
+                      )}
                     </td>
                     <td data-label="Reviewer">
                       {['requested', 'approved', 'active', 'cancelled'].includes(r.status) ? (

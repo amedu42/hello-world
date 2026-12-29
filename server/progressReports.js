@@ -2,6 +2,7 @@
 // Numbers come from the project's own data (programme, daily reports, registers); AI writes the narrative.
 // Reports are drafts the user edits in the browser, then publishes and downloads as PDF.
 import express from 'express';
+import { preparedByService } from './serviceDocs.js';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -624,12 +625,37 @@ function writeNarrative(r, project, { keepEdits = false } = {}) {
   })();
 }
 
+/**
+ * A draft report made without a request (the done-for-you services queue): figures from the period, photos from the
+ * daily reports, and the narrative written by AI (or from the figures). Returns the new report's id.
+ */
+export function createDraftReport(p, type, from, to, { preparedBy, createdBy }) {
+  const number = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 n FROM progress_reports WHERE project_id = ? AND type = ?').get(p.id, type).n;
+  const data = computeReportData(p, type, from, to);
+  const content = {
+    sections: SECTIONS[type].map(([key, title]) => ({ key, title, text: '' })),
+    notes: '',
+    prepared_for: String(p.client || '').slice(0, 200),
+    prepared_by: String(preparedBy).slice(0, 200),
+    hidden: ['payments', 'variations', 'risk_register', 'quality'],
+    milestones: data.milestones || null,
+    photos: (from ? periodPhotos(p.id, from, to) : []).map((ph) => ({ filename: ph.filename, caption: ph.caption || `Site, ${fmt(ph.report_date)}`, source: 'report' })),
+  };
+  const id = Number(
+    db
+      .prepare('INSERT INTO progress_reports (project_id, type, number, title, period_from, period_to, status, data, content, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(p.id, type, number, `${TYPES[type].name} ${number}`, from, to, 'generating', JSON.stringify(data), JSON.stringify(content), createdBy).lastInsertRowid
+  );
+  writeNarrative(loadById(id), p);
+  return id;
+}
+
 // ------------------------------------------------------------------ routes
 
 /** A report as the editor needs it. */
 function full(req, r) {
   const p = companyProject(req, r.project_id);
-  return { ...view(r), project: { id: p.id, name: p.name, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' }, access: hasReportsAccess(req, r.type), ai: aiEnabled() };
+  return { ...view(r), project: { id: p.id, name: p.name, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' }, access: hasReportsAccess(req, r.type), ai: aiEnabled(), by_service: preparedByService('progress_report', r.id) };
 }
 
 export const progressReportsRouter = express.Router();
