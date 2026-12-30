@@ -23,12 +23,39 @@ export function PageHead({ title, sub, children }) {
 export function MoreMenu({ children, label = 'More actions', className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
-    const close = (e) => ref.current?.open && !ref.current.contains(e.target) && (ref.current.open = false);
+    const close = (e) => ref.current?.open && !(e.target instanceof Node && ref.current.contains(e.target)) && (ref.current.open = false);
+    // The list floats over the page, so it closes when the page scrolls or resizes rather than drifting from its button.
     document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
   }, []);
+  // Cards clip what spills out of them (overflow: hidden), so the open list is placed against the window instead:
+  // under its button, or above it when there isn't room below.
+  const place = () => {
+    const d = ref.current;
+    const list = d?.querySelector('.menu-list');
+    if (!d?.open || !list) return;
+    const b = d.querySelector('summary').getBoundingClientRect();
+    list.style.position = 'fixed';
+    list.style.right = `${Math.max(8, window.innerWidth - b.right)}px`;
+    list.style.left = 'auto';
+    const h = list.offsetHeight;
+    // On phones the tab bar covers the bottom of the window.
+    const bar = document.querySelector('.tabbar');
+    const floor = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight;
+    const below = floor - b.bottom - 8;
+    const top = below >= h + 6 || b.top < h + 14 ? b.bottom + 6 : b.top - h - 6;
+    list.style.top = `${Math.max(8, Math.min(top, floor - h - 8))}px`;
+    list.style.maxHeight = `${floor - 16}px`;
+    list.style.overflowY = 'auto';
+  };
   return (
-    <details className={`menu sp-menu ${className}`} ref={ref}>
+    <details className={`menu sp-menu ${className}`} ref={ref} onToggle={place}>
       <summary className="btn ghost sp-dots" aria-label={label}><Icon name="dots" size={18} /></summary>
       <div className="menu-list" onClick={() => ref.current && (ref.current.open = false)}>{children}</div>
     </details>
