@@ -628,6 +628,7 @@ ${navHtml(app)}
           <li><b>Reports service</b><span>Weekly and monthly client reports, prepared, reviewed and published on time.</span><em>Starter and above</em></li>
           <li><b>Reports + valuations</b><span>Everything in the Reports service, plus the monthly valuation and payment application.</span><em>Professional and above</em></li>
           <li><b>Remote PM team</b><span>Experienced project managers run the project with your site team, with a weekly call.</span><em>Professional and above</em></li>
+          <li><b>Owner monitoring</b><span>For building owners, near or far: a weekly progress report with the contractor’s site photos checked for time and place, signed by a Proj4D engineer.</span><em>Priced per project</em></li>
         </ul>
       </div>
       <div class="svc-band-cta">
@@ -684,7 +685,7 @@ ${navHtml(app)}
           <select id="d-size" name="team_size"><option value="">Choose…</option><option>1–10 people</option><option>11–50 people</option><option>51–200 people</option><option>200+ people</option></select>
         </div>
         <div class="f"><label for="d-interest">Interested in</label>
-          <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Done-for-you services</option></select>
+          <select id="d-interest" name="interest"><option value="">Choose…</option><option value="plan">A Proj4D plan</option><option value="enterprise">Enterprise</option><option value="pm_team">Done-for-you services</option><option value="owner_monitoring">Owner monitoring</option></select>
         </div>
         <div class="f full"><label for="d-msg">What would you like to see?</label><textarea id="d-msg" name="message" maxlength="2000" rows="2" placeholder="e.g. AI programmes, daily reports and monthly client reports for 4 sites."></textarea></div>
         <div class="hp" aria-hidden="true"><label for="d-web">Website</label><input id="d-web" name="website" tabindex="-1" autocomplete="off" /></div>
@@ -775,6 +776,7 @@ const PRICING_FAQ = [
   ],
   ['Can we pay per programme instead of a monthly plan?', 'Yes. Buy AI programme credits on the Plan & billing page: one at a time or in packs of 5 or 10 (cheaper per programme). Each credit pays for one AI work programme, on any plan including Free, once your plan’s monthly allowance has run out. Credits never expire, and a generation that fails gives its credit back.'],
   ['What is the set-up package?', 'A one-off service per project: we set the project up for you in Proj4D (your programme imported or built with AI, the budget from your BOQ on Professional and Business, and the client portal), then train your team in an online session. Buy it from the project’s More menu and pay online; we call you within one working day to agree the details. Founding companies on a yearly Professional or Business plan get their first set-up package free.'],
+  ['Can Proj4D check on my building while I’m away?', 'Yes, with owner monitoring. Your contractor’s site team files daily reports and photos in Proj4D (free for them, on your project). Each photo is checked against the time and place it was taken, and a Proj4D engineer sends you a signed, verified progress report every week, with an early warning when work slows or reports stop. If your contractor already uses Proj4D and invited you to their client portal, you can ask for it there. It is priced per project; talk to us.'],
   ['What are the done-for-you services?', 'Optional services, per project per month, where our team works inside Proj4D from your site data. The Reports service (Starter and above) prepares your weekly and monthly client reports; Reports + valuations (Professional and above) adds the monthly valuation and payment application; the Remote PM team (Professional and above) runs the project with your site team, with a weekly progress call. Every report and valuation is checked and signed by a named Proj4D reviewer, and you choose the days they are due. You request a service from the project, we agree the scope with you, then you pay online. Prices are on the pricing page.'],
   ['Do you offer custom plans?', 'Yes. Enterprise is for large contractors, developers, groups of companies and ministries, departments and agencies (MDAs): everything in Business, with invoice billing, a contract that fits your procurement, a service level agreement, onboarding and training, and a named account manager. Pricing depends on the number of projects and users. Book a demo, choose Enterprise, and we’ll prepare a proposal.'],
 ];
@@ -1165,6 +1167,12 @@ ${navHtml(app, 'pricing')}
       </article>`
         )
         .join('\n      ')}
+      <article class="addon">
+        <div class="head"><span class="ic">${icon('pm')}</span><h3>Owner monitoring</h3></div>
+        <p>For building owners, near or far. Your contractor files daily reports and photos in Proj4D, free; we check each photo was taken on site on the day reported, and a Proj4D engineer signs a verified weekly progress report for you.</p>
+        <ul class="addon-prices"><li><span>Any plan, or from your contractor’s client portal</span><b>Priced per project</b></li></ul>
+        <a class="more-link" href="/?interest=owner_monitoring#demo">Talk to us ${icon('arrow')}</a>
+      </article>
     </div>
   </div>
 </section>

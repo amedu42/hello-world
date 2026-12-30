@@ -59,6 +59,8 @@ CREATE INDEX IF NOT EXISTS idx_members_user ON company_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 `);
 
+// A contractor's site supervisor invited by a building owner for owner monitoring: one project only, free.
+if (!db.prepare('PRAGMA table_info(company_members)').all().some((c) => c.name === 'contractor')) db.exec('ALTER TABLE company_members ADD COLUMN contractor INTEGER NOT NULL DEFAULT 0');
 const companyCols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
 if (!companyCols.includes('logo_filename')) db.exec('ALTER TABLE companies ADD COLUMN logo_filename TEXT');
 if (!companyCols.includes('primary_color')) db.exec('ALTER TABLE companies ADD COLUMN primary_color TEXT');
@@ -857,9 +859,18 @@ function saveAccess(req, userId, { access, ids, adminIds = [] }) {
 const otherCompanyCount = (userId, companyId) => db.prepare('SELECT COUNT(*) n FROM company_members WHERE user_id = ? AND company_id != ?').get(userId, companyId).n;
 
 /** Members plus pending invitations count towards the plan's member limit when inviting. */
+/** The owner's project they're inviting a contractor to: it must have owner monitoring requested or running. */
+function contractorProject(req, id) {
+  const p = db.prepare('SELECT * FROM projects WHERE id = ? AND company_id = ? AND deleted_at IS NULL').get(Number(id), req.company.id);
+  if (!p) throw new AuthError(404, 'Project not found');
+  const s = db.prepare("SELECT 1 FROM pm_services WHERE project_id = ? AND service_type = 'owner_monitoring' AND status IN ('requested','approved','active','cancelled')").get(p.id);
+  if (!s) throw new AuthError(400, 'Contractors can be invited free once owner monitoring is requested for the project.');
+  return p;
+}
+
 function assertRoom(req) {
   const plan = planOf(req.company.id);
-  const count = db.prepare('SELECT COUNT(*) n FROM company_members WHERE company_id = ?').get(req.company.id).n;
+  const count = db.prepare('SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND contractor = 0').get(req.company.id).n;
   if (plan.members != null && count >= plan.members) {
     throw new AuthError(402, `Your ${plan.name} plan allows up to ${plan.members} members (including pending invitations). Upgrade your plan to add more.`);
   }
@@ -887,17 +898,21 @@ authRouter.post(
     const role = b.role === 'admin' ? 'admin' : 'member';
     if (!name) throw new AuthError(400, 'Enter a name.');
     if (!isEmail(email)) throw new AuthError(400, 'Enter a valid email address.');
-    const access = accessFrom(req, b, role);
+    // Owner monitoring: the owner invites their contractor's site supervisor to one project, free of the member limit.
+    const contractor = b.contractor_project_id != null ? contractorProject(req, b.contractor_project_id) : null;
+    const access = contractor ? { access: 'selected', ids: [contractor.id], adminIds: [] } : accessFrom(req, b, role);
+    if (contractor && role !== 'member') throw new AuthError(400, 'Contractors join as members.');
     if (access.access === 'selected' && !access.ids.length) throw new AuthError(400, 'Choose at least one project, or give them access to all projects.');
+    const room = () => (contractor ? null : assertRoom(req));
     const existing = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (existing) {
       // They already have an account (maybe with another company): invite them to join; they accept in the app.
       const m = db.prepare('SELECT * FROM company_members WHERE company_id = ? AND user_id = ?').get(req.company.id, existing.id);
       if (m?.status === 'active') throw new AuthError(409, `${existing.email} is already on your team.`);
       if (m?.status === 'pending') throw new AuthError(409, `${existing.email} has already been invited. Use Resend on the Team page.`);
-      assertRoom(req);
+      room();
       tx(() => {
-        db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by) VALUES (?, ?, ?, 'pending', ?)").run(req.company.id, existing.id, role, req.user.name);
+        db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by, contractor) VALUES (?, ?, ?, 'pending', ?, ?)").run(req.company.id, existing.id, role, req.user.name, contractor ? 1 : 0);
         saveAccess(req, existing.id, access);
       });
       const emailed = await sendJoinInvite(req, existing);
@@ -906,13 +921,13 @@ authRouter.post(
     // Normally the person gets an email to set their own password; an admin can still set a temporary one instead.
     const manual = typeof b.password === 'string' && b.password.length > 0;
     if (manual) checkPassword(b.password);
-    assertRoom(req);
+    room();
     // People added by their company admin are vouched for, so they don't need to confirm their email.
     const uid = tx(() => {
       const id = db
         .prepare("INSERT INTO users (company_id, name, email, password_hash, role, must_change_password, email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))")
         .run(req.company.id, name, email, hashPassword(manual ? b.password : crypto.randomBytes(24).toString('base64url')), role, manual ? 1 : 0).lastInsertRowid;
-      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by, accepted_at) VALUES (?, ?, ?, 'active', ?, datetime('now'))").run(req.company.id, id, role, req.user.name);
+      db.prepare("INSERT INTO company_members (company_id, user_id, role, status, invited_by, accepted_at, contractor) VALUES (?, ?, ?, 'active', ?, datetime('now'), ?)").run(req.company.id, id, role, req.user.name, contractor ? 1 : 0);
       saveAccess(req, id, access);
       return id;
     });

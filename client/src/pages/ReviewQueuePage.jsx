@@ -85,6 +85,12 @@ export default function ReviewQueuePage() {
                     {it.minutes ? ` · ${hours(it.minutes)} recorded` : ''}
                   </p>
                   {it.draft_error && !it.doc && <p className="queue-warn small no-margin">The draft couldn't be made: {it.draft_error}</p>}
+                  {it.verification && (
+                    <p className={`small no-margin ${it.verification.mismatch || !it.verification.site_set ? 'queue-warn' : 'muted'}`}>
+                      Photos: {it.verification.verified} of {it.verification.photos} verified, {it.verification.check} to check, {it.verification.mismatch} not matching · {it.verification.report_days} of {it.verification.work_days} days reported
+                      {!it.verification.site_set && ' · site location not set'}
+                    </p>
+                  )}
                   {it.state === 'reopened' && <p className="queue-warn small no-margin">It was unpublished or withdrawn after it was marked done, so its signature no longer counts. Publish and sign it again.</p>}
                   {it.doc && !it.doc.missing && it.state !== 'done' && (
                     <p className="small no-margin">

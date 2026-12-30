@@ -719,3 +719,42 @@ Proj4D will try again at every run. Until it succeeds, the company keeps renewin
   <p>Proj4D will try again at every run. Until it succeeds, the company keeps renewing at the founding price.</p>`, 'You get this because you are the Proj4D platform admin.');
   return { subject: `Founding price not moved: ${company}`, text, html };
 }
+
+/** To the contractor's admins: the building owner asked for owner monitoring on their project and needs their permission. */
+export function ownerMonitoringConsentEmail({ name, owner, project, link }) {
+  const subject = `${owner} asked for owner monitoring on ${project}`;
+  const lead = `${owner}, who follows ${project} in your client portal, has asked Proj4D for owner monitoring: an independent weekly progress report for them, from your daily reports and site photos. They pay for it; it costs you nothing.`;
+  const more = 'If you agree, a Proj4D engineer can read this project (not your other projects) while the service runs, and your site team’s app records where and when each photo is taken. Every visit is logged for you, and you can withdraw permission at any time.';
+  const text = `Hi ${name},
+
+${lead}
+
+${more}
+
+Agree or decline here:
+${link}
+
+– The Proj4D team`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(lead)}</p>
+  <p>${esc(more)}</p>
+  <p style="margin:22px 0">${button(link, 'Review the request')}</p>
+  <p style="margin-bottom:0">– The Proj4D team</p>`);
+  return { subject, text, html };
+}
+
+/** To the owner (client portal): the contractor's answer, or the contractor withdrew permission. */
+export function ownerMonitoringNoticeEmail({ name, subject, body, link }) {
+  const text = `Hi ${name},
+
+${body}
+
+${link}
+
+– The Proj4D team`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>${esc(body)}</p>
+  <p style="margin:22px 0">${button(link, 'Open the project')}</p>
+  <p style="margin-bottom:0">– The Proj4D team</p>`);
+  return { subject, text, html };
+}

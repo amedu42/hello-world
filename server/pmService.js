@@ -8,12 +8,13 @@
 import express from 'express';
 import { db } from './db.js';
 import { companyProject, isPlatformAdmin, platformCompanyId } from './auth.js';
-import { appUrl, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail, serviceReviewerEmail, servicePriceDropEmail, serviceScheduleEmail } from './mail.js';
+import { appUrl, ownerMonitoringConsentEmail, ownerMonitoringNoticeEmail, pmActivatedEmail, pmDecisionEmail, pmRequestAlertEmail, sendMail, serviceReviewerEmail, servicePriceDropEmail, serviceScheduleEmail } from './mail.js';
 import { PLANS, PM_DEFAULT_PRICES, PM_PRICE_KEYS, checkoutCurrency, companyCurrency, planOf, priceList, pricesIn } from './plans.js';
 import { addInterval, disableSubscription, findSubscription, onPaystackEvent, paystack, paystackEnabled, toMinor } from './billing.js';
 import { sendToUser } from './notifications.js';
 import { WEEKDAYS, dueLabel, nextDue, readSchedule, saveSchedule, scheduleOf } from './serviceDocs.js';
 import { formatMoney } from './currency.js';
+import { parseLocation, siteOf, verifyPeriod } from './monitoring.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -22,7 +23,8 @@ class HttpError extends Error {
   }
 }
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-const OPEN = ['requested', 'approved', 'active', 'cancelled'];
+// 'consent': an owner asked for owner monitoring from the client portal; the contractor hasn't agreed yet.
+const OPEN = ['consent', 'requested', 'approved', 'active', 'cancelled'];
 const ADMIN_EMAIL = () => (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
 const base = (req) => appUrl(req) || (req ? `${req.protocol}://${req.get('host')}` : (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''));
 const money = (amount, cur) => (cur === 'USD' ? '$' : '₦') + Number(amount).toLocaleString('en-US');
@@ -67,21 +69,41 @@ export const SERVICE_TYPES = {
       'Variations and cost reports kept up to date',
     ],
   },
+  // For building owners, often abroad: priced per project by quote (set when the platform admin approves).
+  owner_monitoring: {
+    key: 'owner_monitoring',
+    name: 'Owner monitoring',
+    team: 'our monitoring team',
+    min_plan: 'free',
+    price_key: null,
+    quote: true,
+    blurb: 'An independent weekly progress report for you as the owner, with your contractor’s site photos checked for time and place, signed by a Proj4D engineer.',
+    scope: [
+      'Your contractor’s site team files daily reports and photos in Proj4D, free',
+      'Each photo checked: taken on the day reported, at your site',
+      'A verified weekly progress report with photos, signed by a Proj4D engineer',
+      'Early warning when work slows, stops or the reports dry up',
+    ],
+  },
   pm: { key: 'pm', name: 'Remote PM team', team: 'our project management team', min_plan: 'professional', price_key: null, blurb: 'Our experienced project managers run the project with your site team, inside Proj4D.', scope: PM_SCOPE },
 };
-const ORDER = ['reports', 'reports_valuations', 'pm'];
+const ORDER = ['reports', 'reports_valuations', 'pm', 'owner_monitoring'];
 const typeOf = (s) => SERVICE_TYPES[s?.service_type] || SERVICE_TYPES.pm;
 /** The price key for a service type on the company's plan, or null when its plan can't have it. */
 function priceKey(type, companyId) {
+  if (type.quote) return null; // priced per project when approved
   const plan = planOf(companyId);
   if (plan.rank < PLANS[type.min_plan].rank) return null;
   return type.key === 'pm' ? PM_PRICE_KEYS[plan.key] || null : type.price_key;
 }
 /** The price to show: the company's own, or the entry plan's before upgrading. */
 const shownKey = (type, companyId) => priceKey(type, companyId) || (type.key === 'pm' ? PM_PRICE_KEYS[type.min_plan] : type.price_key);
+/** Whether the company's plan can have the service (quote services: any plan). */
+const eligibleFor = (type, companyId) => Boolean(type.quote || priceKey(type, companyId));
 
 /** The add-on's monthly price for a price key: { NGN: { monthly }, USD: { monthly } }. */
 const pricesFor = (key) => {
+  if (!key) return {};
   const set = priceList()[key];
   if (set) return set;
   const d = PM_DEFAULT_PRICES[key];
@@ -99,16 +121,17 @@ const lastService = (projectId) => db.prepare('SELECT * FROM pm_services WHERE p
 const running = (s) => s && ['active', 'cancelled'].includes(s.status) && s.current_period_end && Date.parse(s.current_period_end) + 3 * 86400000 > Date.now();
 
 /** What a service's payments are recorded as (shown in the customer's billing history). */
-const payKey = (s) => (typeOf(s).key === 'pm' ? 'pm_service' : typeOf(s).price_key);
-const PAY_KEYS = ['pm_service', 'svc_reports', 'svc_reports_valuations'];
+const payKey = (s) => (typeOf(s).key === 'pm' ? 'pm_service' : typeOf(s).price_key || `svc_${typeOf(s).key}`);
+const PAY_KEYS = ['pm_service', 'svc_reports', 'svc_reports_valuations', 'svc_owner_monitoring'];
 const reviewerOf = (s) => (s?.reviewer_user_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(s.reviewer_user_id) || null : null);
 
 /** What the service delivers and when: its schedule and the next due date of each deliverable. */
 function scheduleView(s) {
   const sc = scheduleOf(s);
-  const kinds = typeOf(s).key === 'reports_valuations' ? ['weekly', 'monthly', 'valuation'] : ['weekly', 'monthly'];
+  const k = typeOf(s).key;
+  const kinds = k === 'owner_monitoring' ? ['monitoring'] : k === 'reports_valuations' ? ['weekly', 'monthly', 'valuation'] : ['weekly', 'monthly'];
   const next = nextDue(kinds, sc);
-  const names = { weekly: 'Weekly progress report', monthly: 'Monthly progress report', valuation: 'Valuation and payment application' };
+  const names = { weekly: 'Weekly progress report', monthly: 'Monthly progress report', valuation: 'Valuation and payment application', monitoring: 'Verified progress report' };
   return {
     ...sc,
     weekday_name: WEEKDAYS[sc.weekly_day],
@@ -121,6 +144,9 @@ function serviceView(s) {
   const r = reviewerOf(s);
   return {
     schedule: scheduleView(s),
+    quote: s.quote_amount != null && !s.payer_client_id ? { amount: s.quote_amount, currency: s.quote_currency } : null, // an owner's price isn't shown to the contractor
+    checkout_currency: checkoutCurrency(s.company_id),
+    paid_by_owner: Boolean(s.payer_client_id), // owner monitoring requested and paid by the owner in the client portal
     id: s.id,
     type: typeOf(s).key,
     type_name: typeOf(s).name,
@@ -163,6 +189,7 @@ async function activate(t) {
     `INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status, paid_at, channel) VALUES (?,?,?,?,?,?,?,?,?)
      ON CONFLICT(reference) DO UPDATE SET status = excluded.status, paid_at = excluded.paid_at, amount = excluded.amount, channel = excluded.channel`
   ).run(s.company_id, t.reference, payKey(s), 'monthly', t.currency, (t.amount || 0) / 100, 'success', t.paid_at || t.paidAt || null, t.channel || null);
+  if (s.payer_client_id) db.prepare('UPDATE payments SET client_user_id = ? WHERE reference = ?').run(s.payer_client_id, t.reference);
   const sub = await findSubscription(t.customer?.id, s.paystack_plan_code);
   if (sub) {
     db.prepare('UPDATE pm_services SET paystack_subscription_code = ?, paystack_email_token = ? WHERE id = ?').run(sub.subscription_code, sub.email_token, s.id);
@@ -171,9 +198,9 @@ async function activate(t) {
   const fresh = db.prepare('SELECT * FROM pm_services WHERE id = ?').get(s.id);
   const p = db.prepare('SELECT p.name, c.name AS company FROM projects p JOIN companies c ON c.id = p.company_id WHERE p.id = ?').get(s.project_id);
   if (s.requested_by_email) {
-    sendMail({ to: s.requested_by_email, ...pmActivatedEmail({ name: s.requested_by, project: p.name, renews: fmt(fresh.current_period_end), link: `${base(null)}/projects/${s.project_id}`, service: typeOf(s).name, team: typeOf(s).team }) }).catch(() => {});
+    sendMail({ to: s.requested_by_email, ...pmActivatedEmail({ name: s.requested_by, project: p.name, renews: fmt(fresh.current_period_end), link: `${base(null)}${s.payer_client_id ? '/portal' : ''}/projects/${s.project_id}`, service: typeOf(s).name, team: typeOf(s).team }) }).catch(() => {});
   }
-  alertAdmin({ title: `${typeOf(s).name} started: ${p.name}`, body: `${p.company} paid ${money((t.amount || 0) / 100, t.currency)}` });
+  alertAdmin({ title: `${typeOf(s).name} started: ${p.name}`, body: `${s.payer_client_id ? `${s.requested_by} (owner)` : p.company} paid ${money((t.amount || 0) / 100, t.currency)}` });
   return fresh;
 }
 
@@ -194,6 +221,7 @@ onPaystackEvent(async (event, data) => {
       db.prepare('INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status, paid_at, channel) VALUES (?,?,?,?,?,?,?,?,?)').run(
         s.company_id, data.reference, payKey(s), 'monthly', data.currency, (data.amount || 0) / 100, 'success', data.paid_at || null, data.channel || null
       );
+      if (s.payer_client_id) db.prepare('UPDATE payments SET client_user_id = ? WHERE reference = ?').run(s.payer_client_id, data.reference);
     }
     return true;
   }
@@ -260,14 +288,33 @@ function customerView(req, p) {
         blurb: t.blurb,
         scope: t.scope,
         min_plan: PLANS[t.min_plan].name,
-        eligible: Boolean(priceKey(t, p.company_id)),
-        price: priceOf(shownKey(t, p.company_id)),
+        eligible: eligibleFor(t, p.company_id),
+        quote: Boolean(t.quote),
+        price: t.quote ? null : priceOf(shownKey(t, p.company_id)),
         // The PM team costs less on Business; say so to Professional customers.
         business_price: k === 'pm' ? priceOf(PM_PRICE_KEYS.business) : null,
       };
     }),
     service: serviceView(s),
     access: accessView(req, p, s),
+    monitoring: s && typeOf(s).key === 'owner_monitoring' ? monitoringView(p, s) : null,
+  };
+}
+
+/** Owner monitoring on the owner's page: the site location, this week's photo checks and the published reports. */
+function monitoringView(p, s) {
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const week = verifyPeriod(p, iso(Date.now() - 6 * 86400000), iso(Date.now()));
+  const reports = db
+    .prepare(
+      `SELECT pr.id, pr.title, pr.period_from, pr.period_to, pr.published_at FROM service_deliverables d JOIN progress_reports pr ON pr.id = d.doc_id
+       WHERE d.service_id = ? AND d.doc_type = 'progress_report' AND pr.status = 'published' ORDER BY pr.period_to DESC LIMIT 26`
+    )
+    .all(s.id);
+  return {
+    site: siteOf(p),
+    week: { ...week, list: undefined },
+    reports: reports.map((r) => ({ ...r, pdf: `/api/progress-reports/${r.id}/pdf` })),
   };
 }
 
@@ -282,7 +329,7 @@ pmRouter.post(
     if (req.user.role !== 'admin') throw new HttpError(403, 'Ask a company admin to request a service.');
     const type = SERVICE_TYPES[req.body?.type || 'pm'];
     if (!type) throw new HttpError(400, 'Choose a service.');
-    if (!priceKey(type, p.company_id)) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above. Upgrade on the Plan & billing page.`);
+    if (!eligibleFor(type, p.company_id)) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above. Upgrade on the Plan & billing page.`);
     const cur = currentService(p.id);
     if (cur && (cur.status !== 'cancelled' || running(cur))) throw new HttpError(409, `This project already has a ${typeOf(cur).name} request or service. Cancel it first to change service.`);
     const notes = String(req.body?.notes || '').trim().slice(0, 3000);
@@ -343,13 +390,194 @@ pmRouter.put('/projects/:id/pm-service/schedule', (req, res) => {
   res.json(customerView(req, p));
 });
 
-pmRouter.post('/projects/:id/pm-service/withdraw', (req, res) => {
+// The site's location, which owner monitoring checks photos against (company admins).
+pmRouter.put('/projects/:id/pm-service/site', (req, res) => {
+  const p = ownProject(req);
+  if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can set the site location.');
+  const b = req.body || {};
+  const loc = b.lat != null && b.lng != null ? parseLocation(`${b.lat}, ${b.lng}`) : parseLocation(b.location);
+  if (!loc) throw new HttpError(400, 'Paste the site’s coordinates (for example 6.4281, 3.4219) or a Google Maps link to the site.');
+  db.prepare('UPDATE projects SET site_lat = ?, site_lng = ? WHERE id = ?').run(loc.lat, loc.lng, p.id);
+  res.json(customerView(req, db.prepare('SELECT * FROM projects WHERE id = ?').get(p.id)));
+});
+
+/** End owner monitoring paid by the owner: stop billing and access now, and tell the other side. */
+async function endOwnerMonitoring(req, s, p, why) {
+  if (!['consent', 'requested', 'approved', 'active', 'cancelled'].includes(s.status)) throw new HttpError(400, 'There is no owner monitoring to end.');
+  await disableSubscription(s.paystack_subscription_code, s.paystack_email_token);
+  db.prepare("UPDATE pm_services SET status = 'ended', subscription_status = 'cancelled', cancelled_at = COALESCE(cancelled_at, datetime('now')), current_period_end = datetime('now') WHERE id = ?").run(s.id);
+  const company = db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
+  if (why === 'withdrawn' || why === 'declined') {
+    const declined = why === 'declined';
+    const body = declined
+      ? `${company} did not agree to owner monitoring on ${p.name}, so we can't start it. You have not been charged. You can still follow the project in the portal.`
+      : `${company} withdrew permission for owner monitoring on ${p.name}, so it has stopped and you won't be charged again. You can still follow the project in the portal.`;
+    if (s.requested_by_email) sendMail({ to: s.requested_by_email, ...ownerMonitoringNoticeEmail({ name: s.requested_by, subject: `Owner monitoring ${declined ? 'not agreed' : 'stopped'}: ${p.name}`, body, link: `${base(req)}/portal/projects/${p.id}` }) }).catch(() => {});
+    if (s.status !== 'consent') alertAdmin({ title: `Owner monitoring ${declined ? 'declined' : 'stopped'}: ${p.name}`, body: `${company} ${declined ? 'declined' : 'withdrew permission'}` });
+  } else {
+    alertAdmin({ title: `Owner monitoring stopped: ${p.name}`, body: `${s.requested_by} (owner) stopped it` });
+  }
+}
+
+// The contractor's admins agree to (or decline) owner monitoring an owner asked for in the client portal.
+pmRouter.post(
+  '/projects/:id/pm-service/consent',
+  wrap(async (req, res) => {
+    const p = ownProject(req);
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can answer this request.');
+    const s = currentService(p.id);
+    if (!s || s.status !== 'consent') throw new HttpError(400, 'There is no request waiting for your permission.');
+    if (!req.body?.accept) {
+      await endOwnerMonitoring(req, s, p, 'declined');
+      db.prepare("UPDATE pm_services SET status = 'declined' WHERE id = ?").run(s.id);
+      return res.json(customerView(req, p));
+    }
+    db.prepare("UPDATE pm_services SET status = 'requested', admin_message = NULL WHERE id = ?").run(s.id);
+    alertAdmin({
+      title: `Owner monitoring request: ${p.name}`,
+      body: `${s.requested_by} (owner) · agreed by ${req.company.name}`,
+      email: pmRequestAlertEmail({ company: `${req.company.name} (contractor, agreed by ${req.user.name})`, project: p.name, requester: `${s.requested_by} (owner, client portal)`, email: s.requested_by_email, phone: s.contact_phone, notes: s.notes, adminLink: `${base(req)}/admin`, service: 'Owner monitoring' }),
+    });
+    if (s.requested_by_email) {
+      sendMail({ to: s.requested_by_email, ...ownerMonitoringNoticeEmail({ name: s.requested_by, subject: `Owner monitoring agreed: ${p.name}`, body: `${req.company.name} agreed to owner monitoring on ${p.name}. We'll send you our price shortly; nothing is charged until you accept it.`, link: `${base(req)}/portal/projects/${p.id}` }) }).catch(() => {});
+    }
+    res.json(customerView(req, p));
+  })
+);
+
+// ================================================================== owner side, in the client portal
+// An owner who follows a contractor's project in the client portal can ask for owner monitoring and pay for it themselves.
+// The contractor's admins must agree first, since the Proj4D reviewer will read their project.
+export function ownerMonitoringPortalRoutes(router, requireClient, clientProject) {
+  const owned = (req) => {
+    const p = clientProject(req, Number(req.params.id));
+    if (p.pc_role !== 'client') throw new HttpError(403, 'Only the project’s clients can ask for owner monitoring.');
+    return p;
+  };
+  const mine = (req, p) => {
+    const s = currentService(p.id) || lastService(p.id);
+    return s && s.service_type === 'owner_monitoring' && s.payer_client_id === req.portalClient.id ? s : null;
+  };
+  const view = (req, p) => {
+    const cur = currentService(p.id);
+    const s = mine(req, p);
+    const t = SERVICE_TYPES.owner_monitoring;
+    return {
+      offer: { name: t.name, blurb: t.blurb, scope: t.scope },
+      // Another service (or another client's request) is on the project: monitoring can't be asked for now.
+      available: !cur || (cur.status === 'cancelled' && !running(cur)) || Boolean(s && cur.id === s.id),
+      payments_enabled: paystackEnabled(),
+      service: s ? { ...serviceView(s), price: s.quote_amount != null ? money(s.quote_amount, s.quote_currency) : null } : null,
+      monitoring: s && ['active', 'cancelled'].includes(s.status) && running(s)
+        ? (({ reports, ...m }) => ({ ...m, reports: reports.map((r) => ({ ...r, pdf: `/api/portal/progress-reports/${r.id}/pdf` })) }))(monitoringView(p, s))
+        : null,
+    };
+  };
+  router.get('/projects/:id/monitoring', requireClient, (req, res) => res.json(view(req, owned(req))));
+  router.post(
+    '/projects/:id/monitoring/request',
+    requireClient,
+    wrap(async (req, res) => {
+      const p = owned(req);
+      const cur = currentService(p.id);
+      if (cur && (cur.status !== 'cancelled' || running(cur))) throw new HttpError(409, 'Owner monitoring can’t be requested on this project right now. Please contact us.');
+      const notes = String(req.body?.notes || '').trim().slice(0, 3000);
+      const phone = String(req.body?.phone || '').trim().slice(0, 40);
+      db.prepare(
+        "INSERT INTO pm_services (project_id, company_id, service_type, status, notes, contact_phone, requested_by, requested_by_email, payer_client_id) VALUES (?,?,'owner_monitoring','consent',?,?,?,?,?)"
+      ).run(p.id, p.company_id, notes, phone, req.portalClient.name, req.portalClient.email, req.portalClient.id);
+      const admins = db
+        .prepare("SELECT u.name, u.email FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? AND m.status = 'active' AND m.role = 'admin'")
+        .all(p.company_id);
+      for (const a of admins) {
+        sendMail({ to: a.email, ...ownerMonitoringConsentEmail({ name: a.name, owner: req.portalClient.name, project: p.name, link: `${base(req)}/projects/${p.id}/pm-service` }) }).catch(() => {});
+      }
+      res.status(201).json(view(req, p));
+    })
+  );
+  router.post(
+    '/projects/:id/monitoring/checkout',
+    requireClient,
+    wrap(async (req, res) => {
+      const p = owned(req);
+      const s = mine(req, p);
+      if (!s || s.status !== 'approved' || !(s.quote_amount > 0)) throw new HttpError(400, 'We need to send you our price before you can pay.');
+      if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to start the service.');
+      const currency = s.quote_currency;
+      const amount = Number(s.quote_amount);
+      let code = s.currency === currency && Number(s.amount) === amount ? s.paystack_plan_code : null;
+      if (!code) {
+        const plan = await paystack('POST', '/plan', { name: `Proj4D Owner monitoring – ${p.name} (#${s.id})`.slice(0, 100), interval: 'monthly', amount: toMinor(amount), currency, send_invoices: true, send_sms: false });
+        code = plan.plan_code;
+        db.prepare('UPDATE pm_services SET paystack_plan_code = ?, currency = ?, amount = ? WHERE id = ?').run(code, currency, amount, s.id);
+      }
+      const reference = `p4dom_${s.id}_${Date.now()}`;
+      const t = await paystack('POST', '/transaction/initialize', {
+        email: req.portalClient.email,
+        amount: toMinor(amount),
+        currency,
+        plan: code,
+        reference,
+        callback_url: `${base(req)}/portal/projects/${p.id}?monitoring=1`,
+        metadata: { kind: 'pm_service', service_id: s.id, project_id: p.id, client_user_id: req.portalClient.id, custom_fields: [{ display_name: 'Service', variable_name: 'service', value: 'Owner monitoring' }, { display_name: 'Project', variable_name: 'project', value: p.name }] },
+      });
+      db.prepare('INSERT INTO payments (company_id, reference, plan, interval, currency, amount, status, client_user_id) VALUES (?,?,?,?,?,?,?,?)').run(p.company_id, reference, payKey(s), 'monthly', currency, amount, 'pending', req.portalClient.id);
+      res.json({ url: t.authorization_url, reference });
+    })
+  );
+  router.post(
+    '/projects/:id/monitoring/verify',
+    requireClient,
+    wrap(async (req, res) => {
+      const p = owned(req);
+      const reference = String(req.body?.reference || '');
+      const own = db.prepare('SELECT * FROM payments WHERE reference = ? AND client_user_id = ?').get(reference, req.portalClient.id);
+      if (!own) throw new HttpError(404, 'Payment not found.');
+      if (own.status !== 'success') {
+        const t = await paystack('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
+        if (t.status !== 'success') {
+          db.prepare('UPDATE payments SET status = ? WHERE reference = ?').run(t.status || 'failed', reference);
+          return res.json({ ok: false, message: t.gateway_response || 'The payment was not completed.', ...view(req, p) });
+        }
+        if (t.metadata?.kind !== 'pm_service' || Number(t.metadata?.project_id) !== p.id) throw new HttpError(400, 'This payment is for something else.');
+        await activate(t);
+      }
+      res.json({ ok: true, ...view(req, p) });
+    })
+  );
+  // The owner withdraws a request, or stops the service (it stops now; nothing more is charged).
+  router.post(
+    '/projects/:id/monitoring/stop',
+    requireClient,
+    wrap(async (req, res) => {
+      const p = owned(req);
+      const s = mine(req, p);
+      if (!s || !OPEN.includes(s.status)) throw new HttpError(400, 'There is no owner monitoring to stop.');
+      if (['consent', 'requested', 'approved'].includes(s.status)) {
+        db.prepare("UPDATE pm_services SET status = 'ended', cancelled_at = datetime('now') WHERE id = ?").run(s.id);
+      } else {
+        // Paid to the end of the month: billing stops and the reports continue until then.
+        await disableSubscription(s.paystack_subscription_code, s.paystack_email_token);
+        db.prepare("UPDATE pm_services SET status = 'cancelled', subscription_status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND status = 'active'").run(s.id);
+        alertAdmin({ title: `Owner monitoring cancelled: ${p.name}`, body: `${s.requested_by} (owner) cancelled; reports end ${fmt(s.current_period_end)}` });
+      }
+      res.json(view(req, p));
+    })
+  );
+}
+
+pmRouter.post('/projects/:id/pm-service/withdraw', wrap(async (req, res) => {
   const p = ownProject(req);
   const s = currentService(p.id);
+  if (s?.payer_client_id) {
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can withdraw permission.');
+    await endOwnerMonitoring(req, s, p, 'withdrawn');
+    return res.json(customerView(req, p));
+  }
   if (!s || !['requested', 'approved'].includes(s.status)) throw new HttpError(400, 'There is no pending request to withdraw.');
   db.prepare("UPDATE pm_services SET status = 'ended', cancelled_at = datetime('now') WHERE id = ?").run(s.id);
   res.json(customerView(req, p));
-});
+}));
 
 pmRouter.post(
   '/projects/:id/pm-service/checkout',
@@ -359,11 +587,13 @@ pmRouter.post(
     if (!paystackEnabled()) throw new HttpError(503, 'Online payments are not set up yet. Please contact us to start the service.');
     const s = currentService(p.id);
     if (!s || s.status !== 'approved') throw new HttpError(400, 'The request needs to be approved before payment.');
+    if (s.payer_client_id) throw new HttpError(400, 'The owner pays for owner monitoring from the client portal.');
     const type = typeOf(s);
     const key = priceKey(type, p.company_id);
-    if (!key) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above.`);
-    const currency = checkoutCurrency(p.company_id);
-    const amount = pricesFor(key)[currency]?.monthly;
+    if (!key && !type.quote) throw new HttpError(402, `The ${type.name} is available on the ${PLANS[type.min_plan].name} plan and above.`);
+    // A quoted service is billed at the price agreed when it was approved.
+    const currency = type.quote ? s.quote_currency : checkoutCurrency(p.company_id);
+    const amount = type.quote ? Number(s.quote_amount) : pricesFor(key)[currency]?.monthly;
     if (!(amount > 0)) throw new HttpError(400, 'That currency is not available.');
     // One Paystack plan per service (currency and price), so every renewal maps to this project. A new one is made if the
     // price changed since (a new price, or the company changed plan before paying).
@@ -423,6 +653,11 @@ pmRouter.post(
     const p = ownProject(req);
     if (req.user.role !== 'admin') throw new HttpError(403, 'Only company admins can cancel a service.');
     const s = currentService(p.id);
+    // Owner monitoring the owner pays for: the contractor can withdraw permission, which ends it now.
+    if (s?.payer_client_id) {
+      await endOwnerMonitoring(req, s, p, 'withdrawn');
+      return res.json(customerView(req, p));
+    }
     if (!s || s.status !== 'active') throw new HttpError(400, 'There is no active service to cancel.');
     await disableSubscription(s.paystack_subscription_code, s.paystack_email_token);
     db.prepare("UPDATE pm_services SET status = 'cancelled', subscription_status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(s.id);
@@ -473,7 +708,7 @@ pmAdminRouter.put(
     const action = req.body?.action;
     const message = String(req.body?.message || '').trim().slice(0, 2000);
     const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(s.project_id);
-    const link = `${base(req)}/projects/${s.project_id}/pm-service`;
+    const link = s.payer_client_id ? `${base(req)}/portal/projects/${s.project_id}` : `${base(req)}/projects/${s.project_id}/pm-service`;
     const type = typeOf(s);
     if (action === 'schedule') {
       applySchedule(req, s, req.body);
@@ -491,14 +726,21 @@ pmAdminRouter.put(
     } else if (action === 'approve' || action === 'decline') {
       if (s.status !== 'requested') throw new HttpError(400, 'Only new requests can be approved or declined.');
       const approved = action === 'approve';
+      // A quoted service needs its monthly price, in the currency the customer pays in.
+      let cur = companyCurrency(s.company_id) || 'USD';
+      let amount = pricesFor(shownKey(type, s.company_id))[cur]?.monthly;
+      if (type.quote && approved) {
+        // An owner in the portal may be anywhere, so the platform admin picks the currency; else the company's own.
+        cur = s.payer_client_id && ['NGN', 'USD'].includes(req.body?.currency) ? req.body.currency : checkoutCurrency(s.company_id);
+        amount = Math.round(Number(req.body?.price) * 100) / 100;
+        if (!(amount > 0) || amount > 100000000) throw new HttpError(400, `Enter the monthly price in ${cur === 'NGN' ? 'naira' : 'US dollars'}.`);
+        db.prepare('UPDATE pm_services SET quote_amount = ?, quote_currency = ? WHERE id = ?').run(amount, cur, s.id);
+      }
       db.prepare("UPDATE pm_services SET status = ?, admin_message = ?, decided_at = datetime('now') WHERE id = ?").run(approved ? 'approved' : 'declined', message || null, s.id);
-      // The price in the customer's own currency only.
-      const cur = companyCurrency(s.company_id) || 'USD';
-      const amount = pricesFor(shownKey(type, s.company_id))[cur]?.monthly;
       if (s.requested_by_email) {
         sendMail({
           to: s.requested_by_email,
-          ...pmDecisionEmail({ name: s.requested_by, project: p.name, approved, message, price: `${money(amount, cur)} a month`, link, service: type.name, team: type.team }),
+          ...pmDecisionEmail({ name: s.requested_by, project: p.name, approved, message, price: amount > 0 ? `${money(amount, cur)} a month` : null, link, service: type.name, team: type.team }),
         }).catch((e) => console.error('PM decision email failed:', e.message));
       }
     } else if (action === 'end') {

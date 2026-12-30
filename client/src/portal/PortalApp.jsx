@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { AuthShell } from '../pages/AuthPages.jsx';
 import { ErrorNote, Field, Spinner } from '../components/ui.jsx';
 import PortalProjectView from '../components/PortalProjectView.jsx';
+import { PortalMonitoring } from '../components/OwnerMonitoring.jsx';
 import { PORTAL_SIG, SignatureCard } from '../components/Signature.jsx';
 
 export default function PortalApp() {
@@ -254,6 +255,7 @@ function ProjectPage({ me, onLogout }) {
               </div>
             </div>
             <PortalProjectView v={v} onReload={() => api.get(`/api/portal/projects/${id}`).then(setV)} />
+            {v.role === 'client' && <PortalMonitoring projectId={v.project.id} company={v.company.name} />}
           </>
         )}
         <PortalFooter company={v?.company?.name} />

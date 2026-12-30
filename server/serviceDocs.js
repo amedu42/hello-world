@@ -125,7 +125,7 @@ export function zonedInstant(date, time, tz) {
 /** The period a deliverable due on local date `due` covers, or null if nothing of that kind is due that day. */
 export function periodFor(kind, due, sc) {
   const [y, m, day] = due.split('-').map(Number);
-  if (kind === 'weekly') return dow(due) === sc.weekly_day ? { from: addDays(due, -7), to: addDays(due, -1) } : null; // the seven days before
+  if (kind === 'weekly' || kind === 'monitoring') return dow(due) === sc.weekly_day ? { from: addDays(due, -7), to: addDays(due, -1) } : null; // the seven days before
   if (kind === 'monthly') return day === sc.monthly_day ? { from: isoDay(Date.UTC(y, m - 2, 1)), to: isoDay(Date.UTC(y, m - 1, 0)) } : null; // the month before
   if (kind === 'valuation') return day === sc.valuation_day ? { from: isoDay(Date.UTC(y, m - 2, sc.valuation_day + 1)), to: due } : null; // since the last valuation
   return null;

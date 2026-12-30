@@ -29,6 +29,7 @@ import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, logManagedAccess, pmAdminRouter, pmRouter, repriceServices } from './pmService.js';
 import { serviceQueueRouter, startServiceChecks } from './serviceQueue.js';
+import { cleanPhotoMeta } from './monitoring.js';
 import { addonsAdminRouter, addonsRouter } from './addons.js';
 import { RETENTION_DAYS, emailAdmins, purgeDate } from './retention.js';
 import { AI_FEATURE_NAMES, FOUNDING_MONTHS, PLANS, TRIAL_DAYS, foundingPlaces, foundingPriceList, planOf, planWith, priceList, setCompanyCountry } from './plans.js';
@@ -249,7 +250,10 @@ app.get('/api/projects/:id', (req, res) => {
   const curve = progressByDate(p.id).map((d) => ({ ...d, planned: plannedOverall(activities, d.date) })); // daily reports and direct updates
   // Extensions of time agreed on approved variations move the completion date.
   const eot = completionDates(p, activities.map((a) => a.end_date).filter(Boolean).sort().pop() || null);
-  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member' });
+  const svc = currentService(p.id);
+  // While owner monitoring runs, the daily report form records where each photo was taken.
+  const monitored = Boolean(svc && svc.service_type === 'owner_monitoring' && ['active', 'cancelled'].includes(svc.status));
+  res.json({ ...p, overall_progress: overall, planned_progress: plannedOverall(activities), activities, reports, curve, completion: eot.days ? eot : null, my_role: isProjectAdmin(req, p.id) ? 'admin' : 'member', monitored });
 });
 
 app.put('/api/projects/:id', (req, res) => {
@@ -565,6 +569,10 @@ async function saveReport(req, res, existingId) {
   const captions = (() => {
     try { return JSON.parse(req.body?.captions || '[]'); } catch { return []; }
   })();
+  // Where and when each new photo was taken, as the app read it (owner monitoring checks it against the site).
+  const photoMeta = (() => {
+    try { const m = JSON.parse(req.body?.photo_meta || '[]'); return Array.isArray(m) ? m : []; } catch { return []; }
+  })();
   const removePhotos = arr(data.remove_photo_ids).map(Number);
 
   const signer = userSigner(req, 'Site team');
@@ -618,7 +626,10 @@ async function saveReport(req, res, existingId) {
       }
     }
     for (const [idx, f] of (req.files || []).entries()) {
-      db.prepare('INSERT INTO photos (report_id, filename, original_name, caption) VALUES (?,?,?,?)').run(rid, f.filename, f.originalname, String(captions[idx] || '').trim() || null);
+      const m = cleanPhotoMeta(photoMeta[idx] || {});
+      db.prepare("INSERT INTO photos (report_id, filename, original_name, caption, taken_at, photo_lat, photo_lng, device_lat, device_lng, device_acc, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'))").run(
+        rid, f.filename, f.originalname, String(captions[idx] || '').trim() || null, m.taken_at, m.photo_lat, m.photo_lng, m.device_lat, m.device_lng, m.device_acc
+      );
     }
     refreshProject(project.id);
     return rid;

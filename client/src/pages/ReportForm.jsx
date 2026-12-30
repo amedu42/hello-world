@@ -5,6 +5,7 @@ import { Sparkle, useStatus } from '../App.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { Icon } from '../components/AppShell.jsx';
 import { prepareImage } from '../images.js';
+import { deviceLocation, nowLocal, readPhotoMeta } from '../photoMeta.js';
 import { SignHere } from '../components/Signature.jsx';
 
 const WEATHER = ['Sunny', 'Partly cloudy', 'Overcast', 'Light rain', 'Heavy rain', 'Storm', 'Windy', 'Hot', 'Cold', 'Fog'];
@@ -284,15 +285,19 @@ export default function ReportForm() {
   };
 
   // ---------- photos
-  const addPhotos = async (fileList) => {
+  const addPhotos = async (fileList, fromCamera = false) => {
     const files = [...fileList];
     if (!files.length) return;
     setPhotoBusy((n) => n + files.length);
     const problems = [];
+    // Owner monitoring: note where the phone is, and the time and place stored in each photo (before resizing drops them).
+    const here = project?.monitored ? deviceLocation() : null;
     for (const f of files) {
       try {
+        const meta = project?.monitored ? { ...(await readPhotoMeta(f)), ...((await here) || {}) } : null;
+        if (meta && !meta.taken_at && fromCamera) meta.taken_at = nowLocal();
         const file = await prepareImage(f);
-        setNewPhotos((ps) => [...ps, { file, url: URL.createObjectURL(file), caption: '' }]);
+        setNewPhotos((ps) => [...ps, { file, url: URL.createObjectURL(file), caption: '', meta }]);
       } catch (e) {
         problems.push(e.message);
       } finally {
@@ -352,6 +357,7 @@ export default function ReportForm() {
     fd.append('data', JSON.stringify(payload));
     newPhotos.forEach((p) => fd.append('photos', p.file));
     fd.append('captions', JSON.stringify(newPhotos.map((p) => p.caption)));
+    if (project.monitored) fd.append('photo_meta', JSON.stringify(newPhotos.map((p) => p.meta || {})));
     try {
       const res = editing ? await api.put(`/api/reports/${rid}`, fd) : await api.post(`/api/projects/${project.id}/reports`, fd);
       if (!editing) clearDraft(project.id);
@@ -516,7 +522,7 @@ export default function ReportForm() {
               </div>
               <div className="rf-photos">
                 <label className="rf-ptile camera-btn">
-                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addPhotos(e.target.files, true); e.target.value = ''; }} />
                   <CameraIcon />
                   <span>Take photo</span>
                 </label>
@@ -543,6 +549,11 @@ export default function ReportForm() {
               <p className="muted small rf-hint">
                 {!editing && newPhotos.length > 0 ? 'Photos are kept until you submit; they are not in the saved draft.' : <><span className="desktop-only">You can also drag photos here. </span>Most image formats are converted automatically.</>}
               </p>
+              {project.monitored && (
+                <p className="small rf-hint monitor-note">
+                  Owner monitoring is on for this project: the time and place of each photo are recorded, so take photos on site and allow location when your phone asks.
+                </p>
+              )}
             </section>
           </div>
 

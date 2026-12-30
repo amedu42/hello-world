@@ -125,6 +125,9 @@ if (!db.prepare('PRAGMA table_info(pm_services)').all().some((c) => c.name === '
   const cols = db.prepare('PRAGMA table_info(pm_services)').all().map((c) => c.name);
   if (!cols.includes('service_type')) db.exec("ALTER TABLE pm_services ADD COLUMN service_type TEXT NOT NULL DEFAULT 'pm'");
   if (!cols.includes('reviewer_user_id')) db.exec('ALTER TABLE pm_services ADD COLUMN reviewer_user_id INTEGER');
+  if (!cols.includes('quote_amount')) db.exec('ALTER TABLE pm_services ADD COLUMN quote_amount REAL'); // quoted services (owner monitoring)
+  if (!cols.includes('quote_currency')) db.exec('ALTER TABLE pm_services ADD COLUMN quote_currency TEXT');
+  if (!cols.includes('payer_client_id')) db.exec('ALTER TABLE pm_services ADD COLUMN payer_client_id INTEGER'); // owner monitoring paid by a client-portal owner
 }
 // What the platform team viewed or changed in a customer's project (shown to the customer's admins).
 db.exec(`

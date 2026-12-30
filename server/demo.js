@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS demo_requests (
 if (!db.prepare('PRAGMA table_info(demo_requests)').all().some((c) => c.name === 'interest')) db.exec('ALTER TABLE demo_requests ADD COLUMN interest TEXT');
 
 /** What a demo request is about (the homepage form's "Interested in"). */
-export const DEMO_INTERESTS = { plan: 'A Proj4D plan', enterprise: 'Enterprise', pm_team: 'Remote PM team' };
+export const DEMO_INTERESTS = { plan: 'A Proj4D plan', enterprise: 'Enterprise', pm_team: 'Remote PM team', owner_monitoring: 'Owner monitoring' };
 
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 const hits = new Map();
@@ -57,7 +57,7 @@ publicRouter.post('/demo-request', async (req, res) => {
   const ownerEmail = (process.env.PLATFORM_ADMIN_EMAIL || '').trim().toLowerCase();
   if (!ownerEmail) return;
   const owner = db.prepare('SELECT * FROM users WHERE email = ?').get(ownerEmail);
-  const summary = `${r.interest === 'enterprise' ? 'Enterprise: ' : r.interest === 'pm_team' ? 'PM team: ' : ''}${r.name}, ${r.company}${r.team_size ? ` (${r.team_size})` : ''}`;
+  const summary = `${r.interest === 'enterprise' ? 'Enterprise: ' : r.interest === 'pm_team' ? 'PM team: ' : r.interest === 'owner_monitoring' ? 'Owner monitoring: ' : ''}${r.name}, ${r.company}${r.team_size ? ` (${r.team_size})` : ''}`;
   if (owner) {
     sendToUser(owner.id, { title: 'New demo request', body: `${summary}${r.message ? ` – ${r.message.slice(0, 120)}` : ''}`, url: '/admin', tag: 'demo-request' }).catch(() => {});
   }

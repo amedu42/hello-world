@@ -232,7 +232,7 @@ billingRouter.use(requireUser, requireCompany);
 
 billingRouter.get('/', (req, res) => {
   const payments = db
-    .prepare("SELECT reference, plan, interval, currency, amount, status, paid_at, channel FROM payments WHERE company_id = ? AND status = 'success' ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 50")
+    .prepare("SELECT reference, plan, interval, currency, amount, status, paid_at, channel FROM payments WHERE company_id = ? AND status = 'success' AND client_user_id IS NULL ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 50")
     .all(req.company.id)
     .map((r) => ({ ...r }));
   // A company sees only the prices in its own currency (US dollars until it says where it is based).

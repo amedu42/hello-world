@@ -1047,7 +1047,7 @@ function SetupPackages() {
   );
 }
 
-const PM_STATUS = { requested: ['risk', 'New request'], approved: ['active', 'Approved, awaiting payment'], active: ['ahead', 'Active'], cancelled: ['risk', 'Cancelled (ending)'], ended: ['', 'Ended'], declined: ['behind', 'Declined'] };
+const PM_STATUS = { consent: ['', 'Waiting for the contractor'], requested: ['risk', 'New request'], approved: ['active', 'Approved, awaiting payment'], active: ['ahead', 'Active'], cancelled: ['risk', 'Cancelled (ending)'], ended: ['', 'Ended'], declined: ['behind', 'Declined'] };
 
 /** Done-for-you service requests and services (platform admin): reports, reports + valuations, remote PM team. */
 function PmRequests() {
@@ -1055,6 +1055,7 @@ function PmRequests() {
   const [team, setTeam] = useState([]);
   const [error, setError] = useState(null);
   const [sched, setSched] = useState(null); // service id whose schedule is open
+  const [quote, setQuote] = useState(null); // { id, price, currency, message }: approving a quoted service (owner monitoring)
   const load = useCallback(() => api.get('/api/admin/pm-services').then((d) => { setRows(d.services); setTeam(d.reviewers || []); }).catch((e) => setError(e.message)), []);
   const assign = async (s, uid) => {
     try {
@@ -1110,7 +1111,7 @@ function PmRequests() {
                         </div>
                       )}
                     </td>
-                    <td data-label="Requested by" className="small">{r.requested_by}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">{fmtDateTime(r.requested_at)}</div></td>
+                    <td data-label="Requested by" className="small">{r.requested_by}{r.paid_by_owner && <span className="muted"> (owner, client portal)</span>}<div className="muted break">{r.requested_by_email}{r.contact_phone ? ` · ${r.contact_phone}` : ''}</div><div className="muted">{fmtDateTime(r.requested_at)}</div></td>
                     <td data-label="Notes" className="small pm-notes-cell">{r.notes || '–'}</td>
                     <td data-label="Status">
                       <span className={`status-tag ${cls}`}>{label}</span>
@@ -1136,7 +1137,11 @@ function PmRequests() {
                     <td className="right nowrap">
                       {r.status === 'requested' && (
                         <>
-                          <button className="btn primary sm" onClick={() => act(r, 'approve', null, 'Approve: optional message to the customer (scope agreed, start date…)')}>Approve</button>{' '}
+                          {r.type === 'owner_monitoring' ? (
+                            <button className={`btn ${quote?.id === r.id ? 'ghost' : 'primary'} sm`} onClick={() => setQuote(quote?.id === r.id ? null : { id: r.id, price: '', currency: r.paid_by_owner ? 'USD' : r.checkout_currency || 'USD', message: '' })} aria-expanded={quote?.id === r.id}>Set price</button>
+                          ) : (
+                            <button className="btn primary sm" onClick={() => act(r, 'approve', null, 'Approve: optional message to the customer (scope agreed, start date…)')}>Approve</button>
+                          )}{' '}
                           <button className="btn ghost sm" onClick={() => act(r, 'decline', null, 'Decline: optional message to the customer')}>Decline</button>
                         </>
                       )}
@@ -1145,6 +1150,47 @@ function PmRequests() {
                       )}
                     </td>
                   </tr>
+                  {quote?.id === r.id && (
+                    <tr className="svc-schedule-row">
+                      <td colSpan={7}>
+                        <form
+                          className="quote-form"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            try {
+                              await api.put(`/api/admin/pm-services/${r.id}`, { action: 'approve', price: Number(quote.price), currency: quote.currency, message: quote.message });
+                              setQuote(null);
+                              load();
+                            } catch (err) {
+                              setError(err.message);
+                            }
+                          }}
+                        >
+                          <label className="field">
+                            <span className="field-label">Monthly price</span>
+                            <input type="number" min="1" step="any" value={quote.price} onChange={(e) => setQuote({ ...quote, price: e.target.value })} required aria-label={`Monthly price for ${r.project_name}`} />
+                          </label>
+                          {r.paid_by_owner ? (
+                            <label className="field">
+                              <span className="field-label">Currency</span>
+                              <select value={quote.currency} onChange={(e) => setQuote({ ...quote, currency: e.target.value })}>
+                                <option value="USD">US dollars</option>
+                                <option value="NGN">Naira</option>
+                              </select>
+                            </label>
+                          ) : (
+                            <p className="muted small">In {r.checkout_currency === 'NGN' ? 'naira' : 'US dollars'}, the customer's currency.</p>
+                          )}
+                          <label className="field grow">
+                            <span className="field-label">Message to the {r.paid_by_owner ? 'owner' : 'customer'} (optional)</span>
+                            <input value={quote.message} onChange={(e) => setQuote({ ...quote, message: e.target.value })} placeholder="Scope agreed, start date…" />
+                          </label>
+                          <button className="btn primary sm">Approve at this price</button>
+                          <button type="button" className="btn ghost sm" onClick={() => setQuote(null)}>Cancel</button>
+                        </form>
+                      </td>
+                    </tr>
+                  )}
                   {sched === r.id && (
                     <tr className="svc-schedule-row">
                       <td colSpan={7}>
