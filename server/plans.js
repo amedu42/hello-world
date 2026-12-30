@@ -191,6 +191,8 @@ export function migrateBilling() {
   );
   CREATE INDEX IF NOT EXISTS idx_payments_company ON payments(company_id, created_at);
   `);
+  // Payments a client (a building owner in the client portal) made for a service on the contractor's project: not the company's own.
+  if (!db.prepare('PRAGMA table_info(payments)').all().some((c) => c.name === 'client_user_id')) db.exec('ALTER TABLE payments ADD COLUMN client_user_id INTEGER');
   const priceCols = db.prepare('PRAGMA table_info(plan_prices)').all().map((c) => c.name);
   if (!priceCols.includes('founding_amount')) {
     db.exec('ALTER TABLE plan_prices ADD COLUMN founding_amount REAL');

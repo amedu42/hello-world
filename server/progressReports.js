@@ -3,6 +3,7 @@
 // Reports are drafts the user edits in the browser, then publishes and downloads as PDF.
 import express from 'express';
 import { preparedByService } from './serviceDocs.js';
+import { stampText, verifyPeriod } from './monitoring.js';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -629,7 +630,7 @@ function writeNarrative(r, project, { keepEdits = false } = {}) {
  * A draft report made without a request (the done-for-you services queue): figures from the period, photos from the
  * daily reports, and the narrative written by AI (or from the figures). Returns the new report's id.
  */
-export function createDraftReport(p, type, from, to, { preparedBy, createdBy }) {
+export function createDraftReport(p, type, from, to, { preparedBy, createdBy, monitoring = false }) {
   const number = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 n FROM progress_reports WHERE project_id = ? AND type = ?').get(p.id, type).n;
   const data = computeReportData(p, type, from, to);
   const content = {
@@ -641,10 +642,25 @@ export function createDraftReport(p, type, from, to, { preparedBy, createdBy }) 
     milestones: data.milestones || null,
     photos: (from ? periodPhotos(p.id, from, to) : []).map((ph) => ({ filename: ph.filename, caption: ph.caption || `Site, ${fmt(ph.report_date)}`, source: 'report' })),
   };
+  if (monitoring) {
+    // Owner monitoring: for the owner, with the photos checked for time and place (checked photos first).
+    const v = verifyPeriod(p, from, to);
+    // Prepared for the owner: the portal client who pays for it, or the company that owns the project.
+    const svc = db.prepare("SELECT requested_by, payer_client_id FROM pm_services WHERE project_id = ? AND service_type = 'owner_monitoring' ORDER BY id DESC LIMIT 1").get(p.id);
+    const owner = svc?.payer_client_id ? svc.requested_by : db.prepare('SELECT name FROM companies WHERE id = ?').get(p.company_id)?.name;
+    content.prepared_for = String(owner || p.client || '').slice(0, 200);
+    content.notes = `Independent progress report for the building owner (owner monitoring). Daily reports were filed on ${v.report_days} of ${v.work_days} working days. Of ${v.photos} site photos, ${v.verified} were verified as taken on site on the day reported, ${v.check} could not be fully checked and ${v.mismatch} did not match the date or the site.${v.site_set ? '' : ' The site location has not been set yet.'} Mention gaps in reporting plainly.`;
+    content.monitoring = { ...v, list: v.list.map(({ id, report_date, status, reasons, distance_m, taken_at, supervisor }) => ({ id, report_date, status, reasons, distance_m, taken_at, supervisor })) };
+    const order = { verified: 0, check: 1, mismatch: 2 };
+    content.photos = [...v.list]
+      .sort((a, b) => order[a.status] - order[b.status] || a.report_date.localeCompare(b.report_date))
+      .slice(0, 12)
+      .map((ph) => ({ filename: ph.filename, caption: `${ph.caption ? `${ph.caption}. ` : ''}${fmt(ph.report_date)}. ${stampText(ph)}`.slice(0, 200), source: 'report' }));
+  }
   const id = Number(
     db
       .prepare('INSERT INTO progress_reports (project_id, type, number, title, period_from, period_to, status, data, content, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(p.id, type, number, `${TYPES[type].name} ${number}`, from, to, 'generating', JSON.stringify(data), JSON.stringify(content), createdBy).lastInsertRowid
+      .run(p.id, type, number, monitoring ? `Verified progress report ${number}` : `${TYPES[type].name} ${number}`, from, to, 'generating', JSON.stringify(data), JSON.stringify(content), createdBy).lastInsertRowid
   );
   writeNarrative(loadById(id), p);
   return id;
@@ -665,7 +681,11 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 export function reportTypesFor(req) {
   const f = planOf(req.company.id).features;
   if (isPlatformAdmin(req.user) || f.progress_reports) return Object.keys(TYPES);
-  return f.weekly_reports ? ['weekly'] : [];
+  // Owner monitoring brings weekly reports with it, on any plan (an owner may be on Free).
+  const monitored = db
+    .prepare("SELECT 1 FROM pm_services WHERE company_id = ? AND service_type = 'owner_monitoring' AND status IN ('active', 'cancelled') AND current_period_end > ?")
+    .get(req.company.id, new Date().toISOString());
+  return f.weekly_reports || monitored ? ['weekly'] : [];
 }
 export const hasReportsAccess = (req, type = null) => (type ? reportTypesFor(req).includes(type) : reportTypesFor(req).length > 0);
 const requireAccess = (req, type) => {

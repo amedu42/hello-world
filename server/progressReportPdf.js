@@ -118,6 +118,28 @@ export function renderProgressReportPdf({ project, report, branding = {} }, stre
   const boxes = kpis(report).map((b) => ({ ...b, color: b.tone === 'bad' ? C.bad : b.tone === 'good' ? C.good : undefined }));
   doc.y = summaryBoxes(doc, C, doc.y, boxes) + 6;
 
+  // Owner monitoring: how the site team's reports and photos checked out for the period.
+  const mon = report.content.monitoring;
+  if (mon) {
+    sectionTitle(doc, C, 'Verification');
+    doc.y = summaryBoxes(doc, C, doc.y, [
+      { label: 'Days reported', value: `${mon.report_days} of ${mon.work_days}`, color: mon.report_days < mon.work_days * 0.6 ? C.bad : undefined },
+      { label: 'Photos verified', value: `${mon.verified} of ${mon.photos}`, color: mon.photos && mon.verified === mon.photos ? C.good : undefined },
+      { label: 'To check', value: String(mon.check) },
+      { label: 'Do not match', value: String(mon.mismatch), color: mon.mismatch ? C.bad : undefined },
+    ]) + 4;
+    doc.font('Helvetica').fontSize(8).fillColor(C.muted).text(
+      `A photo is verified when the time and place stored with it, or the phone's location when it was added, show it was taken within ${300} m of the site and within a day of the report date.${mon.site_set ? '' : ' The site location was not set for this period.'}`,
+      L, doc.y, { width: W }
+    );
+    const off = (mon.list || []).filter((x) => x.status === 'mismatch');
+    if (off.length) {
+      doc.moveDown(0.5);
+      table(doc, C, [{ label: 'Report date', w: 0.22 }, { label: 'Filed by', w: 0.28 }, { label: 'Why it does not match', w: 0.5 }], off.slice(0, 20).map((x) => [fmt(x.report_date), x.supervisor || '', x.reasons.join(', ')]));
+    }
+    doc.moveDown(0.6);
+  }
+
 
   // ---------------------------------------------------------------- blocks
 

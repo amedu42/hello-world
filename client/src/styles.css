@@ -2376,3 +2376,22 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .rate-form { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rate-form input { width: 100px; }
 .cost-runs-btn { margin-top: 12px; }
+
+/* Owner monitoring */
+.mon-card { margin-top: 16px; }
+.mon-card h3 { margin: 18px 0 8px; font-size: 15px; }
+.mon-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mon-stats > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.mon-stats b { font-size: 18px; }
+.mon-stats span { color: var(--muted); font-size: 13px; }
+.mon-stats .good b { color: var(--good); }
+.mon-stats .bad b { color: var(--bad); }
+.mon-reports { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.mon-change { margin-left: 8px; }
+.mon-invite { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 8px; }
+.mon-invite .field { flex: 1 1 200px; margin: 0; }
+.monitor-note { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); }
+.quote-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.quote-form .field { margin: 0; }
+.quote-form .grow { flex: 1 1 220px; }
+@media (max-width: 640px) { .mon-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

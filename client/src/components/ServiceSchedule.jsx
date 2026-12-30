@@ -14,7 +14,7 @@ const zoneName = (tz) => tz.replace(/_/g, ' ');
 
 /** "Every Monday at 08:00" and so on, for each deliverable. */
 const rule = (kind, sc) =>
-  kind === 'weekly' ? `Every ${WEEKDAYS[sc.weekly_day]} at ${sc.due_time}, for the week before` : kind === 'monthly' ? `The ${ordinal(sc.monthly_day)} of each month at ${sc.due_time}, for the month before` : `The ${ordinal(sc.valuation_day)} of each month at ${sc.due_time}`;
+  kind === 'weekly' || kind === 'monitoring' ? `Every ${WEEKDAYS[sc.weekly_day]} at ${sc.due_time}, for the week before` : kind === 'monthly' ? `The ${ordinal(sc.monthly_day)} of each month at ${sc.due_time}, for the month before` : `The ${ordinal(sc.valuation_day)} of each month at ${sc.due_time}`;
 
 export default function ServiceSchedule({ schedule: sc, editable, onSave, title = 'When reports are due' }) {
   const [form, setForm] = useState(null);
@@ -59,13 +59,15 @@ export default function ServiceSchedule({ schedule: sc, editable, onSave, title 
       ) : (
         <form onSubmit={save} className="svc-schedule-form">
           <label className="field">
-            <span className="field-label">Weekly report due on</span>
+            <span className="field-label">{has('monitoring') ? 'Verified report due on' : 'Weekly report due on'}</span>
             <select value={form.weekly_day} onChange={set('weekly_day')}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
           </label>
+          {has('monthly') && (
           <label className="field">
             <span className="field-label">Monthly report due on the</span>
             <select value={form.monthly_day} onChange={set('monthly_day')}>{Array.from({ length: 28 }, (_, i) => <option key={i} value={i + 1}>{ordinal(i + 1)}</option>)}</select>
           </label>
+          )}
           {has('valuation') && (
             <label className="field">
               <span className="field-label">Valuation due on the</span>

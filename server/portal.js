@@ -30,6 +30,7 @@ import { portalConfirm, portalInstruction, portalInstructionsView, portalIssue, 
 import { completionDates, decideVariation, loadVariation, notifyDecision, REASONS, reportVariations, sendVariationFile, sendVariationPdf } from './variations.js';
 import { costCurrency } from './costCurrency.js';
 import { currencySymbol } from './currency.js';
+import { ownerMonitoringPortalRoutes } from './pmService.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS client_users (
@@ -887,6 +888,8 @@ portalRouter.post('/applications/:aid/certify', requireClient, (req, res) => {
 // The client's own signature (used when certifying, approving and accepting in the portal).
 signatureRoutes(portalRouter, (req) => (req.portalClient ? { kind: 'client', id: req.portalClient.id } : null));
 
+// Owner monitoring, asked for and paid by the owner from the portal (see pmService.js).
+ownerMonitoringPortalRoutes(portalRouter, requireClient, clientProject);
 portalRouter.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // ================================================================== contractor-facing API (inside the app)

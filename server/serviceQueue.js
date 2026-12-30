@@ -13,6 +13,7 @@ import { createApplicationDraft } from './costs.js';
 import { signaturesFor } from './signatures.js';
 import { sendToUser } from './notifications.js';
 import { appUrl, sendMail, serviceAlertEmail } from './mail.js';
+import { verifyPeriod } from './monitoring.js';
 import { addDays, dueLabel, localToday, periodFor, scheduleOf, serviceTz, zonedInstant } from './serviceDocs.js';
 
 class HttpError extends Error {
@@ -26,9 +27,10 @@ const KINDS = {
   weekly: { name: 'Weekly progress report', doc: 'progress_report' },
   monthly: { name: 'Monthly progress report', doc: 'progress_report' },
   valuation: { name: 'Valuation and payment application', doc: 'application' },
+  monitoring: { name: 'Verified progress report', doc: 'progress_report' }, // owner monitoring
 };
-const BY_SERVICE = { reports: ['weekly', 'monthly'], reports_valuations: ['weekly', 'monthly', 'valuation'], pm: ['weekly', 'monthly'] };
-const SERVICE_NAMES = { reports: 'Reports service', reports_valuations: 'Reports + valuations', pm: 'Remote PM team' };
+const BY_SERVICE = { reports: ['weekly', 'monthly'], reports_valuations: ['weekly', 'monthly', 'valuation'], pm: ['weekly', 'monthly'], owner_monitoring: ['monitoring'] };
+const SERVICE_NAMES = { reports: 'Reports service', reports_valuations: 'Reports + valuations', pm: 'Remote PM team', owner_monitoring: 'Owner monitoring' };
 const DRAFT_DAYS = 2; // drafts are made this many days before the due date; reminders go out in the same window
 
 // ------------------------------------------------------------------ dates
@@ -44,7 +46,7 @@ const daysLeft = (d) => Math.ceil(hoursLeft(d) / 24);
 /** "Mon 4 Jan 2027, 08:00 (Europe/London)" for a deliverable row that carries its service's due_tz, requested_by_email and svc_company. */
 const whenDue = (d) => {
   const tz = serviceTz({ due_tz: d.due_tz, requested_by_email: d.requested_by_email, company_id: d.svc_company });
-  return d.due_at ? `${dueLabel(d.due_at, tz)} (${tz.replace(/_/g, ' ')} time)` : whenDue(d);
+  return d.due_at ? `${dueLabel(d.due_at, tz)} (${tz.replace(/_/g, ' ')} time)` : fmt(d.due_date); // rows from before due times: the date
 };
 
 const runningServices = () =>
@@ -87,7 +89,9 @@ export function makeDraft(d) {
     docId =
       d.kind === 'valuation'
         ? createApplicationDraft({ ...p }, { date: d.due_date, preparedBy: 'Proj4D' })
-        : createDraftReport({ ...p }, d.kind, d.period_from, d.period_to, { preparedBy: 'Proj4D', createdBy: 'Proj4D' });
+        : d.kind === 'monitoring'
+          ? createDraftReport({ ...p }, 'weekly', d.period_from, d.period_to, { preparedBy: 'Proj4D', createdBy: 'Proj4D', monitoring: true })
+          : createDraftReport({ ...p }, d.kind, d.period_from, d.period_to, { preparedBy: 'Proj4D', createdBy: 'Proj4D' });
   } catch (e) {
     db.prepare('UPDATE service_deliverables SET draft_error = ? WHERE id = ?').run(String(e.message).slice(0, 300), d.id);
     throw new HttpError(e.status || 400, e.message);
@@ -259,6 +263,8 @@ function itemsFor(req) {
       state: state(d, doc),
       doc,
       draft_error: d.draft_error,
+      // Owner monitoring: how the period's photos checked out, for the reviewer.
+      verification: d.kind === 'monitoring' ? (({ list, ...v }) => v)(verifyPeriod(db.prepare('SELECT * FROM projects WHERE id = ?').get(d.project_id), d.period_from, d.period_to)) : null,
       minutes: d.minutes,
       done_at: d.done_at,
       done_by: d.done_by,
