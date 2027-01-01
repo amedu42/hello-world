@@ -726,7 +726,7 @@ Proj4D will try again at every run. Until it succeeds, the company keeps renewin
 export function ownerMonitoringConsentEmail({ name, owner, project, link }) {
   const subject = `${owner} asked for owner monitoring on ${project}`;
   const lead = `${owner}, who follows ${project} in your client portal, has asked Proj4D for owner monitoring: an independent weekly progress report for them, from your daily reports and site photos. They pay for it; it costs you nothing.`;
-  const more = 'If you agree, a Proj4D engineer can read this project (not your other projects) while the service runs, and your site team’s app records where and when each photo is taken. Every visit is logged for you, and you can withdraw permission at any time.';
+  const more = 'If you agree, a Proj4D engineer can read this project (not your other projects) while the service runs, and your site team’s app records where and when each photo is taken. Every visit is logged for you, and you can withdraw permission at any time. Before you agree, we’ll ask you to confirm that you will tell your site staff that the time and place of their photos are recorded on this project.';
   const text = `Hi ${name},
 
 ${lead}

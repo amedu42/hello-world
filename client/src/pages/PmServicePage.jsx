@@ -20,6 +20,7 @@ export default function PmServicePage() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [informed, setInformed] = useState(false); // owner monitoring: the contractor will tell their site staff
   const [form, setForm] = useState({ notes: '', phone: '' });
   const [choice, setChoice] = useState(params.get('service') || null);
   const verified = useRef(false);
@@ -176,11 +177,24 @@ export default function PmServicePage() {
                   team's app records where and when each photo is taken, and every visit is logged below. You can withdraw permission at any time.
                 </p>
                 {s.notes && <blockquote className="pm-notes">{s.notes}</blockquote>}
+                <div className="note info staff-notice">
+                  <span>
+                    <b>Tell your site staff first.</b> On this project, the app records when and where each site photo is taken and, if they allow it, their
+                    phone's location when they add the photo. The owner sees these checks in their reports. Let the people who take photos for this project
+                    know before the service starts, and that they can say no to sharing their phone's location when it asks.
+                  </span>
+                </div>
                 {data.is_admin ? (
+                  <>
+                  <label className="check staff-check">
+                    <input type="checkbox" checked={informed} onChange={(e) => setInformed(e.target.checked)} />
+                    <span>We will tell our site staff on this project that the time and place of their photos are recorded and shared with the owner.</span>
+                  </label>
                   <div className="row gap">
-                    <button className="btn primary" disabled={busy} onClick={() => run(async () => { setData(await api.post(`${base}/consent`, { accept: true })); setNotice(`Thanks. We'll agree the price with ${s.requested_by}.`); })}>Agree</button>
+                    <button className="btn primary" disabled={busy || !informed} title={informed ? undefined : 'Tick the box above first'} onClick={() => run(async () => { setData(await api.post(`${base}/consent`, { accept: true, staff_informed: true })); setNotice(`Thanks. We'll agree the price with ${s.requested_by}.`); })}>Agree</button>
                     <button className="btn ghost" disabled={busy} onClick={() => confirm(`Decline owner monitoring? ${s.requested_by} will be told.`) && run(async () => setData(await api.post(`${base}/consent`, { accept: false })))}>Decline</button>
                   </div>
+                  </>
                 ) : (
                   <div className="note info">A company admin needs to answer this request.</div>
                 )}
@@ -190,6 +204,7 @@ export default function PmServicePage() {
                 <span className="status-tag risk">{status === 'requested' ? 'Agreed' : 'Waiting for the owner'}</span>
                 <h2>{status === 'requested' ? `We're agreeing the price with ${s.requested_by}` : `Waiting for ${s.requested_by} to start it`}</h2>
                 <p className="muted">It starts once {s.requested_by} pays. You'll see who from Proj4D can open the project here.</p>
+                {s.consent && <p className="muted small">Agreed by {s.consent.by.replace(/\s*<.*>$/, '')} on {d(s.consent.at)}, who confirmed your site staff will be told their photos' time and place are recorded.</p>}
                 {data.is_admin && <button className="btn ghost sm" disabled={busy} onClick={() => confirm('Withdraw your permission? The request ends.') && run(async () => setData(await api.post(`${base}/withdraw`)))}>Withdraw permission</button>}
               </>
             ) : status === 'requested' ? (
