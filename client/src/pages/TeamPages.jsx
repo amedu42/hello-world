@@ -9,6 +9,7 @@ import { countryName } from '../countries.js';
 import ServiceSchedule from '../components/ServiceSchedule.jsx';
 import ProgrammeCosts from '../components/ProgrammeCosts.jsx';
 import PilotPanel from '../components/PilotPanel.jsx';
+import PolicyNotice from '../components/PolicyNotice.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -654,6 +655,7 @@ export function AdminPage() {
             )}
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
+          <PolicyNotice />
           <PilotPanel refresh={data} />
           <PmRequests />
           <SetupPackages />

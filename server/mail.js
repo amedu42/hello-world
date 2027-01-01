@@ -769,3 +769,39 @@ ${link}
   <p style="margin-bottom:0">– The Proj4D team</p>`);
   return { subject, text, html };
 }
+
+// ------------------------------------------------------------------ privacy policy change notice
+
+/** To company admins: what changed in the Privacy Policy (a one-off notice, sent from Platform admin). */
+export function privacyUpdateEmail({ name, link, effective, contact }) {
+  const subject = 'We’ve updated the Proj4D Privacy Policy';
+  const items = [
+    'Signup checks: when a company signs up, we keep a random identifier stored in the browser, a scrambled (hashed) form of the IP address, the email domain and the admin’s email address, only to spot repeated free trials. A person reviews any possible match; nothing is decided automatically.',
+    'Owner monitoring: on projects where a project owner has asked us to verify progress, we record when and where each site photo was taken and, if the person allows it, their device’s location when they add the photo. The results are shared with that owner. The contractor agrees first, and nothing is recorded on other projects.',
+    'Cookies and browser storage: besides the login cookie, a second cookie remembers which prices and currency to show you, and the policy now lists the small items kept in your browser.',
+    'Usage counts: we count activity such as reports filed and published on time, not their content, to understand how Proj4D is used and improve it.',
+  ];
+  const when = effective && !/^\[/.test(effective) ? ` The changes take effect on ${effective}.` : '';
+  const text = `Hi ${name},
+
+We’ve updated the Proj4D Privacy Policy to describe some new features.${when} In short:
+
+${items.map((i) => `- ${i}`).join('\n')}
+
+Nothing changes about who we share your data with, and we still don’t sell personal data or use it for advertising.
+
+Read the full policy:
+${link}
+
+Questions? Write to ${contact}.
+
+– The Proj4D team`;
+  const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
+  <p>We’ve updated the Proj4D Privacy Policy to describe some new features.${esc(when)} In short:</p>
+  <ul style="padding-left:20px">${items.map((i) => `<li style="margin-bottom:8px">${esc(i)}</li>`).join('')}</ul>
+  <p>Nothing changes about who we share your data with, and we still don’t sell personal data or use it for advertising.</p>
+  <p style="margin:22px 0">${button(link, 'Read the Privacy Policy')}</p>
+  <p style="color:#44505f">Questions? Write to ${esc(contact)}.</p>
+  <p style="margin-bottom:0">– The Proj4D team</p>`, 'You get this because you are an admin of a company on Proj4D.');
+  return { subject, text, html };
+}
