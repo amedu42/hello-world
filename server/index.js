@@ -27,6 +27,7 @@ import { partnersRouter } from './partners.js';
 import { aiContext, aiUsageRouter } from './aiUsage.js';
 import { pilotRouter } from './pilot.js';
 import { policyNoticeRouter } from './policyNotice.js';
+import { diskRouter, guardUploads, startDiskWatch } from './diskWatch.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, logManagedAccess, pmAdminRouter, pmRouter, repriceServices } from './pmService.js';
@@ -82,6 +83,7 @@ app.use(loadSession);
 app.use(logManagedAccess); // the platform team's visits and changes in customers' projects, for the customer to see
 app.use(sameOrigin);
 app.use(idempotency); // a save sent again after a dead connection runs only once
+app.use(guardUploads); // near a full disk, refuse uploads so the database keeps room to write
 app.use('/api', requestKeysRouter);
 app.use(aiContext); // lets AI calls record which company they were for
 app.use('/api/auth', authRouter);
@@ -94,6 +96,7 @@ app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no lo
 app.use('/api', partnersRouter); // partner signup links (the lookup needs no login; the admin routes check it)
 app.use('/api', aiUsageRouter); // platform admin: AI cost per company
 app.use('/api', pilotRouter); // platform admin: the pilot groups compared
+app.use('/api', diskRouter); // platform admin: data disk use
 app.use('/api', policyNoticeRouter); // platform admin: email company admins when the Privacy Policy changes
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
@@ -947,4 +950,5 @@ const PORT = Number(process.env.PORT) || 3001;
 startReminderScheduler();
 startServiceChecks();
 setTimeout(() => repriceServices().catch((e) => console.error('Repricing failed:', e.message)), 8000).unref();
+startDiskWatch();
 app.listen(PORT, () => console.log(`Proj4D API on http://localhost:${PORT}  (AI ${aiEnabled() ? 'enabled' : 'disabled – set ANTHROPIC_API_KEY to enable'})`));

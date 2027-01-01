@@ -154,7 +154,7 @@ export default function ProgressReportEditor() {
   const upload = (files) =>
     action('photos', async () => {
       const fd = new FormData();
-      for (const f of files) fd.append('photos', await prepareImage(f, { maxDim: 1800, maxBytes: 2.5 * 1024 * 1024 }));
+      for (const f of files) fd.append('photos', await prepareImage(f, { maxDim: 1800, maxBytes: 1.5 * 1024 * 1024, quality: 0.82 }));
       apply(await api.post(`${base}/photos`, fd));
     });
 

@@ -11,6 +11,7 @@ import { APP_STATUS, ApplicationFigures, forCertifying } from '../components/Pay
 import VariationsPanel from './VariationsPanel.jsx';
 import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
 import { currencyOptions, currencySymbol, formatMoney } from '../currency.js';
+import { shrinkPhotos } from '../images.js';
 const symOf = (c) => currencySymbol(c).trim();
 
 export const fmtMoney = (n, cur) => formatMoney(n, cur);
@@ -442,7 +443,7 @@ function CostModal({ projectId, data, cost, onClose, onDone }) {
           <Field label="Invoice / receipt no."><input value={f.reference} onChange={set('reference')} maxLength={80} /></Field>
         </div>
         <Field label="Receipt or invoice" hint="A photo or PDF, up to 10 MB.">
-          <input type="file" accept="image/jpeg,image/png,application/pdf" capture="environment" onChange={(e) => setFile(e.target.files[0] || null)} />
+          <input type="file" accept="image/jpeg,image/png,application/pdf" capture="environment" onChange={async (e) => { const f = e.target.files[0]; setFile(f ? (await shrinkPhotos([f]))[0] : null); }} />
         </Field>
         {cost?.receipt_filename && !file && (
           <label className="check"><input type="checkbox" checked={removeReceipt} onChange={(e) => setRemoveReceipt(e.target.checked)} /> Remove the current receipt</label>

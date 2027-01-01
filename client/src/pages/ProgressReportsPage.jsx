@@ -181,7 +181,7 @@ function NewReportModal({ data, initialType, onClose }) {
     setError(null);
     try {
       const ready = [];
-      for (const f of files) ready.push(await prepareImage(f, { maxDim: 1800, maxBytes: 2.5 * 1024 * 1024 }));
+      for (const f of files) ready.push(await prepareImage(f, { maxDim: 1800, maxBytes: 1.5 * 1024 * 1024, quality: 0.82 }));
       setPhotos((p) => [...p, ...ready.map((file) => ({ file, caption: '', url: URL.createObjectURL(file) }))].slice(0, 12));
     } catch (e) {
       setError(e.message);

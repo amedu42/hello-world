@@ -4,7 +4,7 @@ import { api, fmtDate, todayISO } from '../api.js';
 import { Sparkle, useStatus } from '../App.jsx';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { Icon } from '../components/AppShell.jsx';
-import { prepareImage } from '../images.js';
+import { prepareImage, SITE_PHOTO } from '../images.js';
 import { deviceLocation, nowLocal, readPhotoMeta } from '../photoMeta.js';
 import { SignHere } from '../components/Signature.jsx';
 
@@ -296,7 +296,7 @@ export default function ReportForm() {
       try {
         const meta = project?.monitored ? { ...(await readPhotoMeta(f)), ...((await here) || {}) } : null;
         if (meta && !meta.taken_at && fromCamera) meta.taken_at = nowLocal();
-        const file = await prepareImage(f);
+        const file = await prepareImage(f, SITE_PHOTO);
         setNewPhotos((ps) => [...ps, { file, url: URL.createObjectURL(file), caption: '', meta }]);
       } catch (e) {
         problems.push(e.message);

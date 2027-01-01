@@ -10,6 +10,7 @@ import ServiceSchedule from '../components/ServiceSchedule.jsx';
 import ProgrammeCosts from '../components/ProgrammeCosts.jsx';
 import PilotPanel from '../components/PilotPanel.jsx';
 import PolicyNotice from '../components/PolicyNotice.jsx';
+import DiskUse from '../components/DiskUse.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -562,6 +563,7 @@ export function AdminPage() {
             <div className="stat"><div className="stat-label">Users</div><div className="stat-value">{data.companies.reduce((s, c) => s + c.user_count, 0)}</div></div>
             <div className="stat"><div className="stat-label">Daily reports</div><div className="stat-value">{data.companies.reduce((s, c) => s + c.report_count, 0)}</div></div>
           </div>
+          <DiskUse />
           <section className="card">
             <div className="table-scroll">
               <table className="table stack-mobile">

@@ -6,6 +6,7 @@ import { useAuth } from '../App.jsx';
 import { ErrorNote, Field, Modal, ProgressBar, Spinner } from '../components/ui.jsx';
 import { SignedBy, SignHere, useSignConfirm } from '../components/Signature.jsx';
 import { currencySymbol, formatMoney } from '../currency.js';
+import { shrinkPhotos } from '../images.js';
 const symOf = (c) => currencySymbol(c).trim();
 
 const money = (n, cur) => formatMoney(n, cur);
@@ -242,7 +243,7 @@ function VariationModal({ id, projectId, meta, admin, onClose, onChanged, onCrea
           {files.map((f, i) => <span key={i} className="file-chip">{f.name}</span>)}
           {(draft || v.status === 'submitted') && (
             <>
-              <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
+              <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; addFiles(await shrinkPhotos(fs)); }} />
               <button className="btn ghost sm" disabled={busy} onClick={() => fileRef.current?.click()}>+ Add photos or PDFs</button>
             </>
           )}
