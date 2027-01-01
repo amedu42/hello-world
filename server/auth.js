@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { db, tx, UPLOAD_DIR, memberOnProject, adminOnProject } from './db.js';
 import { EventEmitter } from 'node:events';
+import { ensureTrialColumns, flagSignup, repeatFlag } from './trialFlags.js';
 import { appUrl, companyInviteEmail, mailEnabled, resetEmail, sendMail, teamInviteEmail, verifyEmail, welcomeEmail } from './mail.js';
 import { PLANS, TRIAL_DAYS, activePartner, allowedUserIds, billingSummary, companyCurrency, migrateBilling, planOf } from './plans.js';
 import { isCountry } from './countries.js';
@@ -61,6 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 // A contractor's site supervisor invited by a building owner for owner monitoring: one project only, free.
 if (!db.prepare('PRAGMA table_info(company_members)').all().some((c) => c.name === 'contractor')) db.exec('ALTER TABLE company_members ADD COLUMN contractor INTEGER NOT NULL DEFAULT 0');
+ensureTrialColumns(); // likely repeat free trials (see trialFlags.js)
 const companyCols = db.prepare('PRAGMA table_info(companies)').all().map((c) => c.name);
 if (!companyCols.includes('logo_filename')) db.exec('ALTER TABLE companies ADD COLUMN logo_filename TEXT');
 if (!companyCols.includes('primary_color')) db.exec('ALTER TABLE companies ADD COLUMN primary_color TEXT');
@@ -570,7 +572,13 @@ authRouter.post(
     setRegionCookie(res, { in_nigeria: country === 'NG' });
     let verificationSent = false;
     if (!user.email_verified_at) verificationSent = await sendVerification(req, user).catch((e) => (console.error('Verification email failed:', e.message), false));
-    authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent, partner, trialDays });
+    let repeats = [];
+    try {
+      repeats = flagSignup(req, user.company_id, email, b.device);
+    } catch (e) {
+      console.error('Repeat trial check failed:', e.message);
+    }
+    authEvents.emit('signup', { user: { ...user }, company: { id: user.company_id, name: company }, verificationSent, partner, trialDays, repeats });
     res.status(201).json({ ok: true, verification_sent: verificationSent, trial_days: trialDays, partner: partner ? partner.name : null });
   })
 );
@@ -1053,7 +1061,11 @@ authRouter.get('/admin/companies', requireUser, requirePlatformAdmin, (_req, res
     )
     .all();
   const unassigned = db.prepare('SELECT COUNT(*) n FROM projects WHERE company_id IS NULL').get().n;
-  res.json({ companies: rows.map((r) => ({ ...r, billing: billingSummary(r.id) })), unassigned_projects: unassigned, plans: Object.values(PLANS) });
+  res.json({
+    companies: rows.map(({ signup_ip_hash, signup_device, signup_email_key, repeat_of, ...r }) => ({ ...r, repeat_of: repeatFlag({ repeat_of }), billing: billingSummary(r.id) })),
+    unassigned_projects: unassigned,
+    plans: Object.values(PLANS),
+  });
 });
 
 // Lets the platform owner rescue a company admin who is locked out (works without email).
@@ -1075,6 +1087,13 @@ authRouter.put(
   wrap((req, res) => {
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(req.params.cid);
     if (!c) throw new AuthError(404, 'Company not found');
+    // A likely repeat trial: dismiss the flag, or end the trial now (the company moves to Free).
+    if (req.body?.clear_repeat) db.prepare('UPDATE companies SET repeat_of = NULL WHERE id = ?').run(c.id);
+    if (req.body?.end_trial) db.prepare('UPDATE companies SET trial_ends_at = ? WHERE id = ? AND trial_ends_at > ?').run(new Date().toISOString(), c.id, new Date().toISOString());
+    if (req.body?.pilot_group !== undefined) {
+      const g = ['app', 'service'].includes(req.body.pilot_group) ? req.body.pilot_group : null;
+      db.prepare('UPDATE companies SET pilot_group = ? WHERE id = ?').run(g, c.id);
+    }
     if (req.body?.status !== undefined) {
       const status = req.body.status === 'suspended' ? 'suspended' : 'active';
       if (status === 'suspended' && c.id === req.company.id) throw new AuthError(400, "You can't suspend your own company.");

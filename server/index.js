@@ -25,6 +25,7 @@ import { programmeGenRouter } from './programmeGen.js';
 import { billingRouter, paystackEnabled } from './billing.js';
 import { partnersRouter } from './partners.js';
 import { aiContext, aiUsageRouter } from './aiUsage.js';
+import { pilotRouter } from './pilot.js';
 import { progressReportsRouter } from './progressReports.js';
 import { notifyPortalProjectStatus, portalAdminRouter, portalRouter, portalSettings, setDailyReportRenderer } from './portal.js';
 import { currentService, logManagedAccess, pmAdminRouter, pmRouter, repriceServices } from './pmService.js';
@@ -91,6 +92,7 @@ app.use('/shared', meetingsSharedRouter); // meeting agendas and minutes: secure
 app.use('/api/billing', billingRouter); // plans & Paystack (webhook needs no login; the rest checks it)
 app.use('/api', partnersRouter); // partner signup links (the lookup needs no login; the admin routes check it)
 app.use('/api', aiUsageRouter); // platform admin: AI cost per company
+app.use('/api', pilotRouter); // platform admin: the pilot groups compared
 app.use(['/api', '/uploads'], requireUser);
 // New accounts must confirm their email before using the app (the status check stays open for the app shell).
 app.use(['/api', '/uploads'], (req, res, next) => (req.path === '/status' ? next() : requireVerified(req, res, next)));

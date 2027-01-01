@@ -2395,3 +2395,14 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .quote-form .field { margin: 0; }
 .quote-form .grow { flex: 1 1 220px; }
 @media (max-width: 640px) { .mon-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Platform admin: repeat trials and the pilot */
+.repeat-flag { margin-top: 6px; display: grid; gap: 4px; color: var(--ink-2); max-width: 320px; }
+.pilot-select { margin-top: 6px; }
+.pilot-card { margin-top: 16px; }
+.pilot-start { align-items: flex-end; margin: 10px 0; flex-wrap: wrap; }
+.pilot-start .field { margin: 0; }
+.pilot-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.pilot-groups > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.pilot-table tr.pilot-first td { border-top: 1px solid var(--line-2); }
+@media (max-width: 640px) { .pilot-groups { grid-template-columns: 1fr; } }

@@ -5,6 +5,20 @@ import { ErrorNote, Field } from '../components/ui.jsx';
 import { CountrySelect, guessCountry } from '../components/CompanyCountry.jsx';
 import { LegalFooter } from './LegalPages.jsx';
 
+/** A random ID this browser keeps, so Platform admin can spot a second free trial from the same device (flagged, not blocked). */
+function deviceId() {
+  try {
+    let id = localStorage.getItem('p4d_device');
+    if (!id) {
+      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('p4d_device', id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
 export function AuthShell({ title, sub, children, footer }) {
   return (
     <div className="auth-wrap">
@@ -115,7 +129,7 @@ export function SignupPage({ onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/auth/signup', { ...f, partner: partner?.code || undefined });
+      await api.post('/api/auth/signup', { ...f, partner: partner?.code || undefined, device: deviceId() });
       try {
         sessionStorage.removeItem(PARTNER_KEY);
       } catch {}
