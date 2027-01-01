@@ -467,11 +467,18 @@ ${link}`;
 
 // ------------------------------------------------------------------ team invitations
 
-export function teamInviteEmail({ name, company, inviter, link, days }) {
+/** The site staff notice in a contractor's invitation for owner monitoring: what is recorded about their photos. */
+export function monitoringNotice(company, project) {
+  return `${company} has owner monitoring on ${project}. On this project, Proj4D records when and where each site photo is taken and, if you allow it, your phone's location when you add a photo. ${company} sees these checks in its verified progress reports. You can say no to sharing your phone's location when your phone asks. Please tell anyone else who takes photos for this project.`;
+}
+const noticeHtml = (company, project) =>
+  `<div style="background:#eef4fb;border:1px solid #c9dcf0;border-radius:10px;padding:12px 14px;margin:16px 0"><b>About photos on this project.</b> ${esc(monitoringNotice(company, project))}</div>`;
+
+export function teamInviteEmail({ name, company, inviter, link, days, monitoring }) {
   const text = `Hi ${name},
 
 ${inviter} has added you to ${company} on Proj4D, where the team tracks project progress, daily site reports and registers.
-
+${monitoring ? `\n${monitoringNotice(company, monitoring)}\n` : ''}
 Set your password to get started (this link works for ${days} days):
 ${link}
 
@@ -482,6 +489,7 @@ If you weren't expecting this, you can ignore this email.
 – Proj4D`;
   const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
   <p><b>${esc(inviter)}</b> has added you to <b>${esc(company)}</b> on Proj4D, where the team tracks project progress, daily site reports and registers.</p>
+  ${monitoring ? noticeHtml(company, monitoring) : ''}
   <p style="margin:24px 0">${button(link, 'Set your password')}</p>
   <p style="color:#44505f">After that, log in any time with this email address. On your phone you can install Proj4D as an app straight from the browser.</p>
   <p style="color:#687384;font-size:13px">The link works for ${days} days. Or copy it into your browser:<br><span style="word-break:break-all">${esc(link)}</span></p>
@@ -489,11 +497,11 @@ If you weren't expecting this, you can ignore this email.
   return { subject: `${inviter} invited you to join ${company} on Proj4D`, text, html };
 }
 
-export function companyInviteEmail({ name, company, inviter, link }) {
+export function companyInviteEmail({ name, company, inviter, link, monitoring }) {
   const text = `Hi ${name},
 
 ${inviter} has invited you to join ${company} on Proj4D.
-
+${monitoring ? `\n${monitoringNotice(company, monitoring)}\n` : ''}
 Log in with your existing Proj4D account to accept or decline:
 ${link}
 
@@ -502,6 +510,7 @@ Once you accept, you can switch between your companies from the menu in the top-
 – Proj4D`;
   const html = layout(`<p style="margin-top:0">Hi ${esc(name)},</p>
   <p><b>${esc(inviter)}</b> has invited you to join <b>${esc(company)}</b> on Proj4D.</p>
+  ${monitoring ? noticeHtml(company, monitoring) : ''}
   <p>Log in with your existing Proj4D account to accept or decline the invitation.</p>
   <p style="margin:24px 0">${button(link, 'View invitation')}</p>
   <p style="color:#44505f">Once you accept, you can switch between your companies from the menu in the top-right corner.</p>`, `Sent by Proj4D on behalf of ${esc(company)}`);

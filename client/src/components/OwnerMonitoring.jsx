@@ -109,6 +109,8 @@ export default function OwnerMonitoring({ base, data, setData, onError, onNotice
           <h3>Invite your contractor</h3>
           <p className="muted small no-margin">
             Your contractor's site supervisor files daily reports and photos in Proj4D, free. They see this project only and don't count against your plan's members.
+            The invitation tells them that the time and place of their photos, and their phone's location if they allow it, are recorded and shown to you, and
+            asks them to tell anyone else who takes photos for this project.
           </p>
           <form
             className="mon-invite"
