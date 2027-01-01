@@ -8,6 +8,7 @@ import { MoreMenu, PageHead, SearchBox, Seg, SettingsTabs } from '../components/
 import { countryName } from '../countries.js';
 import ServiceSchedule from '../components/ServiceSchedule.jsx';
 import ProgrammeCosts from '../components/ProgrammeCosts.jsx';
+import PilotPanel from '../components/PilotPanel.jsx';
 
 const genPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -501,6 +502,16 @@ export function AdminPage() {
     }
   };
 
+  const setCompany = async (c, body, question) => {
+    if (question && !confirm(question)) return;
+    try {
+      await api.put(`/api/auth/admin/companies/${c.id}`, body);
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   const toggle = async (c) => {
     const next = c.status === 'active' ? 'suspended' : 'active';
     if (next === 'suspended' && !confirm(`Suspend ${c.name}? Their users will be logged out and unable to log in. Their data is kept.`)) return;
@@ -557,7 +568,29 @@ export function AdminPage() {
                 <tbody>
                   {data.companies.map((c) => (
                     <tr key={c.id}>
-                      <td className="cell-title"><b>{c.name}</b>{c.partner_name && <div className="muted small">via {c.partner_name}</div>}</td>
+                      <td className="cell-title">
+                        <b>{c.name}</b>{c.partner_name && <div className="muted small">via {c.partner_name}</div>}
+                        {c.repeat_of && (
+                          <div className="repeat-flag small">
+                            <span className="badge sm warn-badge">Possible repeat trial</span>
+                            <div>{c.repeat_of.map((m) => `${m.name}: ${m.reasons.join(', ')}`).join('; ')}</div>
+                            <div className="row gap wrap">
+                              {c.billing.source === 'trial' && <button className="btn ghost sm danger-text" onClick={() => setCompany(c, { end_trial: true, clear_repeat: true }, `End ${c.name}'s free trial now? They move to the Free plan and keep their data.`)}>End trial</button>}
+                              <button className="btn ghost sm" onClick={() => setCompany(c, { clear_repeat: true })}>Not a repeat</button>
+                            </div>
+                          </div>
+                        )}
+                        <select
+                          className="inline-select pilot-select"
+                          value={c.pilot_group || ''}
+                          aria-label={`Pilot group for ${c.name}`}
+                          onChange={(e) => setCompany(c, { pilot_group: e.target.value || null })}
+                        >
+                          <option value="">Not in the pilot</option>
+                          <option value="app">Pilot: app + training</option>
+                          <option value="service">Pilot: app + reports service</option>
+                        </select>
+                      </td>
                       <td className="muted break" data-label="Admin">{c.admin_email}{c.admin_email && !c.admin_verified && <span className="badge sm warn-badge" title="Hasn't confirmed their email yet">unconfirmed</span>}</td>
                       <td className="num" data-label="Users">{c.user_count}</td>
                       <td className="num" data-label="Projects">{c.project_count}</td>
@@ -621,6 +654,7 @@ export function AdminPage() {
             )}
             {data.unassigned_projects > 0 && <p className="muted small">{data.unassigned_projects} project(s) from before company accounts are not assigned to any company yet.</p>}
           </section>
+          <PilotPanel refresh={data} />
           <PmRequests />
           <SetupPackages />
           <Partners />

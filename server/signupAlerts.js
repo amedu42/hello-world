@@ -17,7 +17,7 @@ function alertEmails() {
   return [...new Set([adminEmail(), ...extra].filter(Boolean))];
 }
 
-authEvents.on('signup', ({ user, company, verificationSent, partner, trialDays }) => {
+authEvents.on('signup', ({ user, company, verificationSent, partner, trialDays, repeats = [] }) => {
   if (!enabled()) return;
   if (adminEmail() && user.email.toLowerCase() === adminEmail()) return; // that's you signing up
   const total = db.prepare('SELECT COUNT(*) n FROM companies').get().n;
@@ -26,7 +26,7 @@ authEvents.on('signup', ({ user, company, verificationSent, partner, trialDays }
   const adminLink = base ? `${base}/admin` : '';
 
   for (const to of alertEmails()) {
-    sendMail({ to, ...signupAlertEmail({ company: company.name, name: user.name, email: user.email, when, total, adminLink, verificationSent, partner: partner?.name, trialDays }) }).catch((e) =>
+    sendMail({ to, ...signupAlertEmail({ company: company.name, name: user.name, email: user.email, when, total, adminLink, verificationSent, partner: partner?.name, trialDays, repeats }) }).catch((e) =>
       console.error('Signup alert email failed:', e.message)
     );
   }
@@ -34,7 +34,7 @@ authEvents.on('signup', ({ user, company, verificationSent, partner, trialDays }
   const admin = adminEmail() && db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail());
   if (admin) {
     sendToUser(admin.id, {
-      title: `New signup: ${company.name}`,
+      title: `New signup: ${company.name}${repeats.length ? ' (possible repeat trial)' : ''}`,
       body: `${user.name} · ${user.email}${partner ? ` · via ${partner.name}` : ''}`,
       url: '/admin',
       tag: `signup-${user.id}`,
