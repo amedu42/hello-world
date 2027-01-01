@@ -267,7 +267,21 @@ export function PrivacyPage() {
               AI programme generator (drawings, bills of quantities and similar, kept with the project until you remove them or delete the project), daily
               reports, weather, labour and equipment, deliveries, the names and organisations of site visitors, site issues, notes and site photos (which may show people).
             </li>
+            <li>
+              <b>Photo time and location (owner monitoring):</b> on projects where the owner monitoring service is running, when a photo is added to a daily
+              report we record the time and place the photo was taken (read from the photo file) and, if you allow your browser to share it, your device's
+              location and its accuracy at the time of upload. We also keep the project's site location. We use this only to check that site photos were taken
+              at the site on the day reported, and the results are shared with the project owner in verified progress reports and the client portal. The
+              contractor company agrees to this before the service starts and confirms that it will tell its site staff, and invitations to the project say so
+              too. You can refuse to share your device's location when your browser asks. On other projects we don't record photo or device locations.
+            </li>
             <li><b>Technical data:</b> a login session cookie, your IP address (used to protect sign-in from abuse and recorded in our hosting provider's logs), and the date of your last login.</li>
+            <li>
+              <b>Signup checks:</b> when a company signs up, we keep with its account a random identifier that our signup page stores in your browser, a
+              scrambled (hashed) form of the IP address used, the company's email domain and the admin's email address. We use these only to spot the same
+              person or business starting more than one free trial. A possible match is reviewed by a member of our team; nothing is decided automatically. If
+              we find a repeat trial, we may end the new trial, and the company moves to the Free plan with its data kept. Contact us if you think we got it wrong.
+            </li>
             <li><b>On your device:</b> an unfinished daily report may be saved in your browser's local storage until you submit it. It is not sent to us until then.</li>
             <li>
               <b>Costs, contracts and payments:</b> budgets and bills of quantities, costs with supplier names and receipt photos, variations, payment applications,
@@ -311,7 +325,8 @@ export function PrivacyPage() {
           <h2>2. How we use it</h2>
           <ul>
             <li>to provide the service: logging in, storing and showing your projects and reports, and producing PDFs;</li>
-            <li>to keep it secure: separating each company's data, limiting repeated login attempts and investigating misuse;</li>
+            <li>to keep it secure and fair: separating each company's data, limiting repeated login attempts, spotting repeated free trials and investigating misuse;</li>
+            <li>to check the time and place of site photos on projects where the owner has asked us to verify the contractor's progress, and to report the results to that owner;</li>
             <li>to contact you about your account, for example confirming your email address, a welcome email with tips for getting started, password reset emails and important service notices;</li>
             <li>
               to send emails a company asks Proj4D to send for a project, for example portal invitations, comment and reply notifications, meeting invitations and
@@ -319,7 +334,11 @@ export function PrivacyPage() {
             </li>
             <li>to keep a reliable record of who signed, certified, approved or instructed what, and when;</li>
             <li>to count your plan's monthly AI allowance, keep your credit balance, and provide the add-ons you buy, such as calling you to arrange a set-up package;</li>
-            <li>to support you when you ask for help.</li>
+            <li>to support you when you ask for help;</li>
+            <li>
+              to understand how Proj4D is used and improve it, for example by counting the reports a company files and whether they are published on time. We
+              look at these counts for companies as a whole, not the content of reports, and only our own team sees them.
+            </li>
           </ul>
           <p>We do not sell personal data or use it for advertising.</p>
           <p>
@@ -330,7 +349,10 @@ export function PrivacyPage() {
 
           <h2>3. Cookies</h2>
           <p>
-            We use one essential cookie to keep you logged in (it expires after 30 days or when you log out). We don't use analytics or advertising cookies.
+            We use two cookies, both needed for the service: one keeps you logged in (it expires after 30 days or when you log out), and one remembers which
+            prices and currency to show you (it expires after 1 year). We also keep a few small items in your browser's local storage: unfinished daily reports,
+            whether you have dismissed the notifications prompt, a partner code if you arrived through a partner's link, and the signup identifier described in
+            section 1. We don't use analytics or advertising cookies.
           </p>
 
           <h2>4. Service providers</h2>
@@ -365,6 +387,10 @@ export function PrivacyPage() {
             signatures) stay with the project, because they form part of the company's project history. Records of payments and credits are kept for as long as
             the law requires us to keep financial records, even after an account is closed. Links emailed to people outside the company (for
             example meeting minutes and transmittals) stop working after a set period (currently 120 and 90 days).
+          </p>
+          <p>
+            The signup checks described in section 1 are kept with the company's account and deleted with it. Photo time and location records stay with the
+            daily report they belong to and are deleted with it.
           </p>
 
           <h2>6. Security</h2>

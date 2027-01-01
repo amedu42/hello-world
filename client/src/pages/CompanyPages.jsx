@@ -41,8 +41,15 @@ export function InvitationList({ invitations, onChange }) {
           <div>
             <b>{inv.company_name}</b>
             <div className="muted small">
-              {inv.invited_by ? `Invited by ${inv.invited_by}` : 'Invitation'} · {inv.role === 'admin' ? 'as a global admin' : 'as a member'} · {fmtDate(String(inv.created_at).slice(0, 10))}
+              {inv.invited_by ? `Invited by ${inv.invited_by}` : 'Invitation'} · {inv.monitoring_project ? `as the contractor on ${inv.monitoring_project}` : inv.role === 'admin' ? 'as a global admin' : 'as a member'} · {fmtDate(String(inv.created_at).slice(0, 10))}
             </div>
+            {inv.monitoring_project && (
+              <p className="small invite-notice">
+                <b>About photos on this project.</b> {inv.company_name} has owner monitoring on {inv.monitoring_project}. Proj4D records when and where each
+                site photo is taken and, if you allow it, your phone's location when you add a photo. {inv.company_name} sees these checks in its reports. You
+                can say no to sharing your phone's location when your phone asks. Please tell anyone else who takes photos for this project.
+              </p>
+            )}
           </div>
           <div className="row gap">
             <button className="btn primary sm" disabled={busy != null} onClick={() => act(inv, true)}>{busy === inv.id ? 'Joining…' : 'Accept'}</button>

@@ -473,14 +473,26 @@ authRouter.get('/me', (req, res) => {
   });
 });
 
+/** For a contractor invited for owner monitoring: the project they were invited to, so invitations can tell them what's recorded. */
+function contractorInvite(companyId, userId) {
+  return (
+    db
+      .prepare(
+        `SELECT p.id, p.name FROM company_members m JOIN member_projects mp ON mp.company_id = m.company_id AND mp.user_id = m.user_id
+         JOIN projects p ON p.id = mp.project_id WHERE m.company_id = ? AND m.user_id = ? AND m.contractor = 1 LIMIT 1`
+      )
+      .get(companyId, userId) || null
+  );
+}
+
 function pendingInvitations(userId) {
   return db
     .prepare(
-      `SELECT m.id, m.role, m.invited_by, m.created_at, c.name AS company_name FROM company_members m JOIN companies c ON c.id = m.company_id
+      `SELECT m.id, m.company_id, m.role, m.invited_by, m.created_at, m.contractor, c.name AS company_name FROM company_members m JOIN companies c ON c.id = m.company_id
        WHERE m.user_id = ? AND m.status = 'pending' AND c.status = 'active' ORDER BY m.created_at`
     )
     .all(userId)
-    .map((r) => ({ ...r }));
+    .map(({ company_id, contractor, ...r }) => ({ ...r, monitoring_project: contractor ? contractorInvite(company_id, userId)?.name || null : null }));
 }
 
 // Switch the active company for this login.
@@ -505,8 +517,9 @@ authRouter.post(
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(m.company_id);
     if (!c || c.status !== 'active') throw new AuthError(403, 'This company is not available at the moment.');
     const plan = planOf(c.id);
-    const active = db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND status = 'active'").get(c.id).n;
-    if (plan.members != null && active >= plan.members) throw new AuthError(402, `${c.name} has no free member places on its plan right now. Ask their admin to make room, then try again.`);
+    // Contractors invited for owner monitoring don't take a member place (as in assertRoom).
+    const active = db.prepare("SELECT COUNT(*) n FROM company_members WHERE company_id = ? AND status = 'active' AND contractor = 0").get(c.id).n;
+    if (!m.contractor && plan.members != null && active >= plan.members) throw new AuthError(402, `${c.name} has no free member places on its plan right now. Ask their admin to make room, then try again.`);
     db.prepare("UPDATE company_members SET status = 'active', accepted_at = datetime('now') WHERE id = ?").run(m.id);
     if (req.body?.switch) {
       db.prepare('UPDATE sessions SET company_id = ? WHERE token_hash = ?').run(c.id, req.sessionHash);
@@ -741,7 +754,7 @@ async function sendTeamInvite(req, user) {
   const link = createResetLink(req, user.id, { minutes: INVITE_DAYS * 24 * 60, invite: true });
   let emailed = false;
   try {
-    emailed = await sendMail({ to: user.email, ...teamInviteEmail({ name: user.name, company: req.company.name, inviter: req.user.name, link, days: INVITE_DAYS }) });
+    emailed = await sendMail({ to: user.email, ...teamInviteEmail({ name: user.name, company: req.company.name, inviter: req.user.name, link, days: INVITE_DAYS, monitoring: contractorInvite(req.company.id, user.id)?.name }) });
   } catch (e) {
     console.error('Team invitation email failed:', e.message);
   }
@@ -888,7 +901,7 @@ function assertRoom(req) {
 async function sendJoinInvite(req, person) {
   const base = appUrl(req) || `${req.protocol}://${req.get('host')}`;
   try {
-    return await sendMail({ to: person.email, ...companyInviteEmail({ name: person.name, company: req.company.name, inviter: req.user.name, link: `${base}/invitations` }) });
+    return await sendMail({ to: person.email, ...companyInviteEmail({ name: person.name, company: req.company.name, inviter: req.user.name, link: `${base}/invitations`, monitoring: contractorInvite(req.company.id, person.user_id ?? person.id)?.name }) });
   } catch (e) {
     console.error('Company invitation email failed:', e.message);
     return false;
