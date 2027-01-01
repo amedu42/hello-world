@@ -147,6 +147,7 @@ function serviceView(s) {
     quote: s.quote_amount != null && !s.payer_client_id ? { amount: s.quote_amount, currency: s.quote_currency } : null, // an owner's price isn't shown to the contractor
     checkout_currency: checkoutCurrency(s.company_id),
     paid_by_owner: Boolean(s.payer_client_id), // owner monitoring requested and paid by the owner in the client portal
+    consent: s.consent_at ? { by: s.consent_by, at: s.consent_at } : null, // the contractor agreed and will tell their site staff
     id: s.id,
     type: typeOf(s).key,
     type_name: typeOf(s).name,
@@ -432,7 +433,9 @@ pmRouter.post(
       db.prepare("UPDATE pm_services SET status = 'declined' WHERE id = ?").run(s.id);
       return res.json(customerView(req, p));
     }
-    db.prepare("UPDATE pm_services SET status = 'requested', admin_message = NULL WHERE id = ?").run(s.id);
+    // Site staff's photo and phone locations are recorded, so the contractor confirms they will tell them.
+    if (req.body?.staff_informed !== true) throw new HttpError(400, 'Please confirm that you will tell your site staff that the time and place of their photos are recorded.');
+    db.prepare("UPDATE pm_services SET status = 'requested', admin_message = NULL, consent_by = ?, consent_at = datetime('now') WHERE id = ?").run(`${req.user.name} <${req.user.email}>`, s.id);
     alertAdmin({
       title: `Owner monitoring request: ${p.name}`,
       body: `${s.requested_by} (owner) · agreed by ${req.company.name}`,

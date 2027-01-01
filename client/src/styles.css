@@ -2406,3 +2406,5 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .pilot-groups > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
 .pilot-table tr.pilot-first td { border-top: 1px solid var(--line-2); }
 @media (max-width: 640px) { .pilot-groups { grid-template-columns: 1fr; } }
+.staff-notice { margin: 12px 0; }
+.staff-check { margin: 0 0 12px; font-size: 14px; color: var(--ink); cursor: pointer; }
