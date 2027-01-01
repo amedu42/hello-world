@@ -805,3 +805,20 @@ Questions? Write to ${contact}.
   <p style="margin-bottom:0">– The Proj4D team</p>`, 'You get this because you are an admin of a company on Proj4D.');
   return { subject, text, html };
 }
+
+/** To the platform admin: the data disk is filling up. */
+export function diskAlertEmail({ pct, total, free, database, uploads, photos, link, blockPct }) {
+  const gb = (b) => `${(b / 1e9).toFixed(2)} GB`;
+  const subject = `Proj4D storage is ${Math.round(pct)}% full`;
+  const lines = [
+    `The data disk is ${pct}% full: ${gb(free)} free of ${gb(total)}.`,
+    `Uploads (photos, drawings and documents) take ${gb(uploads || 0)}${photos != null ? ` (${photos} site photos)` : ''}, and the database ${gb(database || 0)}.`,
+    `At ${blockPct}% Proj4D stops accepting uploads, so the database always has room. Reports without photos keep working.`,
+    'To add space: in Render, open the Proj4D service, go to Disks, and increase the size. It takes effect after a short restart, and a disk can grow but never shrink.',
+  ];
+  const text = `${lines.join('\n\n')}\n\n${link ? `Platform admin: ${link}\n\n` : ''}– Proj4D`;
+  const html = layout(`<p style="margin-top:0;font-size:18px;font-weight:800;color:#b42318">${esc(subject)}</p>
+  ${lines.map((l) => `<p>${esc(l)}</p>`).join('')}
+  ${link ? `<p style="margin:22px 0 0">${button(link, 'Open platform admin')}</p>` : ''}`, 'You get this because you are the Proj4D platform admin.');
+  return { subject, text, html };
+}

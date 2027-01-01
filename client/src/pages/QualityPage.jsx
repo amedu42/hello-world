@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { SignedBy, useSignConfirm } from '../components/Signature.jsx';
+import { shrinkPhotos } from '../images.js';
 
 const ISTATUS = { open: ['Open', 'risk'], awaiting_approval: ['Awaiting approval', 'risk'], passed: ['Passed', 'ahead'], failed: ['Failed', 'behind'] };
 const SSTATUS = { open: ['Open', 'behind'], fixed: ['Fixed – to verify', 'risk'], closed: ['Closed', 'ahead'] };
@@ -253,7 +254,7 @@ function InspectionModal({ id, data, onClose, onChanged, onOpenInspection }) {
           </li>
         ))}
       </ol>
-      <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} />
+      <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(await shrinkPhotos(fs)); }} />
       {open ? (
         <Field label="Notes"><textarea rows={2} value={i.notes || ''} onChange={(e) => setI({ ...i, notes: e.target.value })} maxLength={2000} /></Field>
       ) : (
@@ -410,7 +411,7 @@ function SnagModal({ id, data, projectId, onClose, onChanged, onCreated }) {
         <div className="row wrap gap">
           {before.map((p) => <a key={p.id} className="inc-photo" href={`/api/snags/${s.id}/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/snags/${s.id}/photos/${p.id}`} alt="Before" /></a>)}
           {files.map((f, k) => <span key={k} className="file-chip">{f.name}</span>)}
-          {!closed && <><input ref={beforeRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { photos('before', [...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => beforeRef.current?.click()}>+ Photo</button></>}
+          {!closed && <><input ref={beforeRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; photos('before', await shrinkPhotos(fs)); }} /><button className="btn ghost sm" onClick={() => beforeRef.current?.click()}>+ Photo</button></>}
         </div>
         {(after.length > 0 || fix) && (
           <>
@@ -425,7 +426,7 @@ function SnagModal({ id, data, projectId, onClose, onChanged, onCreated }) {
       {fix && (
         <div className="cert-form">
           <h3 className="no-margin">Mark as fixed</h3>
-          <div className="row wrap gap"><input ref={afterRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { photos('after', [...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => afterRef.current?.click()}>+ “After” photo</button><span className="muted small">A photo of the fix helps it get verified first time.</span></div>
+          <div className="row wrap gap"><input ref={afterRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; photos('after', await shrinkPhotos(fs)); }} /><button className="btn ghost sm" onClick={() => afterRef.current?.click()}>+ “After” photo</button><span className="muted small">A photo of the fix helps it get verified first time.</span></div>
           <Field label="What was done"><input value={fix.note} onChange={(e) => setFix({ note: e.target.value })} maxLength={1000} placeholder="e.g. Tile replaced and regrouted" /></Field>
           <div className="row gap"><button className="btn primary sm" disabled={busy} onClick={async () => { const ok = await run(() => api.post(`/api/snags/${s.id}/fixed`, { note: fix.note }), 'Marked fixed. It now needs verifying.'); if (ok) setFix(null); }}>Mark fixed</button><button className="btn ghost sm" onClick={() => setFix(null)}>Cancel</button></div>
         </div>
@@ -658,7 +659,7 @@ function NcrModal({ id, data, rec, projectId, onClose, onChanged, onCreated }) {
         <div className="row wrap gap">
           {(n.photos || []).map((ph) => <a key={ph.id} className="inc-photo" href={`/api/ncrs/${n.id}/photos/${ph.id}`} target="_blank" rel="noreferrer"><img src={`/api/ncrs/${n.id}/photos/${ph.id}`} alt="" /></a>)}
           {files.map((f, k) => <span key={k} className="file-chip">{f.name}</span>)}
-          {!closed && <><input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} /><button className="btn ghost sm" onClick={() => fileRef.current?.click()}>+ Photos</button></>}
+          {!closed && <><input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(await shrinkPhotos(fs)); }} /><button className="btn ghost sm" onClick={() => fileRef.current?.click()}>+ Photos</button></>}
         </div>
       </div>
       {n.id && (

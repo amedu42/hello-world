@@ -301,6 +301,12 @@ A service with a disk is unreachable for a short time during each deploy, betwee
   - Logos can be up to 2 MB.
   - Programmes can be up to 25 MB. `.mpp` and `.xls` files must first be exported to `.xlsx`, `.csv` or MS Project XML.
   - Documents can be up to 40 MB.
+- **Photo size:** site photos are shrunk in the browser before upload to 1600 pixels on the long side (about 0.3 MB for a
+  phone photo). Progress report figures use 1800 pixels, and drawings for the AI programme generator 2400.
+- **Storage warning:** Platform admin shows how full the data disk is. The platform admin is emailed and notified when it
+  passes 80% (`DISK_WARN_PCT`), 90% and 95%, and warned again if it fills up after space is freed. From 97% full, or
+  under 50 MB free, uploads are refused with a clear message so the database always has room; forms without files
+  (a daily report with no photos) still save. To add space, increase the disk size on the service's **Disks** tab in Render.
 - **Backups:** Render takes daily snapshots of the disk, and you can restore them from the service's **Disks** tab. For your own copy,
   open the service's **Shell** and copy `DATA_DIR` somewhere safe. With the server stopped, a copy of `sitepulse.db` (plus its `-wal`
   file if present) is a complete database backup.

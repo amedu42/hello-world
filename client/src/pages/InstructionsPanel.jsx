@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
 import { SignedBy, SignHere } from '../components/Signature.jsx';
+import { shrinkPhotos } from '../images.js';
 
 export const SI_TONE = { issued: 'behind', unconfirmed: 'risk', disputed: 'behind', acknowledged: 'risk', complied: 'ahead', withdrawn: 'neutral' };
 const day = (s) => (s ? fmtDate(String(s).slice(0, 10)) : '–');
@@ -136,7 +137,7 @@ function RecordModal({ data, projectId, onClose, onDone }) {
         {other && <Field label="Organisation / role" hint="Optional"><input value={f.given_org} onChange={(e) => setF({ ...f, given_org: e.target.value })} maxLength={160} placeholder="e.g. Architect, ABC Associates" /></Field>}
       </div>
       <InstructionFields f={f} setF={setF} data={data} />
-      <Field label="Attachments" hint="Optional: photos, sketches, the letter or email"><input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+      <Field label="Attachments" hint="Optional: photos, sketches, the letter or email"><input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={async (e) => setFiles(await shrinkPhotos([...e.target.files]))} /></Field>
       <SignHere sign={sign} setSign={setSign} as="Recorded by (contractor)" />
     </Modal>
   );

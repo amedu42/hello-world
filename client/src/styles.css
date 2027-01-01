@@ -2414,3 +2414,8 @@ button.pl-stat:not(:disabled):hover, .pl-stat.on { background: var(--surface-2);
 .policy-notice .link-btn { margin-top: 10px; }
 .policy-preview { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--bg-2, #f6f7f9); }
 .policy-preview pre { white-space: pre-wrap; font: inherit; font-size: 13px; margin: 8px 0 0; color: var(--ink-2); }
+.disk-use { margin-bottom: 16px; }
+.disk-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 12px 0 0; }
+.disk-bar > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; }
+.disk-warn .disk-bar > span, .disk-full .disk-bar > span { background: var(--bad); }
+.disk-use .note { margin: 12px 0 0; }

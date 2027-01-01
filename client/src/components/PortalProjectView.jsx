@@ -8,6 +8,7 @@ import { DoneModal } from '../pages/MeetingsPanels.jsx';
 import { PORTAL_SIG, SignedBy, SignHere } from './Signature.jsx';
 import Comments from './Comments.jsx';
 import { currencySymbol, formatMoney } from '../currency.js';
+import { shrinkPhotos } from '../images.js';
 const symOf = (c) => currencySymbol(c).trim();
 
 const pct = (n) => (n == null ? '–' : `${n}%`);
@@ -862,7 +863,7 @@ function RaiseNcrModal({ projectId, labels, onClose, onDone }) {
       <div className="adj-grid">
         <Field label="Your name"><input value={f.by} onChange={set('by')} maxLength={120} /></Field>
         <Field label="Organisation / role" className="span2"><input value={f.org} onChange={set('org')} maxLength={160} /></Field>
-        <Field label="Photos"><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...e.target.files])} /></Field>
+        <Field label="Photos"><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={async (e) => setFiles(await shrinkPhotos([...e.target.files]))} /></Field>
       </div>
     </Modal>
   );

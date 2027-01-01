@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDate, todayISO } from '../api.js';
 import { ErrorNote, Field, Modal, Spinner } from '../components/ui.jsx';
+import { shrinkPhotos } from '../images.js';
 
 const SEV = { near_miss: 'low', property: 'medium', environmental: 'medium', first_aid: 'medium', medical: 'high', dangerous: 'critical', lost_time: 'critical' };
 
@@ -148,7 +149,7 @@ function IncidentModal({ id, projectId, types, admin, me, onClose, onChanged, on
           {files.map((f, k) => <span key={k} className="file-chip">{f.name}</span>)}
           {canEdit && (
             <>
-              <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(e) => { addPhotos([...e.target.files]); e.target.value = ''; }} />
+              <input ref={fileRef} type="file" hidden multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={async (e) => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(await shrinkPhotos(fs)); }} />
               <button className="btn ghost sm" disabled={busy} onClick={() => fileRef.current?.click()}>+ Add photos</button>
             </>
           )}

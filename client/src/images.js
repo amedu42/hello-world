@@ -22,7 +22,7 @@ function loadImage(file) {
  * @param {{maxDim?: number, maxBytes?: number, output?: 'jpeg'|'png', name?: string}} opts
  * @returns {Promise<File>} a JPEG or PNG file
  */
-export async function prepareImage(file, { maxDim = 2560, maxBytes = 4 * 1024 * 1024, output = 'jpeg' } = {}) {
+export async function prepareImage(file, { maxDim = 2560, maxBytes = 4 * 1024 * 1024, output = 'jpeg', quality = 0.88 } = {}) {
   const isImage = file.type.startsWith('image/') || /\.(heic|heif|webp|avif|bmp|gif|svg)$/i.test(file.name);
   if (!isImage) throw new Error(`"${file.name}" is not an image.`);
 
@@ -51,11 +51,37 @@ export async function prepareImage(file, { maxDim = 2560, maxBytes = 4 * 1024 * 
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height); // browsers apply EXIF rotation here
-    const blob = await new Promise((r) => canvas.toBlob(r, type, 0.88));
+    const blob = await new Promise((r) => canvas.toBlob(r, type, quality));
     if (!blob) throw new Error(`"${file.name}" could not be converted.`);
     const base = file.name.replace(/\.[^.]+$/, '') || 'photo';
     return new File([blob], `${base}.${output === 'png' ? 'png' : 'jpg'}`, { type, lastModified: Date.now() });
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * Site photos (daily reports, inspections, snags, safety, variations, instructions, receipts, portal uploads):
+ * 1600 pixels on the long side is sharp in reports and PDFs and keeps a phone photo to about 0.3 MB, so the
+ * data disk lasts. Reports' own figures and AI drawings use larger sizes.
+ */
+export const SITE_PHOTO = { maxDim: 1600, maxBytes: 1.2 * 1024 * 1024, quality: 0.82 };
+
+const isImageFile = (f) => f.type.startsWith('image/') || /\.(heic|heif|webp|avif|bmp|gif|jpe?g|png)$/i.test(f.name);
+
+/** Shrink the photos among `files` for upload. PDFs and other files pass through; a photo that can't be read goes as it is. */
+export async function shrinkPhotos(files) {
+  const out = [];
+  for (const f of files) {
+    if (!isImageFile(f)) {
+      out.push(f);
+      continue;
+    }
+    try {
+      out.push(await prepareImage(f, SITE_PHOTO));
+    } catch {
+      out.push(f); // the server will accept or refuse it, as before
+    }
+  }
+  return out;
 }
